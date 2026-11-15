@@ -351,11 +351,12 @@ class MainWindow:
         for direction in buttons:
             on = (direction == directions.SHOP) if in_shop else (direction == self.orders_tab.mode)
             label = tk.Label(self.mode_switch, text=directions.TITLES[direction], cursor='hand2',
-                             font=(styles.DEFAULT_FONT, 11, 'bold' if on else 'normal'),
+                             font=(styles.DEFAULT_FONT, 10, 'bold' if on else 'normal'),
                              bg='#ffffff' if on else styles.COLORS['primary_dark'],
                              fg=styles.COLORS['primary_dark'] if on else '#bfdbfe',
-                             padx=14, pady=4)
-            label.pack(side='left', pady=12)
+                             padx=12, pady=1)
+            # Полоса сверху узкая (34 точки) — кнопка влезает целиком
+            label.pack(side='left')
             label.bind('<Button-1>', lambda e, d=direction: self.set_mode(d))
 
     def set_mode(self, mode):

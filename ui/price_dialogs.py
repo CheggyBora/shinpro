@@ -136,6 +136,9 @@ def new_service(parent, db, on_done=None):
     wash_box = ttk.Frame(price_box, style='White.TFrame')
     _note(wash_box, 'У мойки цена по классу машины — поставьте её в прайсе мойки '
                     '(кнопка «Мойка»).')
+    wash_editable_var = tk.BooleanVar(value=False)
+    ttk.Checkbutton(wash_box, text='цену вписывают в наряде (плавающая)',
+                    variable=wash_editable_var).pack(anchor='w', pady=(4, 0))
 
     def show_mode():
         for box in (radius_box, flat_box, editable_box, wash_box):
@@ -177,6 +180,8 @@ def new_service(parent, db, on_done=None):
             minutes = _number(minutes_entry.get(), 'Время')
             cost = _number(cost_entry.get(), 'Себестоимость')
             mode = mode_var.get()
+            if direction_var.get() == directions.WASH:
+                mode = EDITABLE if wash_editable_var.get() else FLAT
             table = {kind: {radius: _number(entry.get(), f'Цена R{radius}')
                             for radius, entry in entries[kind].items()}
                      for kind in entries}
@@ -294,12 +299,12 @@ def hidden_list(parent, db, on_done=None):
 # Свойства позиций
 # ----------------------------------------------------------------------
 
-COLUMNS = ('Позиция', 'Машины', 'Вид', 'Тип', 'Цена', 'Себест', 'Время', 'Скидка')
+COLUMNS = ('Позиция', 'Машины', 'Вид', 'Тип', 'Цена', 'Себест', 'Время', 'Скидка', 'ВНаряде')
 TITLES = {'Позиция': 'Позиция', 'Машины': 'Для каких машин', 'Вид': 'Вид', 'Тип': 'Тип',
           'Цена': 'Цена, руб.', 'Себест': 'Себестоимость', 'Время': 'Время, мин',
-          'Скидка': 'Макс. скидка, %'}
+          'Скидка': 'Макс. скидка, %', 'ВНаряде': 'Цена в наряде'}
 WIDTHS = {'Позиция': 240, 'Машины': 150, 'Вид': 100, 'Тип': 80, 'Цена': 110,
-          'Себест': 120, 'Время': 90, 'Скидка': 120}
+          'Себест': 120, 'Время': 90, 'Скидка': 120, 'ВНаряде': 110}
 DIFFERENT = 'разное'
 
 # Колонка → (поле, заголовок окна, вопрос, целое ли, верхний предел)
@@ -357,7 +362,8 @@ class PropertiesDialog:
               'Товар — продаётся позицией, процент мастеру с него не идёт. Цена — единая, '
               'когда не зависит от диаметра. Себестоимость вычитается до расчёта зарплаты. '
               'Вид — основная или допродажа: по доле допов видно, предлагают ли мастера '
-              'что-то сверх. Вид и тип переключаются двойным щелчком.',
+              'что-то сверх. «Цена в наряде» — плавающая: мастер вписывает цену сам. '
+              'Вид, тип и цену в наряде переключают двойным щелчком.',
               wrap=1020, pady=(0, 10))
 
         frame = ttk.Frame(content, style='White.TFrame')
@@ -403,7 +409,8 @@ class PropertiesDialog:
                 _same(rows, lambda r: 'допродажа' if r.is_extra else 'основная'),
                 _same(rows, lambda r: 'товар' if r.is_goods else 'работа'),
                 *(_same(rows, lambda r, f=NUMBERS[c][0]: _show(f, _value(r, f)))
-                  for c in ('Цена', 'Себест', 'Время', 'Скидка'))))
+                  for c in ('Цена', 'Себест', 'Время', 'Скидка')),
+                _same(rows, lambda r: 'да' if r.editable_price else '—')))
         self.count.config(text=f'Позиций: {len(self.groups)}')
         if keep and self.tree.exists(keep):
             self.tree.selection_set(keep)
@@ -430,7 +437,7 @@ class PropertiesDialog:
         if not rows:
             return
         try:
-            if column in ('Вид', 'Тип'):
+            if column in ('Вид', 'Тип', 'ВНаряде'):
                 self.toggle(rows, column)
             elif len(rows) == 1 or self.tree.set(iid, column) != DIFFERENT:
                 self.ask_one(rows, column)
@@ -442,14 +449,16 @@ class PropertiesDialog:
         self.load()
 
     def toggle(self, rows, column):
-        field = 'is_extra' if column == 'Вид' else 'is_goods'
+        field = {'Вид': 'is_extra', 'Тип': 'is_goods', 'ВНаряде': 'editable_price'}[column]
         values = {bool(getattr(r, field)) for r in rows}
         if len(values) == 1:
             new = not values.pop()
         else:
-            question = ('Сделать у всех типов машин «допродажа»?\n«Нет» — у всех «основная».'
-                        if field == 'is_extra' else
-                        'Сделать у всех типов машин «товар»?\n«Нет» — у всех «работа».')
+            question = {
+                'is_extra': 'Сделать у всех типов машин «допродажа»?\n«Нет» — у всех «основная».',
+                'is_goods': 'Сделать у всех типов машин «товар»?\n«Нет» — у всех «работа».',
+                'editable_price': 'Вписывать цену в наряде у всех типов машин?\n'
+                                  '«Нет» — у всех цена из прайса.'}[field]
             answer = messagebox.askyesnocancel('Свойства', question, parent=self.dialog)
             if answer is None:
                 return
@@ -464,8 +473,9 @@ class PropertiesDialog:
                     row.flat_price = max(prices) if prices else 0.0
             self.db.commit()
         if changed:
-            word = (('допродажа' if new else 'основная') if field == 'is_extra'
-                    else ('товар' if new else 'работа'))
+            word = {'is_extra': 'допродажа' if new else 'основная',
+                    'is_goods': 'товар' if new else 'работа',
+                    'editable_price': 'цена в наряде' if new else 'цена из прайса'}[field]
             _log(self.db, f'«{rows[0].name}» — {word}')
 
     @staticmethod

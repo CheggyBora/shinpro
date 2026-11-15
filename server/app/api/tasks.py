@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Shop, StaffUser, PERM_CALENDAR
+from app.models import Shop, StaffUser, PERM_CALENDAR, PERM_CALENDAR_EDIT
 from app.security import current_staff, require, require_sync_key
 from app.models.task import KIND_NOTE
 from app.services import notify, shop_settings, tasks as task_service, tenancy
@@ -181,7 +181,7 @@ def _hours(db, shop_ids):
 @router.post('/tasks', summary='Поставить задачу')
 def create_task(payload: dict,
                 shop: Optional[str] = Query(None),
-                staff: StaffUser = Depends(require(PERM_CALENDAR)),
+                staff: StaffUser = Depends(require(PERM_CALENDAR_EDIT)),
                 db: Session = Depends(get_db)):
     # Точку можно прислать и в теле: форма знает, куда ставит
     chosen = _one_shop(db, staff, payload.get('shop') or shop)
@@ -217,7 +217,7 @@ def _announce(row, names, db=None):
 @router.patch('/tasks/{uid}', summary='Поправить, перенести, отметить')
 def patch_task(uid: str, payload: dict,
                shop: Optional[str] = Query(None),
-               staff: StaffUser = Depends(require(PERM_CALENDAR)),
+               staff: StaffUser = Depends(require(PERM_CALENDAR_EDIT)),
                db: Session = Depends(get_db)):
     """
     Любое поле задачи; done — отметка «сделано» (true) или снятие её

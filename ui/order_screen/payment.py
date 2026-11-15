@@ -44,6 +44,15 @@ class OrderPaymentMixin:
             self.choose_washers()
             return
 
+        # Без цены партнёра наряд не пробить (решение владельца 15.11.2026)
+        unpriced = self.salary_service.unpriced_partners(self.order.id)
+        if unpriced:
+            messagebox.showwarning("Цена партнёра",
+                                   "Нет цены партнёра: " + ", ".join(unpriced) +
+                                   "\nСогласуйте цену с партнёром и впишите её в работе "
+                                   "(двойной щелчок по строке в блоке «Работы у партнёров»).")
+            return
+
         missing_admin = self.salary_service.missing_admins(self.order.id)
         if missing_admin:
             messagebox.showwarning("Администратор",

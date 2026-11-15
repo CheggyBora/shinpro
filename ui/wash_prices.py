@@ -47,6 +47,7 @@ class WashPrices:
         buttons.pack(fill='x', pady=(10, 0))
         for text, command in (('+ Услуга', self.add), ('+ Товар', self.add_goods),
                               ('Переименовать', self.rename),
+                              ('Цена в наряде', self.toggle_editable),
                               ('Убрать', self.remove)):
             styles.create_button(buttons, text, command, 'Secondary.TButton').pack(side='left', padx=(0, 6))
         styles.create_button(buttons, 'Закрыть', self.dialog.destroy,
@@ -68,8 +69,10 @@ class WashPrices:
                 values = [f'{service.name} · товар'] + [price] * len(directions.WASH_CLASSES)
                 self.tree.insert('', 'end', values=values, tags=(str(service.id),))
                 continue
-            values = [service.name] + [f'{getattr(service, f"price_{c}") or 0:.0f}'
-                                       for c in directions.WASH_CLASSES]
+            # Плавающая цена: вписывают в наряде, цена класса — только подсказка
+            title = f'{service.name} · цена в наряде' if service.editable_price else service.name
+            values = [title] + [f'{getattr(service, f"price_{c}") or 0:.0f}'
+                                for c in directions.WASH_CLASSES]
             self.tree.insert('', 'end', values=values, tags=(str(service.id),))
 
     def _selected(self):
@@ -119,9 +122,35 @@ class WashPrices:
                                          Service.is_active.isnot(False)).first():
             messagebox.showerror('Прайс мойки', 'Такая услуга уже есть', parent=self.dialog)
             return
-        self.db.add(Service(name=name, vehicle_type='all', direction=directions.WASH, is_active=True))
+        editable = messagebox.askyesno(
+            'Новая услуга мойки',
+            f'«{name}»: цену вписывать в наряде (плавающая)?\n\n'
+            'Да — цену ставят в наряде, цены по классам будут подсказкой.\n'
+            'Нет — цена по классу машины из прайса.', parent=self.dialog)
+        self.db.add(Service(name=name, vehicle_type='all', direction=directions.WASH,
+                            editable_price=editable, is_active=True))
         self.db.commit()
-        self._log(f'Мойка: добавлена услуга «{name}»')
+        self._log(f'Мойка: добавлена услуга «{name}»' + (' (цена в наряде)' if editable else ''))
+        self.load()
+
+    def toggle_editable(self):
+        """Плавающая цена вкл/выкл: в наряде цену такой услуги можно вписать свою."""
+        service = self._selected()
+        if service is None:
+            return
+        if service.is_goods:
+            messagebox.showinfo('Прайс мойки', 'У товара цена одна — двойной щелчок по цене',
+                                parent=self.dialog)
+            return
+        turn_on = not service.editable_price
+        question = (f'«{service.name}»: цену вписывать в наряде?\n\n'
+                    'Цены по классам останутся подсказкой.' if turn_on else
+                    f'«{service.name}»: снова брать цену по классу из прайса?')
+        if not messagebox.askyesno('Цена в наряде', question, parent=self.dialog):
+            return
+        service.editable_price = turn_on
+        self.db.commit()
+        self._log(f'Мойка «{service.name}»: цена ' + ('в наряде' if turn_on else 'по прайсу'))
         self.load()
 
     def _stock_item(self, service):

@@ -456,8 +456,12 @@ class PartnerService:
 
     def settle_late(self, task):
         """
-        Цену партнёра вписали после оплаты наряда — досчитать зарплату от
-        маржи: начисляем разницу к уже начисленному по этой работе.
+        Цену партнёра поправили после оплаты наряда — досчитать зарплату от
+        маржи: начисляем разницу к уже начисленному по этой работе. Без
+        цены наряд не пробить (решение владельца 15.11.2026), так что это
+        только правка цены, пока партнёру не заплатили.
+
+        Эту работу вернули клиенту — ничего не досчитываем.
         """
         import json
         from services.order_service import OrderService
@@ -467,15 +471,30 @@ class PartnerService:
         line = self.line_of(task)
         if order is None or order.status != 'paid' or line is None:
             return []
+        if getattr(order, 'is_warranty', False):
+            return []  # гарантия: с работ у партнёров зарплату не считаем
+        # Возврат — по услугам: вернули эту работу — ничего, не её — всё.
+        # Наряды, возвращённые раньше суммой, — в той же доле
+        paid = float(order.total_amount or 0)
+        if getattr(line, 'refunded', False):
+            keep = 0.0
+        elif any(getattr(i, 'refunded', False) for i in order.items):
+            keep = 1.0
+        else:
+            keep = max(0.0, 1 - float(order.refunded_amount or 0) / paid) if paid else 1.0
         expected = {}
         for employee_id, amount, _info in self.accrual(task, OrderService.item_total(line)):
-            expected[employee_id] = expected.get(employee_id, 0.0) + amount
+            expected[employee_id] = expected.get(employee_id, 0.0) + amount * keep
         got = {}
         for row in self.db.query(SalaryTransaction).filter(
                 SalaryTransaction.work_order_id == order.id).all():
             for part in (read_detail(row) or {}).get('lines') or []:
                 if part.get('partner_uid') == task.uid:
-                    got[row.employee_id] = got.get(row.employee_id, 0.0) + (part.get('amount') or 0)
+                    # Начисленное при доле keep_at сейчас стоит amount·keep/keep_at
+                    # (возвраты после него откатили ту же долю)
+                    keep_at = float(part.get('keep', 1.0) or 0)
+                    now = (part.get('amount') or 0) * (keep / keep_at if keep_at else 0)
+                    got[row.employee_id] = got.get(row.employee_id, 0.0) + now
         made = []
         for employee_id in set(expected) | set(got):
             delta = round(expected.get(employee_id, 0.0) - got.get(employee_id, 0.0), 2)
@@ -483,7 +502,8 @@ class PartnerService:
                 continue
             detail = {'lines': [{'name': f'Партнёр: {task.title} (досчитано)', 'amount': delta,
                                  'partner_uid': task.uid, 'direction': line.direction or 'tire',
-                                 'base': round(OrderService.item_total(line), 2), 'shared': 1}],
+                                 'base': round(OrderService.item_total(line), 2), 'shared': 1,
+                                 'keep': round(keep, 6)}],
                       'skipped': []}
             row = SalaryTransaction(employee_id=employee_id, work_order_id=order.id, amount=delta,
                                     detail=json.dumps(detail, ensure_ascii=False))

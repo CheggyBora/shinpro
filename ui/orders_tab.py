@@ -205,10 +205,11 @@ class OrdersTab:
         else:
             # Сначала номера, начинающиеся с введённого, затем содержащие его:
             # так можно искать и по началу номера, и по одним цифрам
-            starts = [p for p in self.all_license_plates if normalize_plate(p).startswith(typed)]
-            contains = [p for p in self.all_license_plates
-                        if typed in normalize_plate(p) and p not in starts]
-            filtered = starts + contains
+            # Сначала номера, начинающиеся с набранного, потом содержащие его,
+            # потом машины, у которых подошёл владелец или несколько слов
+            from services import search_service
+            filtered = search_service.plate_suggestions(
+                self.db, self.all_license_plates, self.license_var.get(), limit=50)
 
             if filtered:
                 for plate in filtered:

@@ -996,14 +996,35 @@ class OrderService:
         cash = min(cash, available)
         return cash, round(available - cash, 2)
 
-    def refund_order(self, order_id: int, amount: float = None,
-                     reason: str = '', refund_type: str = REFUND, cash: float = None):
+    def refund_lines(self, order):
         """
-        Вернуть деньги по наряду полностью или частично.
+        Строки наряда, которые ещё можно вернуть, и сколько стоит каждая
+        в деньгах оплаты: [(строка, сумма)]. Сумма — итог строки, сведённый
+        к оплаченному итогу наряда (как в отчётах).
+        """
+        items = self.db.query(WorkOrderItem).filter(
+            WorkOrderItem.work_order_id == order.id).order_by(WorkOrderItem.id).all()
+        lines_total = sum(self.item_total(i) for i in items)
+        paid = float(order.total_amount or 0)
+        scale = paid / lines_total if lines_total else 0.0
+        return [(i, round(self.item_total(i) * scale, 2)) for i in items
+                if not getattr(i, 'refunded', False)]
+
+    def refund_order(self, order_id: int, amount: float = None,
+                     reason: str = '', refund_type: str = REFUND, cash: float = None,
+                     items=None):
+        """
+        Вернуть деньги по наряду — по услугам (решение владельца
+        15.11.2026): items — номера строк наряда, которые возвращаем.
+        Ничего не указано — весь остаток наряда.
+
+        amount — старый способ, возврат произвольной суммой: окно программы
+        его больше не предлагает, остался для нарядов, возвращённых так
+        раньше, и для проверок кассы.
 
         Наряд НЕ удаляется: работа выполнялась, и в истории это должно
-        остаться видно. Уменьшается только сумма, попадающая в выручку,
-        и соразмерно откатываются начисления зарплаты.
+        остаться видно. Уменьшается сумма, попадающая в выручку, и
+        откатывается зарплата — за возвращённые услуги.
 
         Возвращает (успех, сообщение).
         """
@@ -1024,7 +1045,24 @@ class OrderService:
             if available <= 0:
                 return False, f"По наряду №{order_id} уже возвращена вся сумма"
 
-            amount = available if amount is None else round(float(amount), 2)
+            left = self.refund_lines(order)
+            chosen = []
+            if amount is None:
+                wanted = None if items is None else {int(i) for i in items}
+                chosen = [(line, money) for line, money in left
+                          if wanted is None or line.id in wanted]
+                if not chosen:
+                    if wanted:
+                        return False, "Отмеченное уже возвращено"
+                    return False, "Отметьте услуги, которые возвращаете"
+                # Возвращают всё, что осталось, — ровно остаток, без копеек
+                # округления
+                amount = (available if len(chosen) == len(left)
+                          else round(sum(money for _line, money in chosen), 2))
+                if amount <= 0:
+                    return False, "У отмеченных услуг сумма 0 — возвращать нечего"
+            else:
+                amount = round(float(amount), 2)
 
             if amount <= 0:
                 return False, "Сумма возврата должна быть больше нуля"
@@ -1053,36 +1091,27 @@ class OrderService:
             if cash > 0 and register.current_shift() is None:
                 return False, "Откройте смену: наличные возвращаются из кассы"
 
-            # Откатываем зарплату соразмерно возвращаемой доле
-            share = amount / paid if paid else 0
             # Последний возврат снимает весь остаток: округление долей
             # иначе оставляло мастеру копейку с полностью возвращённого
             final = round(already + amount, 2) >= round(paid, 2)
             transactions = self.db.query(SalaryTransaction).filter_by(
                 work_order_id=order_id).all()
-
-            # По каждому мастеру нужны две величины:
-            #   accrued — сколько ему изначально начислили по наряду,
-            #   current — сколько осталось после прежних откатов.
-            # Долю возврата считаем от ИЗНАЧАЛЬНОГО начисления, иначе при
-            # втором частичном возврате процент берётся от уже урезанной
-            # суммы и зарплата никогда не доходит до нуля.
-            accrued = {}
             current_by_employee = {}
             for transaction in transactions:
-                employee_id = transaction.employee_id
-                current_by_employee[employee_id] = current_by_employee.get(
-                    employee_id, 0) + transaction.amount
-                if transaction.amount > 0:
-                    accrued[employee_id] = accrued.get(employee_id, 0) + transaction.amount
+                current_by_employee[transaction.employee_id] = current_by_employee.get(
+                    transaction.employee_id, 0) + transaction.amount
+            if chosen:
+                wanted_back = self._salary_of_lines(order, [line for line, _m in chosen], transactions)
+            else:
+                wanted_back = self._salary_share(transactions, amount / paid if paid else 0)
 
             reversed_count = 0
             for employee_id, current in current_by_employee.items():
                 if current <= 0:
                     continue
-                # Снимаем ту же долю, что возвращаем клиенту,
-                # но не больше, чем у мастера осталось
-                back = round(current if final else min(current, accrued.get(employee_id, 0) * share), 2)
+                # Снимаем начисленное за возвращённое, но не больше, чем у
+                # человека осталось по наряду
+                back = round(current if final else min(current, wanted_back.get(employee_id, 0)), 2)
                 if back <= 0:
                     continue
                 self.db.add(SalaryTransaction(
@@ -1091,6 +1120,9 @@ class OrderService:
                     amount=-back,
                 ))
                 reversed_count += 1
+
+            for line, _money in (left if final else chosen):
+                line.refunded = True
 
             order.refunded_amount = round(already + amount, 2)
             order.refunded_at = get_moscow_time()
@@ -1108,20 +1140,24 @@ class OrderService:
                 'order.refund',
                 f"{title} по наряду №{order_id} "
                 f"({order.car.license_plate if order.car else '?'}): "
-                f"{amount:.2f} руб. Причина: {order.refund_reason}. "
+                f"{amount:.2f} руб."
+                + (f" Услуги: {', '.join(self._line_name(l) for l, _m in chosen)}." if chosen else '')
+                + f" Причина: {order.refund_reason}. "
                 f"Откачено начислений: {reversed_count}",
                 entity_type='work_order', entity_id=order_id)
 
             full = order.refunded_amount >= paid
-            # Вернули наряд целиком — списанное возвращается на склад
-            if full:
-                try:
-                    from services.stock_service import StockService
+            # Списанное по возвращённым услугам и товарам — обратно на склад
+            try:
+                from services.stock_service import StockService
+                if full:
                     StockService(self.db).return_order(order_id)
-                except Exception as e:
-                    self.db.rollback()
-                    from logger import log
-                    log.error(f"Склад не вернулся по наряду №{order_id}: {e}")
+                elif chosen:
+                    StockService(self.db).return_lines(order_id, [line for line, _m in chosen])
+            except Exception as e:
+                self.db.rollback()
+                from logger import log
+                log.error(f"Склад не вернулся по наряду №{order_id}: {e}")
             message = (f"{title} проведён: {amount:.2f} руб."
                        + ("" if full else f"\nОстаток по наряду: "
                                           f"{paid - order.refunded_amount:.2f} руб."))
@@ -1132,6 +1168,84 @@ class OrderService:
         except Exception as e:
             self.db.rollback()
             return False, f"Ошибка при возврате: {str(e)}"
+
+    @staticmethod
+    def _line_name(item):
+        return item.service.name if item.service else f'Позиция №{item.id}'
+
+    @staticmethod
+    def _salary_share(transactions, share):
+        """Старый возврат суммой: доля от изначально начисленного каждому."""
+        accrued = {}
+        for transaction in transactions:
+            if transaction.amount > 0:
+                accrued[transaction.employee_id] = accrued.get(
+                    transaction.employee_id, 0) + transaction.amount
+        return {employee_id: value * share for employee_id, value in accrued.items()}
+
+    def _salary_of_lines(self, order, lines, transactions):
+        """
+        Сколько каждому начислили за эти строки наряда — по разбору
+        начислений («за что»): строки мастеров, мойщиков, администратора,
+        продавца и работы у партнёра. Одинаковых услуг в наряде несколько,
+        а вернули одну — снимаем её долю по сумме.
+
+        Начисление без разбора (старое) — долей по сумме строк.
+        """
+        from services.salary_service import read_detail
+
+        prefixes = ('Администратор: ', 'Магазин: ', 'Партнёр: ')
+
+        def name_of(item):
+            return item.service.name if item.service else f'Позиция №{item.id}'
+
+        everything = self.db.query(WorkOrderItem).filter(
+            WorkOrderItem.work_order_id == order.id).all()
+        chosen_ids = {item.id for item in lines}
+        weights, back_weights = {}, {}
+        for item in everything:
+            if getattr(item, 'partner_task_uid', None):
+                continue
+            name = name_of(item)
+            weight = self.item_total(item) or 0.0
+            total_weight, count = weights.get(name, (0.0, 0))
+            weights[name] = (total_weight + weight, count + 1)
+            if item.id in chosen_ids:
+                total_weight, count = back_weights.get(name, (0.0, 0))
+                back_weights[name] = (total_weight + weight, count + 1)
+        part = {}
+        for name, (weight, count) in back_weights.items():
+            total_weight, total_count = weights[name]
+            part[name] = weight / total_weight if total_weight else count / total_count
+        partners = {item.partner_task_uid for item in lines
+                    if getattr(item, 'partner_task_uid', None)}
+
+        lines_money = sum(self.item_total(item) for item in lines)
+        everything_money = sum(self.item_total(item) for item in everything)
+        fallback = lines_money / everything_money if everything_money else 0.0
+        result = {}
+        for transaction in transactions:
+            if transaction.amount <= 0:
+                continue
+            employee_id = transaction.employee_id
+            parts = (read_detail(transaction) or {}).get('lines')
+            if not parts:
+                result[employee_id] = result.get(employee_id, 0) + transaction.amount * fallback
+                continue
+            for piece in parts:
+                value = piece.get('amount') or 0
+                if piece.get('partner_uid'):
+                    if piece['partner_uid'] in partners:
+                        result[employee_id] = result.get(employee_id, 0) + value
+                    continue
+                name = piece.get('name') or ''
+                for prefix in prefixes:
+                    if name.startswith(prefix):
+                        name = name[len(prefix):]
+                        break
+                if name in part:
+                    result[employee_id] = result.get(employee_id, 0) + value * part[name]
+        return result
 
     def create_warranty(self, order_id: int, reason: str = ''):
         """

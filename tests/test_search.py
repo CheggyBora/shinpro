@@ -54,6 +54,26 @@ check('имя без учёта регистра', search_service.find(db, 'ан
 check('номер наряда', search_service.find(db, f'№{second.id}')['number'] == second.id)
 check('пусто — пусто', search_service.find(db, ' ')['car_ids'] == set())
 
+print('\n=== Умный поиск (15.11.2026) ===')
+check('два слова: имя + кусок номера', search_service.find(db, 'петров а123')['car_ids'] == {first.car_id})
+check('слова в любом порядке', search_service.find(db, 'петров андрей')['client_ids'] == {first.client_id})
+check('номер с пробелами', search_service.find(db, 'а 123 вв 777')['car_ids'] == {first.car_id})
+check('номер и регион отдельно', search_service.find(db, 'е555 199')['car_ids'] == {second.car_id})
+check('телефон с восьмёркой, кусок', search_service.find(db, '8 909 901')['client_ids'] == {first.client_id})
+check('телефон с +7, кусок', search_service.find(db, '+7 909 901')['client_ids'] == {first.client_id})
+check('опечатка в одну букву', search_service.find(db, 'андрэй')['client_ids'] == {first.client_id})
+check('не та раскладка', search_service.find(db, 'fylhtq')['client_ids'] == {first.client_id})
+check('чужое — не находит', search_service.find(db, 'петров е555')['car_ids'] == set())
+q = search_service.Query
+check('ё = е', search_service.matches('семен', texts=['Семён Иванов']))
+check('транслит марки', search_service.matches('нокиан', texts=['Nokian Hakka']))
+check('товар двумя словами', search_service.matches('шина 205', texts=['Шина Nokian 205/55 R16']))
+check('точные — раньше опечаток', search_service.filter_rows(
+    ['Иванов', 'Ивонов'], 'иванов', lambda r: dict(texts=[r])) == ['Иванов', 'Ивонов'])
+from services.client_service import ClientService
+check('клиенты: кусок номера машины', [c.id for c in ClientService(db).search('а123')] == [first.client_id])
+check('клиенты: одна цифра телефона не находит всех', ClientService(db).search('1') == [])
+
 print('\n=== Наряды ===')
 root = tk.Tk()
 root.geometry('+-3000+0')
@@ -147,6 +167,30 @@ check('машина без комплектов — пунктов выдачи 
 with_set = orders.create_order('А123ВВ777', 'R16', 'car', create_client=False)
 check('с комплектом — «Выдать с хранения №…»',
       any(i.startswith('Выдать с хранения  №') for i in menu_for(with_set)), str(FakeMenu.items))
+print('\n=== Поиск в списке услуг наряда ===')
+db.add_all([Service(name='Балансировка', vehicle_type='all', flat_price=500),
+            Service(name='Ремонт прокола', vehicle_type='all', flat_price=700)])
+db.commit()
+picker = OrderWidget.__new__(OrderWidget)
+picker.db, picker.order, picker.frame = db, fresh, holder
+picker.order_service = orders
+added = []
+picker.add_service = lambda service: added.append(service.name)
+picker.pick_services('tire')
+dialog = picker._services_dialog
+search = next(w for w in dialog.winfo_children()[0].winfo_children() if w.winfo_class() == 'TEntry')
+search.insert(0, 'балонс')  # опечатка
+check('опечатка находит «Балансировка»', dialog.box.get(0, 'end')[:1]
+      and dialog.box.get(0).startswith('Балансировка'), str(dialog.box.get(0, 'end')))
+dialog.box.selection_set(0)
+dialog.box.event_generate('<<ListboxSelect>>')
+search.delete(0, 'end')
+search.insert(0, 'прокол')
+dialog.box.selection_set(0)
+dialog.box.event_generate('<<ListboxSelect>>')
+dialog.add()
+check('отмеченное до поиска не теряется', sorted(added) == ['Балансировка', 'Ремонт прокола'], str(added))
+
 root.destroy()
 db.close()
 finish()

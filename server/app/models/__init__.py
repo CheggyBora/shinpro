@@ -30,6 +30,8 @@ from app.models.staff import (StaffUser, StaffAction, ROLE_OWNER, ROLE_ADMIN,
                               PERM_SALARY_ALL, PERM_SALARY_PAY,
                               PERM_BOOKING, PERM_STORAGE, PERM_CLIENTS,
                               PERM_STAFF, PERM_CALENDAR, PERM_STOCK, PERM_CASH,
+                              PERM_CALENDAR_EDIT, PERM_PARTNERS, PERM_PARTNERS_EDIT,
+                              PERM_BOOKING_EDIT, PERM_STAFF_VIEW, EDIT_IMPLIES, SECTIONS,
                               REPORTS, REPORT_KINDS)
 
 __all__ = [
@@ -54,4 +56,6 @@ __all__ = [
     'PERM_REVENUE', 'PERM_ORDERS', 'PERM_SALARY_ALL', 'PERM_SALARY_PAY',
     'PERM_BOOKING', 'PERM_STORAGE', 'PERM_CLIENTS', 'PERM_STAFF',
     'PERM_CALENDAR', 'PERM_STOCK', 'PERM_CASH', 'REPORTS', 'REPORT_KINDS',
+    'PERM_CALENDAR_EDIT', 'PERM_PARTNERS', 'PERM_PARTNERS_EDIT', 'PERM_BOOKING_EDIT',
+    'PERM_STAFF_VIEW', 'EDIT_IMPLIES', 'SECTIONS',
 ]

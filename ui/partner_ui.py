@@ -209,6 +209,12 @@ class JobDialog:
         self.salary.value.delete(0, tk.END)
         if rule['salary_value']:
             self.salary.value.insert(0, f"{rule['salary_value']:g}")
+        # «Выбранным» — и галочки людей из сохранённой услуги, иначе
+        # остаются прошлые или никого (проверка 15.11.2026)
+        from services.salary_service import ids_of
+        chosen = set(ids_of(rule['salary_people'])) if rule['salary_people'] else set()
+        for person_id, mark in self.salary.marks.items():
+            mark.set(person_id in chosen)
         self.salary._redraw()
 
     def save(self):

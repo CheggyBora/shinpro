@@ -167,6 +167,25 @@ class SalaryService:
         return [name for name, _base, who, _d, goods in self._wash_of(order_id)
                 if not who and not goods]
 
+    def unpriced_partners(self, order_id):
+        """
+        Работы у партнёров без цены партнёра. Без неё наряд не пробить
+        (решение владельца 15.11.2026): цену с партнёром согласуют до
+        оплаты — иначе маржу и зарплату не посчитать.
+        """
+        from services.partner_service import PartnerService, ST_REFUSED
+        partners = PartnerService(self.db)
+        names = []
+        for item in self.db.query(WorkOrderItem).filter(
+                WorkOrderItem.work_order_id == order_id,
+                WorkOrderItem.partner_task_uid.isnot(None)).order_by(WorkOrderItem.id).all():
+            task = partners.job(item.partner_task_uid)
+            if task is None or task.partner_status == ST_REFUSED:
+                continue
+            if task.partner_price is None:
+                names.append(item.service.name if item.service else task.title)
+        return names
+
     def unsold_shop(self, order_id):
         """Товары магазина без продавца — когда процент с продаж включён."""
         from services import directions
@@ -249,6 +268,10 @@ class SalaryService:
         from services.order_service import OrderService
         from services.partner_service import PartnerService, ST_REFUSED
 
+        # Гарантийная переделка: с работ у партнёров зарплату не считаем —
+        # там индивидуальный подход (решение владельца 15.11.2026)
+        if getattr(order, 'is_warranty', False):
+            return
         partners = PartnerService(self.db)
         for item in self.db.query(WorkOrderItem).filter(
                 WorkOrderItem.work_order_id == order.id,
@@ -394,6 +417,8 @@ class SalaryService:
             if admin is None or float(admin.admin_percent or 0) <= 0:
                 continue
             goods = bool(getattr(item, 'is_goods', False))
+            if getattr(order, 'is_warranty', False) and getattr(item, 'partner_task_uid', None):
+                continue  # гарантия: с работ у партнёров не начисляем (15.11.2026)
             name = item.service.name if item.service else f'Позиция №{item.id}'
             base = OrderService.item_total(item)
             if direction == directions.SHOP:
@@ -483,6 +508,10 @@ class SalaryService:
         missing = self.unassigned_wash(order_id)
         if missing:
             raise ValueError("Выберите, кто делал: " + ", ".join(missing))
+        unpriced = self.unpriced_partners(order_id)
+        if unpriced:
+            raise ValueError("Нет цены партнёра: " + ", ".join(unpriced)
+                             + ". Согласуйте цену с партнёром — без неё наряд не пробить")
         # Процент с продаж включён — продавец обязателен: иначе процент
         # некому, а продавал же кто-то
         unsold = self.unsold_shop(order_id)

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.photos import WEB_DIR, _device
 from app.database import get_db
-from app.models import PartnerMessage, StaffUser, PERM_CALENDAR
+from app.models import PartnerMessage, StaffUser, PERM_PARTNERS, PERM_PARTNERS_EDIT
 from app.security import require
 from app.services import master, partners, tenancy
 from app.services.partners import PartnerError
@@ -120,7 +120,7 @@ def _who(staff):
 
 
 @router.get('', summary='Работы у партнёров и оплата партнёрам')
-def list_jobs(shop: Optional[str] = Query(None), staff: StaffUser = Depends(require(PERM_CALENDAR)),
+def list_jobs(shop: Optional[str] = Query(None), staff: StaffUser = Depends(require(PERM_PARTNERS)),
               db: Session = Depends(get_db)):
     ids = _ids(db, staff, shop)
     return {'summary': partners.summary(db, ids),
@@ -128,7 +128,7 @@ def list_jobs(shop: Optional[str] = Query(None), staff: StaffUser = Depends(requ
 
 
 @router.get('/{uid}', summary='Работа и переписка')
-def get_job(uid: str, staff: StaffUser = Depends(require(PERM_CALENDAR)), db: Session = Depends(get_db)):
+def get_job(uid: str, staff: StaffUser = Depends(require(PERM_PARTNERS)), db: Session = Depends(get_db)):
     task = _task(db, staff, uid)
     result = partners.job_dict(db, task, messages=True)
     result['invite'] = partners.invite_link(db, task)
@@ -136,7 +136,7 @@ def get_job(uid: str, staff: StaffUser = Depends(require(PERM_CALENDAR)), db: Se
 
 
 @router.post('/{uid}/price', summary='Цена партнёра руками')
-def post_price(uid: str, payload: PriceIn, staff: StaffUser = Depends(require(PERM_CALENDAR)),
+def post_price(uid: str, payload: PriceIn, staff: StaffUser = Depends(require(PERM_PARTNERS_EDIT)),
                db: Session = Depends(get_db)):
     task = _task(db, staff, uid)
     try:
@@ -147,7 +147,7 @@ def post_price(uid: str, payload: PriceIn, staff: StaffUser = Depends(require(PE
 
 
 @router.post('/{uid}/status', summary='Готово, отказ, ответ клиента')
-def post_status(uid: str, payload: StatusIn, staff: StaffUser = Depends(require(PERM_CALENDAR)),
+def post_status(uid: str, payload: StatusIn, staff: StaffUser = Depends(require(PERM_PARTNERS_EDIT)),
                 db: Session = Depends(get_db)):
     task = _task(db, staff, uid)
     try:
@@ -158,7 +158,7 @@ def post_status(uid: str, payload: StatusIn, staff: StaffUser = Depends(require(
 
 
 @router.post('/{uid}/send', summary='Отправить заявку партнёру')
-def post_send(uid: str, staff: StaffUser = Depends(require(PERM_CALENDAR)), db: Session = Depends(get_db)):
+def post_send(uid: str, staff: StaffUser = Depends(require(PERM_PARTNERS_EDIT)), db: Session = Depends(get_db)):
     task = _task(db, staff, uid)
     try:
         partners.send_job(db, task, _who(staff))
@@ -168,7 +168,7 @@ def post_send(uid: str, staff: StaffUser = Depends(require(PERM_CALENDAR)), db: 
 
 
 @router.post('/{uid}/quote', summary='Цену — клиенту на согласование')
-def post_quote(uid: str, request: Request, staff: StaffUser = Depends(require(PERM_CALENDAR)),
+def post_quote(uid: str, request: Request, staff: StaffUser = Depends(require(PERM_PARTNERS_EDIT)),
                db: Session = Depends(get_db)):
     task = _task(db, staff, uid)
     try:
@@ -181,7 +181,7 @@ def post_quote(uid: str, request: Request, staff: StaffUser = Depends(require(PE
 
 
 @router.post('/{uid}/message', summary='Написать в переписку (текст или фото)')
-async def post_message(uid: str, request: Request, staff: StaffUser = Depends(require(PERM_CALENDAR)),
+async def post_message(uid: str, request: Request, staff: StaffUser = Depends(require(PERM_PARTNERS_EDIT)),
                        db: Session = Depends(get_db)):
     task = _task(db, staff, uid)
     try:
@@ -192,13 +192,13 @@ async def post_message(uid: str, request: Request, staff: StaffUser = Depends(re
 
 
 @router.get('/{uid}/photo/{message_id}', summary='Фото из переписки')
-def get_photo(uid: str, message_id: int, staff: StaffUser = Depends(require(PERM_CALENDAR)),
+def get_photo(uid: str, message_id: int, staff: StaffUser = Depends(require(PERM_PARTNERS)),
               db: Session = Depends(get_db)):
     return _photo(db, _task(db, staff, uid), message_id)
 
 
 @router.post('/pay', summary='Оплатили партнёру')
-def post_pay(payload: PayIn, staff: StaffUser = Depends(require(PERM_CALENDAR)),
+def post_pay(payload: PayIn, staff: StaffUser = Depends(require(PERM_PARTNERS_EDIT)),
              db: Session = Depends(get_db)):
     tasks = [_task(db, staff, uid) for uid in payload.uids]
     if not tasks:

@@ -57,6 +57,16 @@ check('одна цена — flat_price, строка для любых', flat.f
 editable = prices.add_service('Слесарка разная', mode=EDITABLE)[0]
 check('«вводят в наряде» — editable_price', editable.editable_price is True)
 
+from services import directions
+wash_float = prices.add_service('Химчистка по договорённости', direction=directions.WASH,
+                                mode=EDITABLE)[0]
+check('мойка: плавающая цена — editable_price', wash_float.editable_price is True
+      and wash_float.direction == directions.WASH)
+wash_fixed = prices.add_service('Мойка колёс', direction=directions.WASH, mode=FLAT)[0]
+check('мойка: обычная — цена из прайса', not wash_fixed.editable_price)
+changed = prices.set_values([wash_fixed], 'editable_price', True)
+check('«Цена в наряде» включается у готовой услуги', wash_fixed.editable_price is True and changed)
+
 print('\n=== + Товар ===')
 goods = prices.add_goods('Вентиль металлический', '250', '90')
 check('товар: одна цена, закупка, не работа',

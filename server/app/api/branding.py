@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Account, StaffUser, PERM_STAFF
+from app.models import Account, StaffUser, PERM_STAFF, PERM_STAFF_VIEW
 from app.models.account import ROLE_LK, ROLE_ADMIN, KIND_OWN, DOMAIN_WAITING
 from app.security import require
 from app.services import branding, tenancy
@@ -122,7 +122,7 @@ def _out(db, account):
 
 
 @router.get('/brand', summary='Оформление и адреса организации')
-def get_brand(staff: StaffUser = Depends(require(PERM_STAFF)),
+def get_brand(staff: StaffUser = Depends(require(PERM_STAFF_VIEW)),
               db: Session = Depends(get_db)):
     return _out(db, _account(db, staff))
 
@@ -173,7 +173,7 @@ def delete_logo(staff: StaffUser = Depends(require(PERM_STAFF)),
 
 
 @router.get('/brand/logo', include_in_schema=False)
-def get_logo(staff: StaffUser = Depends(require(PERM_STAFF)),
+def get_logo(staff: StaffUser = Depends(require(PERM_STAFF_VIEW)),
              db: Session = Depends(get_db)):
     """Для предпросмотра в дашборде: страница записи на его адресе закрыта."""
     found = branding.logo_of(db, _account(db, staff))

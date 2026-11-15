@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Account, Shop, StaffUser, PERM_STAFF
+from app.models import Account, Shop, StaffUser, PERM_STAFF, PERM_STAFF_VIEW
 from app.security import current_staff, require
 from app.services import billing, onboarding, tenancy
 from app.services.onboarding import CodeError, OnboardingError, TooManyTries
@@ -227,7 +227,7 @@ def program_finish(upload: str = Query(...), size: int = Query(..., ge=1),
 # ----------------------------------------------------------------------
 
 @points_router.get('/points', summary='Точки организации и их связь')
-def points(staff: StaffUser = Depends(require(PERM_STAFF)), db: Session = Depends(get_db)):
+def points(staff: StaffUser = Depends(require(PERM_STAFF_VIEW)), db: Session = Depends(get_db)):
     account = db.get(Account, staff.account_id)
     shops = sorted(account.shops, key=lambda s: s.id) if account else []
     return {'points': [onboarding.point_out(db, shop) for shop in shops if shop.is_active],

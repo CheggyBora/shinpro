@@ -855,6 +855,8 @@ class SyncService:
             'live_queue_enabled': '1' if self._live_queue_on() else '0',
             # Мойка включена — в дашборде календарь с переключателем
             'direction_wash': settings.get('direction_wash'),
+            # Шиномонтаж выключен — в «Доступе» дашборда нет «Хранения шин»
+            'direction_tire': settings.get('direction_tire'),
             # Магазин — третья кнопка направлений в дашборде
             'direction_shop': settings.get('direction_shop'),
             'stock_enabled': settings.get('stock_enabled'),

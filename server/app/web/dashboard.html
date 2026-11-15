@@ -203,6 +203,16 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
   border-bottom: 1px solid var(--line); font-size: 14.5px; }
 .perm:last-child { border-bottom: 0; }
 .perm input { width: 20px; height: 20px; accent-color: var(--brand); flex: 0 0 auto; }
+/* Раздел: Нет / Смотрит / Редактирует (решение владельца 15.11.2026) */
+.access { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.access:last-child { border-bottom: 0; }
+.access b { display: block; font-size: 14.5px; font-weight: 600; }
+.access small { display: block; color: var(--ink-soft); font-size: 12.5px; margin: 2px 0 7px; }
+.access .seg { display: flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; }
+.access .seg button { flex: 1; border: 0; background: var(--card); color: var(--ink-soft);
+  padding: 8px 4px; font-size: 13.5px; font-family: inherit; }
+.access .seg button + button { border-left: 1.5px solid var(--line); }
+.access .seg button[aria-pressed="true"] { background: var(--brand); color: #fff; }
 .danger { background: none; border: 1.5px solid var(--line); color: var(--bad);
   width: 100%; padding: 12px; border-radius: 12px; font-size: 15px; margin-top: 10px; }
 
@@ -973,7 +983,7 @@ function sections() {
   // Календарь и склад — свои галочки в «Доступе» (решение 29.10.2026)
   if (can('calendar')) list.push({ key: 'calendar', title: 'Календарь' });
   // Работы у партнёров и оплата им (решение владельца 13.11.2026)
-  if (can('calendar')) list.push({ key: 'partners', title: 'Партнёры' });
+  if (can('partners')) list.push({ key: 'partners', title: 'Партнёры' });
   if (can('stock') && stockOn()) list.push({ key: 'stock', title: 'Склад' });
   if (can('revenue')) list.push({ key: 'services', title: 'Услуги' });
   if (can('salary_all')) list.push({ key: 'masters', title: 'Мастера' });
@@ -983,11 +993,11 @@ function sections() {
   // Касса — своя галочка: выручку можно смотреть, не видя наличных
   if (can('cash')) list.push({ key: 'cash', title: 'Касса' });
   if (can('booking')) list.push({ key: 'booking', title: 'Запись' });
-  if (can('staff')) list.push({ key: 'staff', title: 'Доступ' });
+  if (can('staff_view')) list.push({ key: 'staff', title: 'Доступ' });
   // Как организацию видят клиенты и по каким адресам она открывается
-  if (can('staff')) list.push({ key: 'brand', title: 'Оформление' });
+  if (can('staff_view')) list.push({ key: 'brand', title: 'Оформление' });
   // Связь точек и коды подключения компьютера в цеху
-  if (can('staff')) list.push({ key: 'points', title: 'Точки' });
+  if (can('staff_view')) list.push({ key: 'points', title: 'Точки' });
   if (platformOn) list.push({ key: 'customers', title: 'Заказчики' });
 
   return list;
@@ -1750,6 +1760,7 @@ function drawBooking(data) {
     saveBooking({ booking_opens_at: $('bOpens').value,
                   booking_closes_at: closes });
   });
+  if (!canDo('booking_edit')) readOnly($('view'));
 }
 
 function bookingWhen(title, iso) {
@@ -1829,6 +1840,7 @@ function drawBot(data) {
     if (!confirm('Отключить бота от сервера? Переписка с партнёрами и напоминания клиентам перестанут работать.')) return;
     api('/dashboard/bot', { method: 'DELETE' }).then(drawBot).catch(function (e) { fail(e.message); });
   });
+  if (!canDo('staff')) readOnly(card);
 }
 
 function loadBrand() {
@@ -2004,6 +2016,7 @@ function drawBrand(data) {
         .then(drawBrand).catch(function (e) { fail(e.message); });
     });
   });
+  if (!canDo('staff')) readOnly($('view'));
 }
 
 // ------------------------------------------------------------------
@@ -2098,6 +2111,7 @@ function loadPoints() {
       + 'старый компьютер работает, пока код не введут на новом, — обмен не встаёт.</div></div>');
     bindCodeCard();
     bindPointRows(loadPoints);
+    if (!canDo('staff')) readOnly($('view'));
   }).catch(function (e) { show(''); fail(e.message); });
 }
 
@@ -2276,6 +2290,7 @@ function loadStaff() {
     });
 
     $('addPerson').addEventListener('click', function () { openPerson(null); });
+    if (!canDo('staff')) $('addPerson').style.display = 'none';
     $('openLog').addEventListener('click', openLog);
   }).catch(function (e) { show(''); fail(e.message); });
 }
@@ -2290,6 +2305,12 @@ function roleOptions(current) {
 function rolePermissions(key) {
   var role = roles.roles.filter(function (item) { return item.key === key; })[0];
   return role ? role.permissions : [];
+}
+
+// Что у человека по разделу: редактирует, смотрит или нет
+function sectionLevel(section, permissions) {
+  if (section.edit && permissions.indexOf(section.edit) >= 0) return 'edit';
+  return permissions.indexOf(section.view) >= 0 ? 'view' : 'none';
 }
 
 function openPerson(person) {
@@ -2321,14 +2342,26 @@ function openPerson(person) {
   html += '<label for="fRole">Роль</label><select id="fRole">'
     + roleOptions(person ? person.role : 'admin') + '</select>';
 
+  // По каждому разделу: нет / смотрит / редактирует. В разделах, где на
+  // сайте только смотрят, — без «Редактирует»
   html += '<label>Что доступно</label><div id="fPerms">'
-    + roles.permissions.map(function (item) {
-        return '<label class="perm"><input type="checkbox" value="' + item.key + '"'
-          + (current.indexOf(item.key) >= 0 ? ' checked' : '') + '>'
-          + escape(item.title) + '</label>';
+    + roles.sections.map(function (section) {
+        var level = sectionLevel(section, current);
+        var choices = [['none', 'Нет'], ['view', 'Смотрит']];
+        if (section.edit) choices.push(['edit', 'Редактирует']);
+        return '<div class="access" data-section="' + section.key + '"><b>'
+          + escape(section.title) + '</b><small>'
+          + (section.edit ? 'Редактирует — ' + escape(section.edit_hint)
+                          : 'На сайте здесь только смотрят')
+          + '</small><div class="seg">'
+          + choices.map(function (choice) {
+              return '<button type="button" data-level="' + choice[0] + '" aria-pressed="'
+                + (choice[0] === level) + '">' + choice[1] + '</button>';
+            }).join('')
+          + '</div></div>';
       }).join('') + '</div>'
-    + '<p class="note">Галочки подставляются по роли. Снимите или добавьте '
-    + 'любую — у этого человека будет по-своему.</p>';
+    + '<p class="note">Подставляется по роли. Поменяйте любой раздел — у этого '
+    + 'человека будет по-своему.</p>';
 
   // Telegram и отчёты (решение владельца 29.10.2026)
   var telegram = person && person.telegram ? '@' + person.telegram : '';
@@ -2368,23 +2401,61 @@ function openPerson(person) {
   html += '<div class="error" id="formError" hidden></div>';
 
   sheet(html);
+  // Доступ только смотреть — видно, у кого что, но поменять нельзя
+  if (!canDo('staff')) {
+    readOnly($('sheetBody'), '[data-level]');
+    [].slice.call($('sheetBody').querySelectorAll('[data-level]')).forEach(function (button) {
+      button.disabled = true;
+    });
+  }
 
   // Сменили роль — подставляем её галочки. Человек, меняющий роль,
   // ждёт именно этого, а не сохранения прежних прав от старой
   $('fRole').addEventListener('change', function () {
     var allowed = rolePermissions($('fRole').value);
-    [].slice.call($('fPerms').querySelectorAll('input')).forEach(function (box) {
-      box.checked = allowed.indexOf(box.value) >= 0;
+    roles.sections.forEach(function (section) {
+      setLevel(section.key, sectionLevel(section, allowed));
     });
     markReports();
   });
 
+  function setLevel(key, level) {
+    var row = $('fPerms').querySelector('[data-section="' + key + '"]');
+    [].slice.call(row.querySelectorAll('[data-level]')).forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-level') === level));
+    });
+  }
+  [].slice.call($('fPerms').querySelectorAll('[data-level]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      setLevel(button.closest('[data-section]').getAttribute('data-section'),
+               button.getAttribute('data-level'));
+      markReports();
+    });
+  });
+
+  // Права по выбранному. Разделы, которых сейчас не видно (склад
+  // выключен на всех точках), остаются как были
+  function chosenPermissions() {
+    var shown = {};
+    var result = [];
+    roles.sections.forEach(function (section) {
+      shown[section.view] = true;
+      if (section.edit) shown[section.edit] = true;
+      var row = $('fPerms').querySelector('[data-section="' + section.key + '"]');
+      var level = row.querySelector('[aria-pressed="true"]').getAttribute('data-level');
+      if (level !== 'none') result.push(section.view);
+      if (level === 'edit') result.push(section.edit);
+    });
+    current.forEach(function (key) {
+      if (!shown[key] && result.indexOf(key) < 0) result.push(key);
+    });
+    return result;
+  }
+
   // Отчёт без права на его содержимое — серым и с пояснением: отмечать
   // можно, но уйдёт он, только когда право появится
   function markReports() {
-    var chosen = [].slice.call($('fPerms').querySelectorAll('input'))
-      .filter(function (box) { return box.checked; })
-      .map(function (box) { return box.value; });
+    var chosen = chosenPermissions();
     var titles = {};
     roles.permissions.forEach(function (item) { titles[item.key] = item.title; });
     [].slice.call($('fReports').querySelectorAll('input')).forEach(function (box) {
@@ -2395,9 +2466,6 @@ function openPerson(person) {
         ok ? '' : ' — нужно право «' + (titles[needs] || needs) + '»';
     });
   }
-  [].slice.call($('fPerms').querySelectorAll('input')).forEach(function (box) {
-    box.addEventListener('change', markReports);
-  });
   markReports();
 
   $('fPhone').addEventListener('input', function (event) {
@@ -2405,9 +2473,7 @@ function openPerson(person) {
   });
 
   $('savePerson').addEventListener('click', function () {
-    var chosen = [].slice.call($('fPerms').querySelectorAll('input'))
-      .filter(function (box) { return box.checked; })
-      .map(function (box) { return box.value; });
+    var chosen = chosenPermissions();
 
     var body = {
       name: $('fName').value,
@@ -2504,6 +2570,28 @@ function sheet(html) {
 }
 
 function closeSheet() { $('sheet').hidden = true; }
+
+// Смотреть и редактировать — отдельно (решение владельца 15.11.2026).
+// Сервер всё равно не пустит, а здесь лишнего не показываем
+function canDo(perm) { return !!me && (me.permissions || []).indexOf(perm) >= 0; }
+
+// Только просмотр: поля не меняются, кнопки действий убраны. keep —
+// кнопки, которые остаются (переключатели вида, «Открыть»)
+function readOnly(root, keep) {
+  if (!root) return;
+  [].slice.call(root.querySelectorAll('input, select, textarea')).forEach(function (el) {
+    el.disabled = true;
+  });
+  [].slice.call(root.querySelectorAll('button')).forEach(function (button) {
+    if (button.id === 'sheetClose' || (keep && button.matches(keep))) return;
+    button.style.display = 'none';
+  });
+  if (root.querySelector('.readonly-note')) return;
+  var note = document.createElement('p');
+  note.className = 'note readonly-note';
+  note.textContent = 'Только просмотр — редактировать вам не разрешено';
+  root.insertBefore(note, root.firstChild);
+}
 
 $('sheet').addEventListener('click', function (event) {
   if (event.target === $('sheet')) closeSheet();
@@ -3174,6 +3262,10 @@ function drawCalendar() {
   }
   $('calAdd').addEventListener('click', function () { openTask(null, 'task', chosenTime()); });
   $('calNote').addEventListener('click', function () { openTask(null, 'note', chosenTime()); });
+  if (!canDo('calendar_edit')) {
+    $('calAdd').style.display = 'none';
+    $('calNote').style.display = 'none';
+  }
 
   if (cal.wash) {
     [].slice.call($('calDirs').querySelectorAll('[data-dir]')).forEach(function (button) {
@@ -3317,6 +3409,7 @@ function bindRows(root) {
 // Окошко «что поставить» — двойным щелчком по пустому месту
 function chooseNew(when) {
   hideTip();
+  if (!canDo('calendar_edit')) return;
   sheet('<h2>' + escape(longDay(when.due_date)) + (when.due_time ? ' · ' + when.due_time : '')
     + '</h2>'
     + '<button class="go" type="button" id="pickTask" style="margin-top:14px">Задача</button>'
@@ -3389,7 +3482,7 @@ function taskRow(task, late, day) {
        + escape(stampText(task.done_at)) + '</span>' : '')
     + '</span></button>'
     + '<input type="checkbox" data-done="' + attr(task.uid) + '" aria-label="Сделано"'
-    + (task.done_at ? ' checked' : '') + '></div>';
+    + (task.done_at ? ' checked' : '') + (canDo('calendar_edit') ? '' : ' disabled') + '></div>';
 }
 
 function patchTask(uid, body) {
@@ -3774,6 +3867,7 @@ function openTask(task, kind, preset) {
       loadCalendar();
     }).catch(function (e) { formError(e.message); });
   });
+  if (!canDo('calendar_edit')) readOnly($('sheetBody'));
 }
 
 // ------------------------------------------------------------------
@@ -4012,6 +4106,7 @@ function drawPartners(data) {
       uids: uids, method: $('pMethod').value, note: $('pNote').value } })
       .then(drawPartners).catch(function (e) { fail(e.message); });
   });
+  if (!canDo('partners_edit')) readOnly($('view'), '[data-pfilter], [data-popen]');
 }
 
 function openPartnerJob(uid) {
@@ -4100,6 +4195,7 @@ function drawPartnerJob(job) {
         box.outerHTML = '<img alt="Фото" style="max-width:100%;border-radius:8px" src="' + URL.createObjectURL(blob) + '">';
       }).catch(function () {});
   });
+  if (!canDo('partners_edit')) readOnly(card);
 }
 
 function loadCash() {

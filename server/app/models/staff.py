@@ -48,10 +48,47 @@ PERM_STAFF = 'staff'                # заводить людей и разда�
 PERM_CALENDAR = 'calendar'          # календарь: задачи и комментарии
 PERM_STOCK = 'stock'                # склад: остатки
 PERM_CASH = 'cash'                  # касса: ордера и остаток наличных
+# Смотреть и редактировать — отдельно, у каждого человека по каждому
+# разделу (решение владельца 15.11.2026). Право редактировать включает
+# право смотреть: менять то, чего не видишь, нельзя
+PERM_CALENDAR_EDIT = 'calendar_edit'    # задачи: ставить, править, комментировать
+PERM_PARTNERS = 'partners'              # работы у партнёров
+PERM_PARTNERS_EDIT = 'partners_edit'    # цена, статус, чат, оплата партнёру
+PERM_BOOKING_EDIT = 'booking_edit'      # настройки онлайн-записи
+PERM_STAFF_VIEW = 'staff_view'          # видеть, у кого какой доступ
 
 ALL_PERMISSIONS = (PERM_REVENUE, PERM_CASH, PERM_ORDERS, PERM_SALARY_ALL,
-                   PERM_SALARY_PAY, PERM_BOOKING, PERM_CALENDAR, PERM_STOCK,
-                   PERM_STORAGE, PERM_CLIENTS, PERM_STAFF)
+                   PERM_SALARY_PAY, PERM_BOOKING, PERM_BOOKING_EDIT,
+                   PERM_CALENDAR, PERM_CALENDAR_EDIT, PERM_PARTNERS,
+                   PERM_PARTNERS_EDIT, PERM_STOCK, PERM_STORAGE, PERM_CLIENTS,
+                   PERM_STAFF_VIEW, PERM_STAFF)
+
+# Редактировать → смотреть
+EDIT_IMPLIES = {PERM_CALENDAR_EDIT: PERM_CALENDAR, PERM_PARTNERS_EDIT: PERM_PARTNERS,
+                PERM_BOOKING_EDIT: PERM_BOOKING, PERM_SALARY_PAY: PERM_SALARY_ALL,
+                PERM_STAFF: PERM_STAFF_VIEW}
+
+# Разделы дашборда для экрана «Доступ»: (ключ, название, право смотреть,
+# право редактировать или None — на сайте там только смотрят, что
+# редактирование значит, и при каком выключателе точки раздел есть)
+SECTIONS = (
+    ('revenue', 'Выручка и отчёты', PERM_REVENUE, None, '', None),
+    ('cash', 'Касса', PERM_CASH, None, '', None),
+    ('orders', 'Наряды', PERM_ORDERS, None, '', None),
+    ('salary', 'Зарплата и смены', PERM_SALARY_ALL, PERM_SALARY_PAY,
+     'выдавать зарплату на карту', None),
+    ('booking', 'Онлайн-запись', PERM_BOOKING, PERM_BOOKING_EDIT,
+     'менять настройки записи', 'booking'),
+    ('calendar', 'Календарь и задачи', PERM_CALENDAR, PERM_CALENDAR_EDIT,
+     'ставить и править задачи, комментировать', None),
+    ('partners', 'Работы у партнёров', PERM_PARTNERS, PERM_PARTNERS_EDIT,
+     'цена, статус, чат с партнёром, оплата', None),
+    ('stock', 'Склад', PERM_STOCK, None, '', 'stock'),
+    ('storage', 'Хранение шин', PERM_STORAGE, None, '', 'storage'),
+    ('clients', 'Клиенты и история', PERM_CLIENTS, None, '', None),
+    ('staff', 'Доступ и сайт', PERM_STAFF_VIEW, PERM_STAFF,
+     'заводить людей, давать права, оформление и точки', None),
+)
 
 # Отчёты в Telegram, которые можно отметить человеку в «Доступе», и
 # право, без которого отчёт ему не уйдёт: сводка по смене — это деньги
@@ -79,6 +116,11 @@ PERMISSION_TITLES = {
     PERM_CALENDAR: 'Календарь и задачи',
     PERM_STOCK: 'Склад',
     PERM_CASH: 'Касса',
+    PERM_CALENDAR_EDIT: 'Календарь: редактировать',
+    PERM_PARTNERS: 'Работы у партнёров',
+    PERM_PARTNERS_EDIT: 'Партнёры: редактировать',
+    PERM_BOOKING_EDIT: 'Запись: редактировать',
+    PERM_STAFF_VIEW: 'Доступ: смотреть',
 }
 
 ROLE_PERMISSIONS = {
@@ -87,8 +129,9 @@ ROLE_PERMISSIONS = {
     # людей и платить зарплату — дело владельца. Любую галочку владелец
     # может добавить или снять отдельно
     ROLE_ADMIN: [PERM_REVENUE, PERM_CASH, PERM_ORDERS, PERM_SALARY_ALL,
-                 PERM_BOOKING, PERM_CALENDAR, PERM_STOCK, PERM_STORAGE,
-                 PERM_CLIENTS],
+                 PERM_BOOKING, PERM_BOOKING_EDIT, PERM_CALENDAR,
+                 PERM_CALENDAR_EDIT, PERM_PARTNERS, PERM_PARTNERS_EDIT,
+                 PERM_STOCK, PERM_STORAGE, PERM_CLIENTS],
 }
 
 
@@ -155,12 +198,20 @@ class StaffUser(Base):
         return self.name or self.phone
 
     def allowed(self):
-        """Права этого человека: свои, если заданы, иначе права роли."""
+        """
+        Права этого человека: свои, если заданы, иначе права роли. «-» —
+        заданы, но пусто: всё сняли. Право редактировать даёт и смотреть.
+        """
         if self.permissions:
             saved = [item.strip() for item in self.permissions.split(',')
                      if item.strip()]
-            return [item for item in saved if item in ALL_PERMISSIONS]
-        return list(ROLE_PERMISSIONS.get(self.role, []))
+            result = [item for item in saved if item in ALL_PERMISSIONS]
+        else:
+            result = list(ROLE_PERMISSIONS.get(self.role, []))
+        for edit, view in EDIT_IMPLIES.items():
+            if edit in result and view not in result:
+                result.append(view)
+        return result
 
     def can(self, permission):
         if not self.is_active:

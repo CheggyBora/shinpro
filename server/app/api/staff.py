@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services import tenancy
 from app.models import (StaffUser, ALL_PERMISSIONS, PERMISSION_TITLES, REPORTS,
-                        ROLE_TITLES, ROLE_PERMISSIONS, PERM_STAFF)
+                        ROLE_TITLES, ROLE_PERMISSIONS, PERM_STAFF, PERM_STAFF_VIEW,
+                        SECTIONS)
 from app.security import (create_staff_token, current_staff, require,
                           check_paid)
 from app.services.auth_service import AuthError, NeedEmail
@@ -263,14 +264,33 @@ def me(staff: StaffUser = Depends(current_staff)):
 # Люди и права
 # ----------------------------------------------------------------------
 
+def _features(db, account_id):
+    """Что включено хоть у одной точки: склад, онлайн-запись, шиномонтаж."""
+    from app.services import shop_settings, tenancy
+    shops = tenancy.shops_of(db, account_id)
+    return {'stock': any(shop_settings.stock_on(db, s) for s in shops),
+            'booking': any(s.booking_enabled for s in shops),
+            # Хранение шин — у шиномонтажа
+            'storage': any(shop_settings.tire_on(db, s) for s in shops)}
+
+
 @router.get('/roles', summary='Роли и права — для экрана настройки доступа')
-def roles(staff: StaffUser = Depends(require(PERM_STAFF))):
+def roles(staff: StaffUser = Depends(require(PERM_STAFF_VIEW)),
+          db: Session = Depends(get_db)):
+    features = _features(db, staff.account_id)
     return {
         'roles': [{'key': key, 'title': title,
                    'permissions': ROLE_PERMISSIONS.get(key, [])}
                   for key, title in ROLE_TITLES.items()],
         'permissions': [{'key': key, 'title': PERMISSION_TITLES[key]}
                         for key in ALL_PERMISSIONS],
+        # Разделы: смотреть / редактировать у каждого человека отдельно
+        # (решение владельца 15.11.2026). Выключенное на всех точках не
+        # показываем — выключено значит не видно
+        'sections': [{'key': key, 'title': title, 'view': view, 'edit': edit,
+                      'edit_hint': hint}
+                     for key, title, view, edit, hint, feature in SECTIONS
+                     if feature is None or features.get(feature)],
         # Отчёты в Telegram и право, без которого отчёт не уйдёт
         'reports': [{'key': key, 'title': title, 'permission': perm}
                     for key, title, perm in REPORTS],
@@ -278,7 +298,7 @@ def roles(staff: StaffUser = Depends(require(PERM_STAFF))):
 
 
 @router.get('/people', response_model=List[StaffOut], summary='Кто имеет доступ')
-def people(staff: StaffUser = Depends(require(PERM_STAFF)),
+def people(staff: StaffUser = Depends(require(PERM_STAFF_VIEW)),
            db: Session = Depends(get_db)):
     from app.services import tenancy
     from app.services.notify import personal_chat
@@ -324,7 +344,7 @@ def update_person(staff_id: int, payload: StaffPatchIn,
 
 
 @router.get('/log', summary='Кто заходил и что менял')
-def log(limit: int = 100, staff: StaffUser = Depends(require(PERM_STAFF)),
+def log(limit: int = 100, staff: StaffUser = Depends(require(PERM_STAFF_VIEW)),
         db: Session = Depends(get_db)):
     return [{'happened_at': row.happened_at, 'action': row.action,
              'detail': row.detail, 'phone': format_phone(row.phone or '')}

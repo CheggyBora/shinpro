@@ -161,6 +161,9 @@ class EmployeeService:
         employee = self.db.query(Employee).filter(Employee.id == employee_id).first()
         if not employee:
             raise ValueError("Сотрудник не найден")
+        # Ставка — процент: отрицательная или больше 100 — опечатка
+        if new_percent is None or not 0 <= float(new_percent) <= 100:
+            raise ValueError("Ставка — от 0 до 100%")
 
         if direction == 'shop':
             old_percent = employee.shop_percent

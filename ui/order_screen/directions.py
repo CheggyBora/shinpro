@@ -111,18 +111,56 @@ class OrderDirectionsMixin:
         dialog.transient(self.frame.winfo_toplevel())
         body = ttk.Frame(dialog, style='White.TFrame')
         body.pack(fill='both', expand=True, padx=16, pady=14)
+        # Умный поиск по названию (services/search_service.py): «комп мой»,
+        # опечатка, не та раскладка. Отмеченное не теряется при поиске
+        from services import search_service
+        search_var = tk.StringVar()
+        search = ttk.Entry(body, textvariable=search_var, font=styles.FONTS['normal'])
+        search.pack(fill='x', pady=(0, 6))
         box = tk.Listbox(body, selectmode='multiple', height=12, width=44,
                          exportselection=False, font=styles.FONTS['normal'])
         box.pack(fill='both', expand=True)
         services = list(unique.values())
+        titles = {}
         for service in services:
             price = self.order_service.price_for(service, self.order.wheel_diameter, self.order.wash_class)
-            box.insert(tk.END, f'{service.name} — {price:,.0f} ₽'.replace(',', ' '))
+            text = f'{service.name} — {price:,.0f} ₽'.replace(',', ' ')
+            if service.editable_price:
+                # Плавающая: цену вписывают в наряде двойным щелчком
+                text = (f'{service.name} — цена в наряде' if not price
+                        else f'{text} (можно изменить)')
+            titles[service.id] = text
+        shown = []
+        chosen = set()
+
+        def remember(_event=None):
+            visible = {s.id for s in shown}
+            picked = {shown[i].id for i in box.curselection()}
+            chosen.difference_update(visible - picked)
+            chosen.update(picked)
+
+        def fill(*_):
+            remember()
+            shown[:] = search_service.filter_rows(services, search_var.get(),
+                                                  lambda s: dict(texts=[s.name]))
+            box.delete(0, tk.END)
+            for index, service in enumerate(shown):
+                box.insert(tk.END, titles[service.id])
+                if service.id in chosen:
+                    box.selection_set(index)
+
+        box.bind('<<ListboxSelect>>', remember)
+        search_var.trace_add('write', fill)
+        fill()
+        search.focus_set()
 
         def add():
-            for index in box.curselection():
+            remember()
+            for service in services:
+                if service.id not in chosen:
+                    continue
                 try:
-                    self.add_service(services[index])
+                    self.add_service(service)
                 except Exception as e:
                     self.db.rollback()
                     log.error(f'Услуга не добавилась: {e}')

@@ -52,6 +52,7 @@ class ClientService:
         Результат отсортирован по точности: сначала владелец найденной машины,
         затем совпадения по телефону, затем по имени.
         """
+        from services import search_service
         query = (query or '').strip()
         if not query:
             return []
@@ -59,37 +60,18 @@ class ClientService:
         # dict сохраняет порядок добавления и убирает повторы
         found = {}
 
-        # 1. По госномеру машины — самое точное совпадение, ставим первым
+        # 1. Владелец машины с этим номером целиком — самое точное, первым
         car_owner = self.find_by_plate(query)
         if car_owner:
             found[car_owner.id] = car_owner
 
-        # 2. По телефону.
-        # Ищем сразу по двум написаниям: как ввели и в нормализованном виде.
-        # Телефоны хранятся начинающимися с 7, поэтому набранный целиком
-        # "8 909 901-89-31" по сырым цифрам не нашёлся бы. А для обрывка
-        # вроде "8931" нормализация ничего не меняет, и работает поиск по вхождению.
-        digits = ''.join(ch for ch in query if ch.isdigit())
-        patterns = {p for p in (digits, normalize_phone(query)) if p}
-        if patterns:
-            matches = self.db.query(Client).filter(
-                or_(*[Client.phone.like(f'%{p}%') for p in patterns])
-            ).limit(limit).all()
-            for client in matches:
-                found[client.id] = client
-
-        # 3. По имени — сравниваем на стороне Python.
-        # SQLite не умеет приводить кириллицу к другому регистру: и LIKE,
-        # и lower() работают только с латиницей, поэтому запрос "андрей"
-        # не нашёл бы клиента "Андрей". Клиентов в базе немного,
-        # перебрать их дешевле, чем городить обходные пути в SQL.
-        if len(found) < limit:
-            needle = query.lower()
-            for client in self.db.query(Client).filter(Client.name.isnot(None)).all():
-                if needle in client.name.lower():
-                    found[client.id] = client
-                    if len(found) >= limit:
-                        break
+        # 2. Умный поиск: несколько слов, кусок номера, цифры телефона,
+        # имя без учёта регистра и «ё», опечатка — сначала точные
+        clients = self.db.query(Client).all()
+        for client in search_service.filter_rows(clients, query, search_service.client_fields):
+            found.setdefault(client.id, client)
+            if len(found) >= limit:
+                break
 
         return list(found.values())[:limit]
 

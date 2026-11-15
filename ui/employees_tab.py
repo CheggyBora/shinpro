@@ -123,8 +123,11 @@ class EmployeesTab:
                         command=self._admin_toggled).pack(side='left')
         self.new_admin_label = styles.create_label(admin_row, "% от выручки:", 'Card.TLabel')
         self.new_admin_percent = styles.create_entry(admin_row, width=6)
+        from services import directions
+        where = ' и '.join({'tire': 'шиномонтажа', 'wash': 'мойки'}[d]
+                           for d in directions.enabled(self.db))
         self.new_admin_hint = styles.create_label(
-            admin_row, "с шиномонтажа и мойки, сверху — мастерам не меньше", 'Muted.TLabel')
+            admin_row, f"с {where}, сверху — мастерам не меньше", 'Muted.TLabel')
         styles.create_button(admin_row, "Зарегистрировать", self.register_employee,
                              'Primary.TButton').pack(side='right')
 
@@ -779,9 +782,11 @@ class EmployeesTab:
         choices = [(d, directions.TITLES[d]) for d in directions.enabled(self.db)]
         if employee is not None and EmployeeRoleService(self.db).is_admin(employee):
             choices.append(('admin', 'Администратор: % от выручки'))
-        if directions.shop_on(self.db):
+        if directions.shop_on(self.db) and directions.shop_pay_on(self.db):
             choices.append(('shop', 'Магазин: с продаж'))
-        direction = directions.TIRE
+        # Один вариант — его и меняем: на «только мойке» раньше молча
+        # менялась ставка шиномонтажа (проверка 15.11.2026)
+        direction = choices[0][0]
         if len(choices) > 1:
             from ui.order_screen.directions import ask_choice
             direction = ask_choice(self.frame, "Ставка", "Какую ставку меняем?", choices)
@@ -870,10 +875,13 @@ class EmployeesTab:
     def _percent_text(self, emp):
         from services import directions
         from services.employee_role_service import EmployeeRoleService
-        text = f"{emp.salary_percent:.1f}"
+        parts = []
+        if directions.tire_on(self.db):
+            parts.append(f"{emp.salary_percent:.1f}")
         if directions.wash_on(self.db):
-            text += f" / мойка {emp.wash_percent or 0:.1f}"
-        if directions.shop_on(self.db) and emp.shop_percent:
+            parts.append(f"мойка {emp.wash_percent or 0:.1f}")
+        text = ' / '.join(parts)
+        if directions.shop_on(self.db) and directions.shop_pay_on(self.db) and emp.shop_percent:
             text += f" / магазин {emp.shop_percent:.1f}"
         if EmployeeRoleService(self.db).is_admin(emp):
             admin = emp.admin_percent or 0

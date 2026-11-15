@@ -650,4 +650,6 @@ def _pack(permissions):
     if permissions is None:
         return None
     chosen = [item for item in permissions if item in ALL_PERMISSIONS]
-    return ','.join(chosen) if chosen else None
+    # Сняли всё — так и храним: пустота значила бы «как у роли», и
+    # человек со снятыми галочками получил бы всё обратно
+    return ','.join(chosen) if chosen else '-'

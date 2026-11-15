@@ -423,7 +423,7 @@ class AppointmentsTab:
         if getattr(self, 'direction', 'tire') == 'wash':
             posts = self.day_state.get('posts', 1)
             self.posts_state.config(
-                text=f"Мойка: постов под запись — {posts}. Меняется в Настройках → «Направления».")
+                text=f"Мойка: постов под запись — {posts}. Меняется в Настройках → «Приём машин» → «Запись на мойку».")
             return
         """Показать, что стоит сейчас и что произойдёт при нажатии."""
         if saved is None:

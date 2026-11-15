@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Account, Shop, StaffUser, PERM_STAFF
+from app.models import Account, Shop, StaffUser, PERM_STAFF, PERM_STAFF_VIEW
 from app.security import require
 from app.services import shop_settings, telegram
 
@@ -61,7 +61,7 @@ def _base_url(request: Request):
 
 
 @router.get('/bot', summary='Бот в Telegram: подключён ли')
-def get_bot(staff: StaffUser = Depends(require(PERM_STAFF)), db: Session = Depends(get_db)):
+def get_bot(staff: StaffUser = Depends(require(PERM_STAFF_VIEW)), db: Session = Depends(get_db)):
     return _out(db, _account(db, staff))
 
 

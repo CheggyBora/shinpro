@@ -208,6 +208,7 @@ class SettingsDialog:
         holder.pack(side='left', fill='both', expand=True, padx=(16, 0))
 
         self._pages = {}
+        self._page_builds = {}
         self._buttons = {}
 
         def paint(title, chosen):
@@ -245,6 +246,7 @@ class SettingsDialog:
                 for build in builders:
                     build(page)
                 self._building = None
+                self._page_builds[title] = (page, builders)
 
                 item = tk.Frame(side, bg=styles.COLORS['bg'], cursor='hand2')
                 item.pack(fill='x', pady=1)
@@ -912,8 +914,7 @@ class SettingsDialog:
         self.shop_var = tk.BooleanVar(value=directions.shop_on(self.db))
         ttk.Checkbutton(content, text="Магазин — продажа товаров (аксессуары и т. п.)",
                         variable=self.shop_var,
-                        command=lambda: directions.set_shop_on(
-                            self.db, self.shop_var.get())).pack(anchor='w', pady=2)
+                        command=self.save_shop).pack(anchor='w', pady=2)
         self._hint(content,
                    "Включено — сверху появляется «Магазин»: карточки товаров с фото, "
                    "продажа без машины, а в любом наряде — «+ Товар из магазина». "
@@ -926,6 +927,10 @@ class SettingsDialog:
     def _build_masters(self, content):
         """Кто делит шиномонтаж и от чего считается зарплата."""
         from services import directions
+        if not directions.tire_on(self.db):
+            # Только мойка — про мастеров шиномонтажа нечего настраивать
+            self._build_salary_base(content)
+            return
         self._section(content, "Мастера шиномонтажа")
         self.tire_assign_var = tk.BooleanVar(value=directions.tire_assign(self.db))
         assign_box = ttk.Checkbutton(content, text="Выбирать мастеров на каждый наряд",
@@ -967,7 +972,10 @@ class SettingsDialog:
         from services import directions
         self._section(content, "От чего считается зарплата")
         self.salary_base_vars = {}
+        on = directions.enabled(self.db)
         for direction, title in (('tire', 'Шиномонтаж'), ('wash', 'Мойка')):
+            if direction not in on:
+                continue
             row = ttk.Frame(content, style='White.TFrame')
             row.pack(fill='x', pady=2)
             styles.create_label(row, f"{title}:", 'Card.TLabel').pack(side='left')
@@ -980,8 +988,9 @@ class SettingsDialog:
                                     f'salary_base_{d}', v.get())).pack(side='left', padx=(10, 0))
         self._hint(content,
                    "Выручка — сумма услуги после всех скидок. Минус расходники — "
-                   "то же, но без стоимости материалов услуги. С товаров мастерам "
-                   "зарплата не начисляется ни в одном варианте.")
+                   "то же, но без стоимости материалов услуги. Товары наряда "
+                   "(вентиль, ароматизатор): при «от выручки» процент идёт и с них, "
+                   "при «минус расходники» — нет.")
 
         row = ttk.Frame(content, style='White.TFrame')
         row.pack(fill='x', pady=(6, 2))
@@ -993,16 +1002,19 @@ class SettingsDialog:
                             command=lambda: self.settings.set(
                                 'salary_base_admin', self.admin_base_var.get())).pack(
                 side='left', padx=(10, 0))
-        self._build_shop_salary(content)
+        if directions.shop_on(self.db):
+            self._build_shop_salary(content)
+        names = ' и '.join(t.lower() for d, t in (('tire', 'шиномонтажа'), ('wash', 'мойки'))
+                           if d in on)
         self._hint(content,
-                   "Процент администратора — с выручки шиномонтажа и мойки, со всех услуг, "
+                   f"Процент администратора — с выручки {names}, со всех услуг, "
                    "кроме исключённых (Категории мастеров → «Администратор»). Товары "
-                   "шиномонтажа и мойки — при базе «от выручки» входят, при «минус расходники» "
-                   "нет; так же у мастеров и мойщиков. Магазин — по правилам ниже. "
-                   "Начисляется тем, кто отметился на смене, сверху — мастерам и мойщикам "
-                   "не меньше. Двое и больше на смене — процент получает выбранный в наряде "
-                   "(на мойке — с поста). Ставка — при создании "
-                   "сотрудника или «Сотрудники» → «Изменить ставку».")
+                   "наряда — при базе «от выручки» входят, при «минус расходники» "
+                   "нет; так же у мастеров" + (" и мойщиков" if 'wash' in on else "") + ". "
+                   + ("Магазин — по правилам выше. " if directions.shop_on(self.db) else "")
+                   + "Начисляется тем, кто отметился на смене, сверху — мастерам "
+                   "не меньше. Двое и больше на смене — процент получает выбранный в наряде. "
+                   "Ставка — при создании сотрудника или «Сотрудники» → «Изменить ставку».")
 
     def _build_shop_salary(self, content):
         """Кому с продаж магазина и от чего (решение владельца 08.11.2026)."""
@@ -1035,7 +1047,8 @@ class SettingsDialog:
         self._hint(frame,
                    "Включено — при продаже выбирают одного продавца (кто на смене), "
                    "ему процент по его «ставке магазина» («Сотрудники» → «Изменить ставку»). "
-                   "Администратор получает с магазина, только если продал сам. "
+                   "Администратор: с галочкой выше — свой процент со всех продаж магазина, "
+                   "без неё — только если продал сам. "
                    "У карточки указан бонус, ₽ — по этому товару бонус вместо процента. "
                    "Выключено — продажа просто пробивается, продавца не спрашиваем.")
 
@@ -1065,6 +1078,8 @@ class SettingsDialog:
     def _build_wash(self, content):
         """Посты мойки и запись на мойку."""
         from services import directions
+        if not directions.wash_on(self.db):
+            return  # мойка выключена — её настройки не показываем
         self._section(content, "Мойка")
         row = ttk.Frame(content, style='White.TFrame')
         row.pack(fill='x', pady=(0, 6))
@@ -1137,6 +1152,33 @@ class SettingsDialog:
             # наугад: у объекта «только мойка» экран и база расходились
             self.tire_var.set(directions.tire_on(self.db))
             self.wash_var.set(directions.wash_on(self.db))
+        self._rebuild_feature_pages()
+
+    def save_shop(self):
+        from services import directions
+        directions.set_shop_on(self.db, self.shop_var.get())
+        self._rebuild_feature_pages()
+
+    # Страницы, где видно только то, что включено (решение владельца 15.11.2026)
+    FEATURE_PAGES = ('Мастера и зарплата', 'Приём машин')
+
+    def _rebuild_feature_pages(self):
+        """Включили/выключили направление — перестроить страницы с его настройками."""
+        for title in self.FEATURE_PAGES:
+            built = self._page_builds.get(title)
+            if not built:
+                continue
+            page, builders = built
+            children = page.winfo_children()
+            # Заголовок и строка «что здесь» остаются, остальное — заново
+            for widget in children[2:]:
+                widget.destroy()
+            self._building = title
+            try:
+                for build in builders:
+                    build(page)
+            finally:
+                self._building = None
 
     def save_wash_posts(self):
         from services import directions
@@ -1214,6 +1256,9 @@ class SettingsDialog:
         self.wheel_services = WheelServicesEditor(content, self.db, self.dialog)
 
     def _build_live_queue(self, content):
+        from services import directions
+        if not directions.tire_on(self.db):
+            return  # очередь и посты — только у шиномонтажа
         self._section(content, "Живая очередь")
         self._hint(content,
                    "Освободившийся пост сначала идёт записанным. Машину из "

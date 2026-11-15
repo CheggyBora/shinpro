@@ -267,10 +267,11 @@ class StockService:
     # Наряд
     # ------------------------------------------------------------------
 
-    def _plan(self, order_id):
-        """Что списать по наряду: {item_id: количество}."""
+    def _plan(self, order_id, lines=None):
+        """Что списать по наряду (или по этим его строкам): {item_id: количество}."""
         plan = {}
-        lines = self.db.query(WorkOrderItem).filter(WorkOrderItem.work_order_id == order_id).all()
+        if lines is None:
+            lines = self.db.query(WorkOrderItem).filter(WorkOrderItem.work_order_id == order_id).all()
         for line in lines:
             count = line.quantity or 1
             if getattr(line, 'is_goods', False):
@@ -333,19 +334,41 @@ class StockService:
             self._tell_negative(item, order)
         return gone_negative
 
+    def _left_of(self, order_id):
+        """Сколько по наряду списано и ещё не возвращено: {item_id: количество}."""
+        left = {}
+        for move in self.db.query(StockMove).filter(
+                StockMove.order_id == order_id,
+                StockMove.reason.in_(('order', 'refund'))).all():
+            left[move.item_id] = left.get(move.item_id, 0) - move.change
+        return left
+
     def return_order(self, order_id):
-        """Возврат наряда целиком — вернуть списанное на склад."""
-        moves = self.db.query(StockMove).filter(
-            StockMove.order_id == order_id, StockMove.reason == 'order').all()
-        if not moves or self.db.query(StockMove).filter(
-                StockMove.order_id == order_id, StockMove.reason == 'refund').first():
-            return 0
-        for move in moves:
-            item = self.get(move.item_id)
-            if item is not None:
-                self._move(item, -move.change, 'refund', order_id=order_id)
+        """Возврат наряда целиком — вернуть всё списанное, что ещё не вернули."""
+        moved = 0
+        for item_id, amount in self._left_of(order_id).items():
+            item = self.get(item_id)
+            if item is not None and amount > 1e-9:
+                self._move(item, amount, 'refund', order_id=order_id)
+                moved += 1
         self.db.commit()
-        return len(moves)
+        return moved
+
+    def return_lines(self, order_id, lines):
+        """
+        Вернули часть услуг и товаров наряда (решение владельца 15.11.2026) —
+        вернуть на склад списанное по ним. Не больше, чем по наряду списали.
+        """
+        left = self._left_of(order_id)
+        moved = 0
+        for item_id, amount in self._plan(order_id, lines).items():
+            amount = min(amount, left.get(item_id, 0))
+            item = self.get(item_id)
+            if item is not None and amount > 1e-9:
+                self._move(item, amount, 'refund', order_id=order_id)
+                moved += 1
+        self.db.commit()
+        return moved
 
     def _tell_negative(self, item, order):
         """Ушло в минус — главному в Telegram, тем, кому идёт сводка."""

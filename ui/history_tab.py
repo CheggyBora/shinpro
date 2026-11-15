@@ -377,7 +377,7 @@ class HistoryTab:
         for item in items:
             item_total = item.price * item.quantity * (1 - item.discount_percent / 100)
             items_tree.insert('', 'end', values=(
-                item_title(item),
+                item_title(item) + ('  · возвращено' if getattr(item, 'refunded', False) else ''),
                 item.quantity,
                 item.discount_percent,
                 f"{item.price:.2f}",
@@ -448,7 +448,8 @@ class HistoryTab:
 
         dialog = tk.Toplevel(self.frame)
         dialog.title(f"Возврат по наряду №{order_id}")
-        dialog.geometry("430x400")
+        dialog.geometry("460x%d" % min(820, 470 + 24 * len(order.items)
+                                       + (100 if order.payment_method == 'mixed' else 0)))
         dialog.configure(bg=styles.COLORS['bg'])
         dialog.transient(self.frame.winfo_toplevel())
         dialog.grab_set()
@@ -473,15 +474,39 @@ class HistoryTab:
                      values=['Возврат денег клиенту', 'Сторно (пробили по ошибке)'],
                      font=styles.FONTS['normal']).pack(fill='x', pady=(0, 12))
 
-        styles.create_label(content, "Сумма возврата, руб.:",
-                            'Card.TLabel').pack(anchor='w', pady=(0, 5))
-        amount_entry = styles.create_entry(content, width=20)
-        amount_entry.insert(0, f"{available:.2f}")
-        amount_entry.pack(fill='x', pady=(0, 4))
-        ttk.Label(content, text=f"Доступно к возврату: {available:.2f} руб.",
-                  font=(styles.DEFAULT_FONT, 9),
-                  background=styles.COLORS['bg_card'],
-                  foreground=styles.COLORS['text_secondary']).pack(anchor='w', pady=(0, 12))
+        # Возврат — по услугам, галочками (решение владельца 15.11.2026):
+        # сумма считается сама, зарплата и склад откатываются по отмеченным
+        styles.create_label(content, "Что возвращаем:", 'Card.TLabel').pack(anchor='w', pady=(0, 5))
+        lines_box = ttk.Frame(content, style='White.TFrame')
+        lines_box.pack(fill='x', pady=(0, 4))
+        left = order_service.refund_lines(order)
+        marks = {}
+        for item in sorted(order.items, key=lambda i: i.id):
+            name = item.service.name if item.service else f'Позиция №{item.id}'
+            if (item.quantity or 1) > 1:
+                name += f' × {item.quantity}'
+            money = next((m for line, m in left if line.id == item.id), None)
+            if money is None:
+                ttk.Label(lines_box, text=f"{name} — возвращено",
+                          font=(styles.DEFAULT_FONT, 9), background=styles.COLORS['bg_card'],
+                          foreground=styles.COLORS['text_secondary']).pack(anchor='w')
+                continue
+            var = tk.BooleanVar(value=True)
+            marks[item.id] = (var, money)
+            ttk.Checkbutton(lines_box, text=f"{name} — {money:.2f} руб.", variable=var,
+                            command=lambda: recount()).pack(anchor='w')
+        sum_label = ttk.Label(content, font=(styles.DEFAULT_FONT, 10, 'bold'),
+                              background=styles.COLORS['bg_card'])
+        sum_label.pack(anchor='w', pady=(4, 12))
+
+        def chosen_ids():
+            return [item_id for item_id, (var, _m) in marks.items() if var.get()]
+
+        def chosen_sum():
+            ids = chosen_ids()
+            if len(ids) == len(marks):
+                return available
+            return round(sum(m for item_id, (var, m) in marks.items() if var.get()), 2)
 
         # Раздельная оплата — сколько из возврата наличными из кассы
         cash_entry = None
@@ -490,7 +515,7 @@ class HistoryTab:
             styles.create_label(content, "Из них наличными из кассы, руб.:",
                                 'Card.TLabel').pack(anchor='w', pady=(0, 5))
             cash_entry = styles.create_entry(content, width=20)
-            cash_entry.insert(0, f"{cash_left:.2f}")
+            cash_entry.insert(0, f"{min(cash_left, available):.2f}")
             cash_entry.pack(fill='x', pady=(0, 4))
             ttk.Label(content,
                       text=f"Платили раздельно: {order.payment_title}. Наличными можно "
@@ -499,25 +524,33 @@ class HistoryTab:
                       background=styles.COLORS['bg_card'],
                       foreground=styles.COLORS['text_secondary'],
                       wraplength=370, justify='left').pack(anchor='w', pady=(0, 12))
-            dialog.geometry("430x500")
+
+        def recount():
+            amount = chosen_sum()
+            sum_label.configure(text=f"К возврату: {amount:.2f} руб.")
+            if cash_entry is not None:
+                cash_entry.delete(0, 'end')
+                cash_entry.insert(0, f"{min(cash_left, amount):.2f}")
+        recount()
 
         styles.create_label(content, "Причина:", 'Card.TLabel').pack(anchor='w', pady=(0, 5))
         reason_entry = styles.create_entry(content, width=40)
         reason_entry.pack(fill='x', pady=(0, 8))
 
         ttk.Label(content,
-                  text="Начисления зарплаты откатятся соразмерно возвращаемой сумме.",
+                  text="Зарплата за отмеченные услуги откатится, списанное по ним "
+                       "вернётся на склад.",
                   font=(styles.DEFAULT_FONT, 9),
                   background=styles.COLORS['bg_card'],
                   foreground=styles.COLORS['text_secondary'],
                   wraplength=370, justify='left').pack(anchor='w', pady=(0, 15))
 
         def apply_refund():
-            try:
-                amount = float(amount_entry.get().replace(',', '.'))
-            except ValueError:
-                messagebox.showerror("Ошибка", "Сумма должна быть числом", parent=dialog)
+            ids = chosen_ids()
+            if not ids:
+                messagebox.showerror("Ошибка", "Отметьте услуги, которые возвращаете", parent=dialog)
                 return
+            amount = chosen_sum()
 
             cash = None
             if cash_entry is not None:
@@ -542,7 +575,7 @@ class HistoryTab:
                 return
 
             success, message = order_service.refund_order(
-                order_id, amount=amount, reason=reason, refund_type=kind, cash=cash)
+                order_id, items=ids, reason=reason, refund_type=kind, cash=cash)
 
             if success:
                 dialog.destroy()

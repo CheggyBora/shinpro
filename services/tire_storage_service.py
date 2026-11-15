@@ -313,20 +313,21 @@ class TireStorageService:
         plates = {car.license_plate for car in self.db.query(Car).filter(
             or_(Car.id.in_(found['car_ids']), Car.client_id.in_(found['client_ids']))).all()} \
             if (found['car_ids'] or found['client_ids']) else set()
-        needle = text.lower()
+        query = search_service.Query(text)
 
-        def fits(row):
-            return (row.id == found['number']
-                    or row.car_number in plates
-                    or (row.client_id is not None and row.client_id in found['client_ids'])
-                    or search_service.plate_matches(row.car_number, text)
-                    or search_service.phone_matches(row.client_phone, text)
-                    or search_service.name_matches(row.client_name, text)
-                    or (len(needle) >= 3 and row.brand and needle in row.brand.lower())
-                    or (len(needle) >= 3 and row.driver_license
-                        and needle.replace(' ', '') in row.driver_license.lower().replace(' ', '')))
+        def known(row):
+            return (row.id == found['number'] or row.car_number in plates
+                    or (row.client_id is not None and row.client_id in found['client_ids']))
 
-        return [row for row in self.get_all_stored() if fits(row)]
+        def fields(row):
+            return dict(texts=[row.client_name, row.brand,
+                               (row.driver_license or '').replace(' ', '')],
+                        plates=[row.car_number], phones=[row.client_phone])
+
+        rows = self.get_all_stored()
+        first = [row for row in rows if known(row)]
+        rest = search_service.filter_rows([r for r in rows if not known(r)], query, fields)
+        return first + rest
 
     def release_storage(self, storage_id):
         """Выдать комплект владельцу."""

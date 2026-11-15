@@ -95,18 +95,19 @@ got = pay(order)
 # 10% от маржи (3500 − 2000) = 150 → 950. Ольга — 5% со всего: 5% × 5500 = 275
 check('Иван 950 (800 + 150 со сварки), Ольга 275', got == {IVAN: 950.0, OLGA: 275.0}, str(got))
 
-print('\n=== Цену партнёра вписали после оплаты ===')
+print('\n=== Без цены партнёра не пробить; цену поправили после оплаты ===')
 order2 = orders.create_order('В222ВВ77', 'R16', 'car', create_client=False)
 job2 = partners.create_job(weld.uid, 'Сварка диска R17', 3500, order_id=order2.id, creator_id=IVAN,
                            salary={'salary_to': SAL_CREATOR, 'salary_mode': MODE_MARGIN_ALL})
-got = pay(order2)
-check('наряд только с работой партнёра пробивается без мастеров; Ивану пока 0, Ольге 175',
-      got == {OLGA: 175.0}, str(got))
+try:
+    pay(order2)
+    check('без цены партнёра наряд не пробивается', False)
+except ValueError as e:
+    check('без цены партнёра наряд не пробивается', 'цены партнёра' in str(e), str(e))
 partners.set_partner_price(job2, 1000)
-got = {}
-for t in db.query(SalaryTransaction).filter_by(work_order_id=order2.id):
-    got[t.employee_id] = round(got.get(t.employee_id, 0) + t.amount, 2)
-check('вписали 1000 — Ивану досчитана вся маржа 2500', got.get(IVAN) == 2500.0, str(got))
+got = pay(order2)
+check('наряд только с работой партнёра пробивается без мастеров; Ивану вся маржа 2500, Ольге 175',
+      got == {IVAN: 2500.0, OLGA: 175.0}, str(got))
 partners.set_partner_price(job2, 1200)
 got = {}
 for t in db.query(SalaryTransaction).filter_by(work_order_id=order2.id):
@@ -200,12 +201,14 @@ job9 = partners.create_job(weld.uid, 'Сварка из чата', 3000, order_i
                            salary={'salary_to': SAL_CREATOR, 'salary_mode': MODE_MARGIN_ALL})
 check('в обмене работа уходит с полями партнёра', calendar.task_payload(job9).get('partner_kind') == 'work'
       and calendar.task_payload(job9).get('order_local_id') == order9.id)
-pay(order9)
+from_server(job9, partner_price=1200, partner_status=ST_WORK)
+got = pay(order9)
+check('цена пришла из чата — пробили, Ивану маржа 1800', got.get(IVAN) == 1800.0, str(got))
 from_server(job9, partner_price=1000, partner_status=ST_WORK)
 got = {}
 for t in db.query(SalaryTransaction).filter_by(work_order_id=order9.id):
     got[t.employee_id] = round(got.get(t.employee_id, 0) + t.amount, 2)
-check('цена из чата после оплаты наряда — Ивану досчитана маржа 2000', got.get(IVAN) == 2000.0, str(got))
+check('цену поправили в чате после оплаты — Ивану досчитано до 2000', got.get(IVAN) == 2000.0, str(got))
 count = db.query(CashOrder).count()
 from_server(job9, partner_status=ST_PAID, pay_method=PAY_CASH, pay_note='из дашборда')
 rko = db.query(CashOrder).order_by(CashOrder.id.desc()).first()

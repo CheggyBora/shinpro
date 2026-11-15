@@ -109,8 +109,9 @@ class PriceListService:
                       duration_minutes=int(minutes or 0))
 
         if direction == directions.WASH:
-            # У мойки цена по классу машины — её ставят в окне «Мойка»
-            row = Service(name=name, vehicle_type='all', **common)
+            # У мойки цена по классу машины — её ставят в окне «Мойка»;
+            # «вводят в наряде» — плавающая, как в шиномонтаже
+            row = Service(name=name, vehicle_type='all', editable_price=(mode == EDITABLE), **common)
             self.db.add(row)
             self.db.commit()
             return [row]

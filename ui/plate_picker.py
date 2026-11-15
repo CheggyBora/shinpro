@@ -53,9 +53,8 @@ class PlatePicker:
         if not typed:
             self._hide()
             return
-        starts = [p for p in self.plates() if normalize_plate(p).startswith(typed)]
-        contains = [p for p in self.plates() if typed in normalize_plate(p) and p not in starts]
-        found = (starts + contains)[:30]
+        from services import search_service
+        found = search_service.plate_suggestions(self.db, self.plates(), self.var.get(), limit=30)
         if not found:
             self._hide()
             return

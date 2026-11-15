@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import (StaffUser, PERM_REVENUE, PERM_ORDERS,
                         PERM_SALARY_ALL, PERM_SALARY_PAY, PERM_BOOKING,
+                        PERM_BOOKING_EDIT,
                         QueueSnapshot, Shop)
 from app.security import current_staff, require
 from app.services.dashboard_service import DashboardService
@@ -476,7 +477,7 @@ def booking_settings(shop: Optional[str] = None,
 @router.put('/booking-settings', summary='Поменять настройки записи')
 def set_booking_settings(payload: BookingSettingsIn,
                          shop: Optional[str] = None,
-                         staff: StaffUser = Depends(require(PERM_BOOKING)),
+                         staff: StaffUser = Depends(require(PERM_BOOKING_EDIT)),
                          db: Session = Depends(get_db)):
     """
     Поменять посты, часы записи или выключить приём записи.

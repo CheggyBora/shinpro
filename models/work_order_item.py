@@ -44,6 +44,9 @@ class WorkOrderItem(Base):
     # Строка — работа у партнёра (задача календаря с этим uid): мастерам
     # не начисляется, зарплата — по правилу самой работы
     partner_task_uid = Column(String(40), nullable=True)
+    # Эту услугу вернули клиенту (решение владельца 15.11.2026: возврат —
+    # по услугам, галочками, а не произвольной суммой)
+    refunded = Column(Boolean, default=False, nullable=False)
 
     work_order = relationship("WorkOrder", backref="items")
     service = relationship("Service", backref="order_items")

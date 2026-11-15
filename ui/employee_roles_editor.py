@@ -68,7 +68,7 @@ class EmployeeRolesEditor:
         # не входит (решение владельца 08.11.2026)
         self.admin_var = tk.BooleanVar(value=False)
         self.admin_box = ttk.Checkbutton(
-            right, text='Администратор: свой процент с выручки шиномонтажа и мойки, работу не делит',
+            right, text='Администратор: свой процент с выручки, работу не делит',
             variable=self.admin_var, command=self.save_admin)
         self.admin_box.pack(anchor='w', pady=(0, 10))
 
@@ -135,12 +135,19 @@ class EmployeeRolesEditor:
         # Мойщикам — только процент (решение владельца 09.11.2026): у
         # мастерских категорий — услуги шиномонтажа. Администратору —
         # по направлениям, и с товаров — отдельно
-        groups = [('Шиномонтаж', self.service.service_names('tire'))]
+        # Только включённые направления (решение владельца 15.11.2026)
+        groups = []
+        if directions.tire_on(self.db):
+            groups.append(('Шиномонтаж', self.service.service_names('tire')))
         if role.is_admin and directions.wash_on(self.db):
             groups.append(('Мойка', self.service.service_names('wash')))
+        if not groups:
+            groups = [(None, [])]
+            self._small('Мойщикам — только процент мойки, исключать нечего.').grid(
+                row=0, column=0, columnspan=2, sticky='w')
         if len(groups) == 1:
             groups = [(None, groups[0][1])]
-        row = 0
+        row = 0 if any(names for _title, names in groups) else 1  # строка 0 — под подсказку
         shown = set()
         for title, names in groups:
             if title:
@@ -160,8 +167,10 @@ class EmployeeRolesEditor:
             row += half
 
         if role.is_admin:
-            self._small('С товаров шиномонтажа и мойки (вентили, грузики, химия) не начисляется '
-                        'никому. Магазин — тому, кто продал.').grid(
+            shop = ' Магазин — по правилам в «Мастерах и зарплате».' \
+                if directions.shop_on(self.db) else ''
+            self._small('Товары наряда (вентили, грузики, химия): при базе «от выручки» '
+                        'процент идёт и с них, при «минус расходники» — нет.' + shop).grid(
                 row=row, column=0, columnspan=2, sticky='w', pady=(10, 0))
             row += 1
 

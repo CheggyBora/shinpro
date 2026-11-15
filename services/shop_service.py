@@ -41,14 +41,12 @@ class ShopService:
             StockItem.direction == directions.SHOP, StockItem.kind == GOODS,
             StockItem.is_active.isnot(False))
         rows = query.order_by(StockItem.category, StockItem.name).all()
-        needle = (text or '').strip().lower()
         if category:
             rows = [r for r in rows if (r.category or '') == category]
-        if needle:
-            rows = [r for r in rows if needle in r.name.lower()
-                    or (r.sku and needle in r.sku.lower())
-                    or (r.category and needle in r.category.lower())]
-        return rows
+        # Умный поиск: «шина 205», опечатка, раскладка (services/search_service.py)
+        from services import search_service
+        return search_service.filter_rows(
+            rows, text, lambda r: dict(texts=[r.name, r.sku, r.category]))
 
     def categories(self):
         rows = self.db.query(StockItem.category).filter(
