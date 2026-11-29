@@ -158,6 +158,8 @@ class StoredSet(Base):
     # Комплект привезли со склада в цех — приёмщик нажал «Приехало»
     # (решение владельца 13.11.2026). Клиенту — «колёса приехали»
     arrived_at = Column(DateTime, nullable=True)
+    # Когда выдали. По нему убираем фото колёс: через 3 месяца после выдачи
+    released_at = Column(DateTime, nullable=True)
 
     client = relationship('Client')
 

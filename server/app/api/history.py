@@ -88,21 +88,31 @@ def photos(limit: int = Query(30, le=100),
     from app.models import OrderPhoto
     from app.security import photo_key
 
+    from sqlalchemy import and_, or_
+    from app.services import storage_photos
+
+    # Фото колёс хранения — только там, где цех разрешил их показывать
+    storage_shops = storage_photos.client_shop_ids(db, client)
+    shown = and_(OrderPhoto.kind == 'photo', OrderPhoto.sent_at.isnot(None))
+    if storage_shops:
+        shown = or_(shown, and_(OrderPhoto.kind == 'storage',
+                                OrderPhoto.shop_id.in_(storage_shops)))
     rows = db.query(OrderPhoto).filter(
         OrderPhoto.client_id == client.id,
         # Обложка наряда — снимок машины для цеха, не «фото от мастера»
-        OrderPhoto.kind != 'cover',
-        OrderPhoto.sent_at.isnot(None)).order_by(
+        shown).order_by(
         OrderPhoto.created_at.desc()).limit(limit).all()
 
     return [{
         'id': row.id,
         'at': row.created_at,
         'license_plate': row.license_plate,
-        'comment': row.comment,
+        'comment': (storage_photos.client_caption(row) if row.kind == 'storage'
+                    else row.comment),
         'author': row.author,
         # photo или video: видео в кабинете играет плеером
         'media': row.media or 'photo',
+        'storage': row.kind == 'storage',
         'url': f'/history/photo/{row.id}?key={photo_key(row.id, client.id)}',
     } for row in rows]
 
@@ -149,6 +159,10 @@ def photo_file(photo_id: int, key: str = '', db: Session = Depends(get_db)):
     row = db.query(OrderPhoto).filter(OrderPhoto.id == photo_id).first()
     if row is None or row.client_id is None or row.kind == 'cover':
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail='Фото не найдено')
+    if row.kind == 'storage':
+        from app.services import storage_photos
+        if not storage_photos.client_may_see(db, row):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail='Фото не найдено')
 
     import hmac
     if not hmac.compare_digest(str(key or ''), photo_key(row.id, row.client_id)):

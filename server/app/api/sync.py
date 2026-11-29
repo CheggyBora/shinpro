@@ -219,6 +219,8 @@ class StorageIn(BaseModel):
     status: str = 'stored'
     # Привезли со склада («Приехало» в цеху). Старая программа не шлёт
     arrived_at: Optional[datetime] = None
+    # Когда выдали — по нему убираем фото колёс хранения
+    released_at: Optional[datetime] = None
 
 
 class OpenCarIn(BaseModel):
@@ -717,6 +719,8 @@ def push(payload: PushIn, db: Session = Depends(get_db),
         row.accepted_at = item.accepted_at
         row.expires_at = item.expires_at
         row.status = item.status
+        if 'released_at' in item.model_fields_set:
+            row.released_at = item.released_at
         if owner is not None:
             row.client_id = owner.id
         # «Приехало» — клиенту «колёса приехали, ждём вас»; один раз

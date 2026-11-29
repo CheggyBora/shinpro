@@ -156,6 +156,8 @@ def me(db, device, shop):
         'salary_visible': salary_visible(db, shop),
         # Согласует работы с партнёрами — в кабинете вкладка «Партнёры»
         'partners': bool(person is not None and person.can_partners),
+        # Фото колёс при сдаче на хранение — вкладка «Хранение» (29.11.2026)
+        'storage_photo': shop_settings.storage_photo_on(db, shop),
     }
 
 

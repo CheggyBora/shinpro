@@ -189,11 +189,49 @@ input.pin { font-size: 28px; letter-spacing: 12px; text-align: center; }
 .money-row:last-child { border-bottom: 0; }
 
 nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--card);
+  grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--card);
   border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 nav.tabs button { background: none; color: var(--ink-soft); border-radius: 0; padding: 18px 8px;
   font-size: 15px; font-weight: 600; }
 nav.tabs button[aria-current="page"] { color: var(--brand); }
+nav.tabs button[hidden] { display: none; }
+
+/* Хранение: фото колёс при сдаче (решение владельца 29.11.2026) */
+.st-set { display: block; width: 100%; text-align: left; background: var(--card); color: var(--ink);
+  border: 1.5px solid var(--line); border-radius: 16px; padding: 13px 14px; margin-bottom: 10px;
+  font-weight: 400; }
+.st-set .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.st-set .plate { font-family: var(--plate-font); font-weight: 700; font-size: 19px; }
+.st-set .what { font-size: 14px; color: var(--ink-soft); margin-top: 4px; }
+.tag.nophoto { color: var(--warn); background: var(--warn-bg); }
+.wheels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wheel { position: relative; height: 150px; border-radius: 14px; overflow: hidden; margin: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: var(--card); color: var(--brand); border: 1.5px dashed var(--muted);
+  font-size: 15px; font-weight: 700; cursor: pointer; padding: 0; }
+.wheel input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.wheel .w { position: absolute; top: 8px; left: 10px; font-size: 12px; color: var(--muted); }
+.wheel svg { width: 30px; height: 30px; stroke: currentColor; fill: none; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+.wheel.done { border: 1.5px solid var(--line); justify-content: flex-end; background: #0f172a; }
+.wheel.done img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wheel.done .w { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.7); z-index: 1; }
+.wheel .mk { position: relative; margin: 0 6px 6px; background: rgba(255,255,255,.93); color: #047857;
+  font-size: 12px; font-weight: 700; border-radius: 8px; padding: 3px 7px; max-width: calc(100% - 12px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wheel .mk.warn { color: #b45309; }
+.wheel .mk.none { color: #475569; }
+.extra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.extra:empty { display: none; }
+.extra button { position: relative; height: 90px; padding: 0; border-radius: 12px; overflow: hidden;
+  background: #0f172a; }
+.extra img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.add-more { display: block; position: relative; margin-top: 10px; padding: 14px; text-align: center;
+  font-size: 16px; font-weight: 600; border-radius: 14px; background: var(--card); color: var(--ink);
+  border: 1.5px solid var(--line); cursor: pointer; }
+.add-more input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.shot { width: 100%; max-height: 52vh; object-fit: contain; border-radius: 14px; background: #0f172a;
+  display: block; margin-bottom: 12px; }
 
 /* Подключение и «Новая машина» (docs/order_photo.md) */
 .new-car { display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -391,6 +429,47 @@ nav.tabs button[aria-current="page"] { color: var(--brand); }
   <p class="note">Начисление появляется, когда наряд оплачен и цех обменялся с сервером.</p>
 </section>
 
+<!-- Хранение: фото колёс при сдаче (решение владельца 29.11.2026) -->
+<section id="screenStorage" hidden>
+  <input type="search" id="stQuery" placeholder="Номер или фамилия" autocomplete="off">
+  <div class="seg" id="stView" role="group" aria-label="Какие показать">
+    <button type="button" data-view="nophoto" aria-pressed="true">Без фото</button>
+    <button type="button" data-view="today" aria-pressed="false">Сегодня</button>
+    <button type="button" data-view="all" aria-pressed="false">Все</button>
+  </div>
+  <div id="stList" style="margin-top:12px"></div>
+  <button type="button" class="ghost" id="stReload">Обновить</button>
+</section>
+
+<section id="screenStoreSet" hidden>
+  <div class="card" style="padding:12px 14px">
+    <b id="ssPlate" style="font-family:var(--plate-font);font-size:20px"></b>
+    <div class="sub" id="ssInfo"></div>
+  </div>
+  <div class="wheels" id="ssWheels"></div>
+  <div class="extra" id="ssExtra"></div>
+  <label class="add-more">
+    <input type="file" accept="image/*" capture="environment" id="ssMore">
+    ＋ Ещё фото (протектор, секретка…)
+  </label>
+  <p class="note" id="ssState" hidden></p>
+  <button type="button" id="ssDone" style="margin-top:12px">Готово</button>
+  <p class="note">Снимать не обязательно — можно закончить и с неполным набором.</p>
+</section>
+
+<section id="screenStorePhoto" hidden>
+  <img class="shot" id="spImg" alt="Снимок колеса">
+  <label>Что на фото</label>
+  <div class="chips" id="spMarks"></div>
+  <input type="text" id="spComment" placeholder="Своими словами (необязательно)" maxlength="300">
+  <button type="button" id="spSave" style="margin-top:12px">Сохранить</button>
+  <label class="add-more">
+    <input type="file" accept="image/*" capture="environment" id="spRetake">
+    Переснять
+  </label>
+  <button type="button" class="link-btn" id="spDelete">Убрать снимок</button>
+</section>
+
 <!-- Партнёры: работы у партнёров (решение владельца 13.11.2026) -->
 <section id="screenPartners" hidden>
   <div id="pList"></div>
@@ -478,6 +557,7 @@ nav.tabs button[aria-current="page"] { color: var(--brand); }
 <nav class="tabs" id="tabs" hidden>
   <button type="button" data-tab="cars" aria-current="page">Машины</button>
   <button type="button" data-tab="earn">Заработок</button>
+  <button type="button" data-tab="storage">Хранение</button>
   <button type="button" data-tab="partners">Партнёры</button>
 </nav>
 
@@ -495,23 +575,29 @@ function $(id) { return document.getElementById(id); }
 
 var SCREENS = ['screenConnect', 'screenHome', 'screenWho', 'screenCars', 'screenOrder',
                'screenOffer', 'screenEarn', 'screenArrival', 'screenArrivalDone',
-               'screenPartners', 'screenPartner'];
+               'screenPartners', 'screenPartner', 'screenStorage', 'screenStoreSet',
+               'screenStorePhoto'];
 
 function show(name, back) {
   SCREENS.forEach(function (id) { $(id).hidden = (id !== name); });
   $('backBtn').hidden = !back;
   state.back = back || null;
   var inside = state.me && state.me.employee;
-  var tabbed = name === 'screenCars' || name === 'screenEarn' || name === 'screenPartners';
+  var tabbed = name === 'screenCars' || name === 'screenEarn' || name === 'screenPartners'
+    || name === 'screenStorage';
   $('logoutBtn').hidden = !(inside && tabbed);
-  // Вкладки: «Заработок» — если владелец открыл, «Партнёры» — кто согласует
+  // Вкладки: «Заработок» — если владелец открыл, «Партнёры» — кто согласует,
+  // «Хранение» — если цех включил фото колёс (и без входа тоже)
   var earnOn = !!(inside && state.me.salary_visible);
   var partnersOn = !!(inside && state.me.partners);
-  $('tabs').hidden = !(inside && (earnOn || partnersOn) && tabbed);
+  var storageOn = !!(state.me && state.me.storage_photo);
+  $('tabs').hidden = !((earnOn || partnersOn || storageOn) && tabbed);
   [].slice.call($('tabs').querySelectorAll('button')).forEach(function (button) {
     var tab = button.getAttribute('data-tab');
-    button.hidden = (tab === 'earn' && !earnOn) || (tab === 'partners' && !partnersOn);
-    var current = name === 'screenEarn' ? 'earn' : (name === 'screenPartners' ? 'partners' : 'cars');
+    button.hidden = (tab === 'earn' && !earnOn) || (tab === 'partners' && !partnersOn)
+      || (tab === 'storage' && !storageOn);
+    var current = name === 'screenEarn' ? 'earn' : (name === 'screenPartners' ? 'partners'
+      : (name === 'screenStorage' ? 'storage' : 'cars'));
     var on = tab === current;
     if (on) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -1167,8 +1253,190 @@ function loadEarn() {
 [].slice.call($('tabs').querySelectorAll('button')).forEach(function (button) {
   button.addEventListener('click', function () {
     var tab = button.getAttribute('data-tab');
-    if (tab === 'earn') loadEarn(); else if (tab === 'partners') loadPartners(); else loadCars();
+    if (tab === 'earn') loadEarn(); else if (tab === 'partners') loadPartners();
+    else if (tab === 'storage') loadStorage(); else loadCars();
   });
+});
+
+// --- Хранение: фото колёс при сдаче (решение владельца 29.11.2026) ----------
+
+var store = { view: 'nophoto', set: null, photo: null, mark: '', timer: null };
+var GOOD_MARK = 'Без повреждений';
+
+function loadStorage() {
+  var q = $('stQuery').value.trim();
+  api('/m/storage?view=' + store.view + '&q=' + encodeURIComponent(q)).then(function (data) {
+    $('title').textContent = 'Хранение';
+    var c = data.counts || {};
+    var titles = { nophoto: 'Без фото', today: 'Сегодня', all: 'Все' };
+    [].slice.call($('stView').querySelectorAll('button')).forEach(function (button) {
+      var view = button.getAttribute('data-view');
+      button.setAttribute('aria-pressed', String(view === store.view));
+      button.textContent = titles[view] + (c[view] ? ' · ' + c[view] : '');
+    });
+    $('stList').innerHTML = data.sets.length ? data.sets.map(function (s) {
+      var tag = s.photos ? '<span class="tag done">' + s.photos + ' фото ✓</span>'
+        : '<span class="tag nophoto">без фото</span>';
+      var what = ['Сдали ' + (s.accepted || '—'), s.title, s.client,
+                  s.until ? 'до ' + s.until : '', s.by ? 'снял ' + s.by : '']
+        .filter(Boolean).join(' · ');
+      return '<button type="button" class="st-set" data-set="' + s.id + '"><div class="l1"><span class="plate">'
+        + escape(s.plate) + '</span>' + tag + '</div><div class="what">' + escape(what) + '</div></button>';
+    }).join('') : '<div class="empty">' + (q ? 'Ничего не нашли'
+      : (store.view === 'nophoto' ? 'Все комплекты сняты' : 'Комплектов нет')) + '</div>';
+    [].slice.call($('stList').querySelectorAll('[data-set]')).forEach(function (button) {
+      button.addEventListener('click', function () { openStoreSet(button.getAttribute('data-set')); });
+    });
+    show('screenStorage');
+  }).catch(function (e) {
+    if (e.status === 401) return showStranger();
+    alert(e.message);
+    loadCars();
+  });
+}
+
+[].slice.call($('stView').querySelectorAll('button')).forEach(function (button) {
+  button.addEventListener('click', function () { store.view = button.getAttribute('data-view'); loadStorage(); });
+});
+$('stQuery').addEventListener('input', function () {
+  clearTimeout(store.timer);
+  store.timer = setTimeout(loadStorage, 350);
+});
+$('stReload').addEventListener('click', loadStorage);
+
+function openStoreSet(id) {
+  api('/m/storage/' + id).then(drawStoreSet).catch(function (e) { alert(e.message); loadStorage(); });
+}
+
+function markClass(mark) {
+  if (!mark) return 'mk none';
+  return mark === GOOD_MARK ? 'mk' : 'mk warn';
+}
+
+function drawStoreSet(card) {
+  store.set = card;
+  $('title').textContent = 'Лист хранения';
+  $('ssPlate').textContent = card.plate;
+  $('ssInfo').textContent = ['Комплект №' + card.number, card.title, card.client].filter(Boolean).join(' · ');
+  $('ssWheels').innerHTML = card.wheels.map(function (w) {
+    if (w.photo) {
+      return '<button type="button" class="wheel done" data-photo="' + w.photo.id + '">'
+        + '<img alt="" src="' + w.photo.url + '"><span class="w">' + escape(w.title) + '</span>'
+        + '<span class="' + markClass(w.photo.mark) + '">' + escape(w.photo.mark || 'Без отметки') + '</span></button>';
+    }
+    return '<label class="wheel"><input type="file" accept="image/*" capture="environment" data-wheel="'
+      + w.wheel + '"><span class="w">' + escape(w.title) + '</span>'
+      + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Снять</label>';
+  }).join('');
+  $('ssExtra').innerHTML = card.extra.map(function (p) {
+    return '<button type="button" data-photo="' + p.id + '"><img alt="" src="' + p.url + '"></button>';
+  }).join('');
+  [].slice.call(document.querySelectorAll('#ssWheels [data-photo], #ssExtra [data-photo]')).forEach(function (button) {
+    button.addEventListener('click', function () { openStorePhoto(+button.getAttribute('data-photo')); });
+  });
+  [].slice.call($('ssWheels').querySelectorAll('input[data-wheel]')).forEach(function (input) {
+    input.addEventListener('change', function (event) {
+      shootWheel(event.target.files && event.target.files[0], input.getAttribute('data-wheel'));
+      event.target.value = '';
+    });
+  });
+  $('ssDone').textContent = 'Готово · ' + card.done + ' из 4';
+  $('ssState').hidden = true;
+  show('screenStoreSet', loadStorage);
+}
+
+function storeSending(text) {
+  $('ssState').className = 'note';
+  $('ssState').textContent = text;
+  $('ssState').hidden = !text;
+}
+
+// Снимок колеса: сразу на сервер, потом — отметка. Пересъёмка колеса
+// заменяет старый снимок
+function shootWheel(file, wheel, keep) {
+  if (!file || !store.set) return;
+  storeSending('Отправляем снимок…');
+  shrink(file).then(function (blob) {
+    var form = new FormData();
+    form.append('photo', blob, 'wheel.jpg');
+    form.append('wheel', wheel || '');
+    if (keep) {
+      form.append('mark', keep.mark || '');
+      form.append('comment', keep.comment || '');
+    }
+    return api('/m/storage/' + store.set.id + '/photo', { method: 'POST', body: form });
+  }).then(function (card) {
+    store.set = card;
+    drawStoreSet(card);
+    openStorePhoto(card.saved);
+  }).catch(function (e) {
+    storeSending('');
+    alert(e.message);
+  });
+}
+
+$('ssMore').addEventListener('change', function (event) {
+  shootWheel(event.target.files && event.target.files[0], '');
+  event.target.value = '';
+});
+$('ssDone').addEventListener('click', loadStorage);
+
+function findStorePhoto(id) {
+  var card = store.set, found = null;
+  card.wheels.forEach(function (w) { if (w.photo && w.photo.id === id) found = w.photo; });
+  card.extra.forEach(function (p) { if (p.id === id) found = p; });
+  return found;
+}
+
+function openStorePhoto(id) {
+  var photo = findStorePhoto(id);
+  if (!photo) return drawStoreSet(store.set);
+  store.photo = photo;
+  store.mark = photo.mark || '';
+  $('title').textContent = photo.wheel_title;
+  $('spImg').src = photo.url;
+  $('spComment').value = photo.comment || '';
+  $('spMarks').innerHTML = store.set.marks.map(function (m) {
+    return '<button type="button" aria-pressed="' + (m === store.mark) + '">' + escape(m) + '</button>';
+  }).join('');
+  [].slice.call($('spMarks').querySelectorAll('button')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      store.mark = store.mark === button.textContent ? '' : button.textContent;
+      [].slice.call($('spMarks').querySelectorAll('button')).forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.textContent === store.mark));
+      });
+    });
+  });
+  show('screenStorePhoto', function () { drawStoreSet(store.set); });
+}
+
+$('spSave').addEventListener('click', function () {
+  var photo = store.photo;
+  $('spSave').disabled = true;
+  api('/m/storage/photo/' + photo.id, { method: 'POST',
+                                        json: { mark: store.mark, comment: $('spComment').value.trim() } })
+    .then(function (card) { $('spSave').disabled = false; drawStoreSet(card); })
+    .catch(function (e) { $('spSave').disabled = false; alert(e.message); });
+});
+
+$('spRetake').addEventListener('change', function (event) {
+  var file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  var photo = store.photo;
+  if (!file || !photo) return;
+  var keep = { mark: store.mark, comment: $('spComment').value.trim() };
+  if (photo.wheel) return shootWheel(file, photo.wheel, keep);
+  // «Ещё фото» не заменяется само — старый убираем, новый снимаем
+  api('/m/storage/photo/' + photo.id + '/delete', { method: 'POST' })
+    .then(function (card) { store.set = card; shootWheel(file, '', keep); })
+    .catch(function (e) { alert(e.message); });
+});
+
+$('spDelete').addEventListener('click', function () {
+  var photo = store.photo;
+  if (!photo || !confirm('Убрать этот снимок?')) return;
+  api('/m/storage/photo/' + photo.id + '/delete', { method: 'POST' })
+    .then(drawStoreSet).catch(function (e) { alert(e.message); });
 });
 
 // --- Партнёры: работы у партнёров (решение владельца 13.11.2026) ------------

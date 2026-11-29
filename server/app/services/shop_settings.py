@@ -107,6 +107,12 @@ DEFAULTS = {
 
     'storage_warn_days': '7',
 
+    # Фото колёс при сдаче на хранение в кабинете мастера и показывать ли
+    # их клиенту — два выключателя цеха (решение владельца 29.11.2026).
+    # По умолчанию оба выключены
+    'storage_photo_enabled': '0',
+    'storage_photo_client': '0',
+
     # За сколько дней записываться с выдачей комплекта со склада.
     # Комплект надо найти и привезти — в тот же день это не делается
     'storage_lead_days': '2',
@@ -256,6 +262,16 @@ def arrival_photo_directions(db, shop):
     if wash_on(db, shop) and is_on(get(db, 'arrival_photo_wash', shop=shop) or '0'):
         found.append('wash')
     return found
+
+
+def storage_photo_on(db, shop):
+    """Фото колёс при сдаче на хранение — вкладка «Хранение» у мастеров."""
+    return tire_on(db, shop) and is_on(get(db, 'storage_photo_enabled', shop=shop) or '0')
+
+
+def storage_photo_client(db, shop):
+    """Показывать эти фото клиенту в кабинете."""
+    return storage_photo_on(db, shop) and is_on(get(db, 'storage_photo_client', shop=shop) or '0')
 
 
 def stock_on(db, shop):

@@ -489,7 +489,8 @@ def cmd_notify(db, args):
 
     # Видео из кабинета мастера живёт две недели, фото — год. Таймер
     # ходит каждые 5 минут, а запрос пустой почти всегда — это дёшево
-    gone = photos.drop_old_videos(db) + photos.drop_old(db)
+    from app.services import storage_photos
+    gone = photos.drop_old_videos(db) + photos.drop_old(db) + storage_photos.drop_old(db)
     if gone:
         print(f'Убрано старых фото и видео: {gone}')
 

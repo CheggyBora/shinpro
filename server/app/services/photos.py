@@ -389,7 +389,9 @@ def drop_old(db, months=None):
         return 0
 
     edge = shop_now() - timedelta(days=30 * months)
-    rows = db.query(OrderPhoto).filter(OrderPhoto.created_at < edge).all()
+    # Фото колёс хранения живут, пока комплект лежит (storage_photos.drop_old)
+    rows = db.query(OrderPhoto).filter(OrderPhoto.created_at < edge,
+                                       OrderPhoto.kind != 'storage').all()
     return _drop(db, rows)
 
 

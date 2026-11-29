@@ -279,5 +279,50 @@ check('выданный комплект не продлить', code == 400 and
 code, res = call('POST', '/api/storage/99999/release', {})
 check('нет такого комплекта — понятно', code == 400 and 'не найден' in res['error'], str(res))
 
+print('\n=== Фото колёс при сдаче (кабинет мастера, 29.11.2026) ===')
+code, res = call('GET', '/api/storage')
+check('выключено — кнопки «Фото при сдаче» нет', code == 200 and res['photo_on'] is False)
+code, res = call('GET', f'/api/storage/{SOON}/photos')
+check('без обмена — понятно, почему фото нет', code == 200 and not res['rows']
+      and 'Обмен с сервером не настроен' in res['state'], str(res))
+db = SessionLocal()
+SettingsService(db).set('storage_photo_enabled', '1')
+db.close()
+code, res = call('GET', '/api/storage')
+check('включили — кнопка есть', res['photo_on'] is True)
+
+from services.sync_service import SyncService
+JPEG = bytes.fromhex('ffd8ffe000104a46494600010100000100010000ffd9')
+asked = []
+SyncService.is_enabled = lambda self: True
+SyncService.storage_photos = lambda self, sid: asked.append(sid) or {'enabled': True, 'photos': [
+    {'id': 7, 'wheel': 'fl', 'wheel_title': 'Перед. левое', 'mark': 'Без повреждений',
+     'comment': None, 'author': 'Сергей', 'created_at': '2026-11-29T14:31:00'},
+    {'id': 8, 'wheel': '', 'wheel_title': 'Ещё фото', 'mark': 'Царапина на диске',
+     'comment': 'секретка', 'author': 'Сергей', 'created_at': '2026-11-29T14:33:00'}]}
+SyncService.storage_photo_file = lambda self, pid: JPEG
+code, res = call('GET', f'/api/storage/{SOON}/photos')
+check('снимки с сервера: колесо, отметка, кто и когда, картинка', code == 200 and asked == [SOON]
+      and [r['wheel'] for r in res['rows']] == ['Перед. левое', 'Ещё фото']
+      and res['rows'][0]['mark'] == 'Без повреждений' and res['rows'][0]['who'] == 'Сергей'
+      and res['rows'][0]['when'] == '29.11 14:31' and res['rows'][0]['src'].startswith('data:image/jpeg;base64,')
+      and res['state'] == 'Снимков: 2', str(res)[:400])
+SyncService.storage_photos = lambda self, sid: {'enabled': True, 'photos': []}
+code, res = call('GET', f'/api/storage/{SOON}/photos')
+check('не снимали — подсказка про вкладку «Хранение»', not res['rows'] and 'вкладка «Хранение»' in res['state'])
+
+db = SessionLocal()
+sync = SyncService(db)
+payload = {row['local_id']: row for row in sync._collect_storage()}
+check('в обмен уходит дата выдачи', payload[GONE]['released_at'] is not None
+      and payload[SOON]['released_at'] is None, str(payload.get(GONE))[:200])
+pushed = sync._collect_settings()
+check('выключатели фото уходят на сервер', pushed.get('storage_photo_enabled') == '1'
+      and pushed.get('storage_photo_client') == '0', str({k: v for k, v in pushed.items() if 'photo' in k}))
+db.close()
+
+page = urllib.request.urlopen(base + '/storage').read().decode('utf-8')
+check('на странице кнопка «Фото при сдаче»', 'id="photoBtn"' in page)
+
 server.stop()
 finish()

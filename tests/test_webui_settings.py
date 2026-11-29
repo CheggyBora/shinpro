@@ -530,6 +530,19 @@ if log_dir and os.path.isdir(log_dir):
             pass
 check('ключа нет в журнале программы', not leaked)
 
+print('=== Фото колёс при сдаче: два выключателя (29.11.2026) ===')
+st = state()
+check('по умолчанию оба выключены', st['form']['storage_photo_enabled'] is False
+      and st['form']['storage_photo_client'] is False)
+form = dict(st['form'])
+form.update(storage_photo_enabled=True, storage_photo_client=True)
+code, res, _ = post('/api/settings/save', {'values': form})
+st = state()
+check('включили и показ клиенту', code == 200 and st['form']['storage_photo_enabled'] is True
+      and st['form']['storage_photo_client'] is True, str(res)[:200])
+code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('фото колёс'))
+check('находится поиском', any(r['block'] == 'storagephoto' for r in res.get('rows', [])), str(res)[:300])
+
 code, res, _ = post('/api/settings/logout')
 code, res, _ = get('/api/settings/state')
 check('«Закрыть доступ» — ключ больше не действует', code == 400 and 'ПИН' in res['error'])

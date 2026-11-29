@@ -264,6 +264,9 @@ BLOCKS = [
     ('tire_storage', 'storage', 'Хранение и сезон',
      'хранение шин срок хранения месяцев предупредить вызов со склада сезонная перекидка осенью весной напоминание',
      'tire'),
+    ('tire_storage', 'storagephoto', 'Фото колёс при сдаче',
+     'фото колёс диски снимки повреждения хранение кабинет мастера телефон показывать клиенту личный кабинет',
+     'tire'),
     ('wash', 'wash', 'Мойка', 'постов мойки прайс мойки', 'wash'),
     ('wash', 'washhours', 'Мойка — посты', 'часы постов мойки принимает запись', 'wash'),
     ('wash', 'washbooking', 'Запись на мойку', 'запись на мойку личный кабинет шаг окон сколько занимает', 'wash'),
@@ -323,6 +326,7 @@ TIMES = [('booking_opens_at', 'tire_queue', 'Записывать с'),
 SEASONS = [('season_autumn_at', 'tire_storage', 'Осенью напомнить (дд.мм)'),
            ('season_spring_at', 'tire_storage', 'Весной напомнить (дд.мм)')]
 FLAGS = [('booking_enabled', 'tire_queue'), ('season_reminders_enabled', 'tire_storage'),
+         ('storage_photo_enabled', 'tire_storage'), ('storage_photo_client', 'tire_storage'),
          ('shift_autoclose_enabled', 'shift'), ('shift_report_to_telegram', 'shift'),
          ('label_printing_enabled', 'print'), ('thermal_receipt_enabled', 'print'),
          ('sync_enabled', 'sync')]
@@ -346,6 +350,9 @@ def _form(db):
         form[key] = settings.get(key) or ''
     form['booking_enabled'] = settings.is_on('booking_enabled')
     form['season_reminders_enabled'] = settings.get('season_reminders_enabled', '1') == '1'
+    # Фото колёс при сдаче на хранение и показ клиенту (решение владельца 29.11.2026)
+    form['storage_photo_enabled'] = settings.get('storage_photo_enabled', '0') == '1'
+    form['storage_photo_client'] = settings.get('storage_photo_client', '0') == '1'
     form['shift_autoclose_enabled'] = settings.get('shift_autoclose_enabled', '1') == '1'
     form['shift_report_to_telegram'] = settings.get('shift_report_to_telegram', '1') == '1'
     form['label_printing_enabled'] = settings.get('label_printing_enabled', '0') == '1'

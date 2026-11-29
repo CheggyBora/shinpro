@@ -178,12 +178,21 @@ class OrderPhoto(Base):
     channel = Column(String(16), nullable=True)
     last_error = Column(String(255), nullable=True)
 
+    # Фото колёс при сдаче на хранение (kind='storage', решение владельца
+    # 29.11.2026): к какому комплекту, какое колесо (fl/fr/rl/rr, пусто —
+    # «ещё фото») и отметка мастера «Без повреждений», «Царапина»…
+    stored_set_id = Column(Integer, ForeignKey('stored_sets.id'), nullable=True,
+                           index=True)
+    wheel = Column(String(4), nullable=True)
+    mark = Column(String(60), nullable=True)
+
     shop = relationship('Shop')
     client = relationship('Client')
 
 
 PHOTO = 'photo'
 COVER = 'cover'
+STORAGE = 'storage'
 
 MEDIA_PHOTO = 'photo'
 MEDIA_VIDEO = 'video'

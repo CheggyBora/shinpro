@@ -168,7 +168,7 @@ def sets(query='', expiring=False):
         enabled = [d for d in directions.enabled(db) if d in (directions.TIRE, directions.WASH)]
         return {'sets': result, 'query': query, 'expiring': bool(expiring), 'status': status,
                 'found': bool(result), 'counts': _counts(service), 'enabled': enabled,
-                'label_enabled': LabelService(db).is_enabled()}
+                'label_enabled': LabelService(db).is_enabled(), 'photo_on': _photo_on(db)}
     finally:
         db.close()
 
@@ -473,6 +473,64 @@ def _to_warehouse(db, storage, day):
                           + (f' · {who}' if who else ''))
 
 
+def _photo_on(db):
+    from services.settings_service import SettingsService
+    return SettingsService(db).get('storage_photo_enabled', '0') == '1'
+
+
+def _thumb(data, size=900):
+    """Снимок с сервера — картинкой для страницы (уменьшенной: телефон снимает крупно)."""
+    import base64
+    import io
+    try:
+        from PIL import Image
+        image = Image.open(io.BytesIO(data))
+        image.thumbnail((size, size))
+        out = io.BytesIO()
+        image.convert('RGB').save(out, 'JPEG', quality=82)
+        data = out.getvalue()
+    except Exception:
+        pass
+    return 'data:image/jpeg;base64,' + base64.b64encode(data).decode('ascii')
+
+
+def photos(storage_id):
+    """«Фото при сдаче»: что мастера сняли на телефоне (кабинет мастера → «Хранение»)."""
+    from services.sync_service import SyncService
+    db = _db()
+    try:
+        storage = _set(db, storage_id)
+        head = {'id': storage.id, 'plate': storage.car_number}
+        sync = SyncService(db)
+        if not sync.is_enabled():
+            return dict(head, rows=[], state='Обмен с сервером не настроен — фото с телефонов сюда не доходят')
+        try:
+            found = sync.storage_photos(storage.id)
+        except Exception as e:
+            return dict(head, rows=[], state=f'Не удалось получить фото: {e}')
+        rows = []
+        for item in (found or {}).get('photos') or []:
+            try:
+                src = _thumb(sync.storage_photo_file(item['id']))
+            except Exception:
+                src = None
+            when = item.get('created_at') or ''
+            rows.append({'id': item['id'], 'wheel': item.get('wheel_title') or 'Ещё фото',
+                         'mark': item.get('mark') or '', 'comment': item.get('comment') or '',
+                         'who': item.get('author') or '—',
+                         'when': f'{when[8:10]}.{when[5:7]} {when[11:16]}' if len(when) >= 16 else '',
+                         'src': src})
+        if rows:
+            state = f'Снимков: {len(rows)}'
+        elif not _photo_on(db):
+            state = 'Фото колёс выключено: «Настройки» → «Хранение шин» → «Фото колёс при сдаче»'
+        else:
+            state = 'Этот комплект ещё не снимали. Мастер снимает его в кабинете на телефоне, вкладка «Хранение».'
+        return dict(head, rows=rows, state=state)
+    finally:
+        db.close()
+
+
 def details(storage_id):
     """Коротко о комплекте — для окон «Документы», «Заказать со склада», «Выдать»."""
     from services.calendar_service import storage_title
@@ -718,6 +776,7 @@ ROUTES = [
     ('GET', ('api', 'storage', 'transit'), lambda p, b, q: transit(q.get('mode'))),
     ('POST', ('api', 'storage', 'transit'), lambda p, b, q: transit_done(b.get('mode'), b.get('ids'))),
     ('GET', ('api', 'storage', '{id}'), lambda p, b, q: details(p[2])),
+    ('GET', ('api', 'storage', '{id}', 'photos'), lambda p, b, q: photos(p[2])),
     ('POST', ('api', 'storage', '{id}', 'documents'), lambda p, b, q: print_accept(p[2])),
     ('POST', ('api', 'storage', '{id}', 'release'), lambda p, b, q: release(p[2])),
     ('POST', ('api', 'storage', '{id}', 'release-act'), lambda p, b, q: print_release(p[2])),

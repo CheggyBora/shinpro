@@ -187,6 +187,7 @@ async function loadSets(query, expiring) {
   sg.rows = data.sets;
   sg.counts = data.counts;
   sg.labelOn = data.label_enabled;
+  $('photoBtn').hidden = !data.photo_on;
   if (data.enabled && data.enabled.length) sg.enabled = data.enabled;
   if (!sg.rows.some((r) => r.id === sg.selected)) sg.selected = null;
   $('status').textContent = data.status;
@@ -225,6 +226,29 @@ function selectedSet(need) {
   if (!row) { toast(need || 'Выберите комплект в списке', true); return null; }
   return row;
 }
+
+// «Фото при сдаче»: снимки колёс из кабинета мастера (решение владельца 29.11.2026)
+$('photoBtn').addEventListener('click', async () => {
+  const row = selectedSet();
+  if (!row) return;
+  const data = await act(() => api('GET', `/api/storage/${row.id}/photos`));
+  if (!data) return;
+  const big = (r) => box(`${data.plate} · ${r.wheel}`, [
+    h('img', {class: 'sg-shot-big', src: r.src, alt: r.wheel}),
+    h('p', {class: 'sg-note'}, [r.mark, r.comment, `снял ${r.who}, ${r.when}`].filter(Boolean).join(' · ')),
+    h('button', {type: 'button', class: 'btn lg wide', onclick: () => photosWindow()}, 'Назад')], 'wide');
+  const photosWindow = () => box(`Фото при сдаче · №${data.id} · ${data.plate}`, [
+    h('p', {class: 'sg-note'}, data.state),
+    data.rows.length ? h('div', {class: 'sg-shots'}, data.rows.map((r) =>
+      h('button', {type: 'button', class: 'sg-shot', title: 'Крупнее', onclick: () => r.src && big(r)},
+        r.src ? h('img', {src: r.src, alt: r.wheel}) : h('span', {class: 'sg-noimg'}, 'нет файла'),
+        h('b', {}, r.wheel),
+        h('span', {class: 'sg-mark' + (!r.mark ? ' none' : (r.mark !== 'Без повреждений' ? ' warn' : ''))}, r.mark || 'без отметки'),
+        r.comment ? h('span', {class: 'sg-cm'}, r.comment) : null,
+        h('span', {class: 'muted'}, `${r.who} · ${r.when}`)))) : null,
+    h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть')], 'wide');
+  photosWindow();
+});
 
 $('labelBtn').addEventListener('click', () => {
   const row = selectedSet();

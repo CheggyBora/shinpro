@@ -711,6 +711,15 @@ function pageTireStorage() {
       flagOf('season_reminders_enabled', 'Звать на сезонную перекидку'),
       grid([['season_autumn_at', fieldOf('season_autumn_at', {class: 'field st-num' + (st.bad.has('season_autumn_at') ? ' st-bad' : ''), placeholder: 'дд.мм'})],
         ['season_spring_at', fieldOf('season_spring_at', {class: 'field st-num' + (st.bad.has('season_spring_at') ? ' st-bad' : ''), placeholder: 'дд.мм'})]])),
+    // Фото колёс при сдаче (решение владельца 29.11.2026): выключено — у мастеров нет вкладки
+    card('storagephoto', 'Фото колёс при сдаче',
+      hint('Мастера в кабинете на телефоне (вкладка «Хранение») снимают каждое колесо принятого комплекта и отмечают: «Без повреждений», «Царапина»… Снимать не обязательно. Фото видно здесь, в «Хранении шин» → «Фото при сдаче».'),
+      check('Фото колёс при сдаче на хранение', !!st.form.storage_photo_enabled, (v) => {
+        st.form.storage_photo_enabled = v;
+        markDirty();
+        drawPage();
+      }),
+      st.form.storage_photo_enabled ? flagOf('storage_photo_client', 'Показывать эти фото клиенту в личном кабинете') : null),
   ];
 }
 function groupForm(group) {

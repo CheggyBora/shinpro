@@ -384,6 +384,15 @@ class SyncService:
         """Что мастера прислали по этому наряду."""
         return self._call('GET', f'/sync/photos?order_local_id={order_local_id}')
 
+    # --- Фото колёс при сдаче на хранение (29.11.2026) -----------------
+
+    def storage_photos(self, storage_id):
+        """Снимки колёс комплекта: {enabled, photos: [...]}."""
+        return self._call('GET', f'/sync/storage-photos?local_id={int(storage_id)}')
+
+    def storage_photo_file(self, photo_id):
+        return self._call('GET', f'/sync/storage-photos/{int(photo_id)}/file', raw=True)
+
     def tell_ready(self, order):
         """
         Сказать клиенту, что машина готова.
@@ -704,6 +713,8 @@ class SyncService:
                 'status': row.status,
                 # «Приехало» — сервер скажет клиенту «колёса приехали»
                 'arrived_at': as_naive(row.arrived_at) if row.delivery_state == 'arrived' else None,
+                # Когда выдали: сервер держит фото колёс ещё 3 месяца после
+                'released_at': as_naive(row.released_date) if row.status != 'stored' else None,
             })
         return storage
 
@@ -868,6 +879,9 @@ class SyncService:
             # Наряд по фото: телефон предлагает только включённые направления
             'arrival_photo_tire': '1' if _directions.photo_on(self.db, 'tire') else '0',
             'arrival_photo_wash': '1' if _directions.photo_on(self.db, 'wash') else '0',
+            # Фото колёс при сдаче на хранение и показ клиенту (29.11.2026)
+            'storage_photo_enabled': '1' if settings.get('storage_photo_enabled', '0') == '1' else '0',
+            'storage_photo_client': '1' if settings.get('storage_photo_client', '0') == '1' else '0',
             'wash_booking_enabled': settings.get('wash_booking_enabled'),
             'wash_booking_posts': settings.get('wash_booking_posts'),
             'wash_booking_opens_at': settings.get('wash_booking_opens_at'),
