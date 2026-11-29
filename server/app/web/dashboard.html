@@ -631,6 +631,15 @@ function payTitle(order) {
     const cash = order.cash_amount || 0;
     return 'Наличные ' + money(cash) + ' + карта ' + money((order.total_amount || 0) - cash);
   }
+  // С депозита заказчика; не хватило — остаток наличными или картой
+  if (order.payment_method === 'deposit') {
+    const dep = order.deposit_amount || 0, cashPart = order.cash_amount || 0;
+    const cardPart = Math.round(((order.total_amount || 0) - dep - cashPart) * 100) / 100;
+    const parts = ['С депозита ' + money(dep)];
+    if (cashPart > 0) parts.push('наличные ' + money(cashPart));
+    if (cardPart > 0) parts.push('карта ' + money(cardPart));
+    return parts.length > 1 ? parts.join(' + ') : 'С депозита';
+  }
   return order.payment_method === 'card' ? 'Карта' : 'Наличные';
 }
 

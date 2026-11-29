@@ -1,0 +1,110 @@
+/* Раздел «Магазин»: слева карточки товаров, справа продажа; окна оплаты,
+   «в наряд» и карточки товара. Цвета — только переменные темы (app.css). */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.sh-main{flex:1;min-height:0;display:flex;gap:12px;padding:12px 20px 16px}
+
+/* Каталог */
+.sh-catalog{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.sh-head{flex:none;display:flex;align-items:center;gap:var(--gap)}
+.sh-head h1{margin:0 auto 0 0;font-size:18px;font-weight:800}
+.sh-search{flex:none}
+.sh-search .field{width:min(360px,100%)}
+.sh-chips{flex:none;display:flex;flex-wrap:wrap;gap:6px}
+.chip.sh-chip[aria-pressed="true"]{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-text)}
+.sh-grid-box{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;margin:0 -6px;padding:2px 6px 4px}
+.sh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:10px}
+.sh-none{margin:0;padding:24px 8px;color:var(--muted);text-align:center}
+
+.sh-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--sub);overflow:hidden}
+.sh-card:hover{border-color:var(--accent-line)}
+.sh-card.off{opacity:.55}
+.sh-card.off:hover{border-color:var(--line)}
+.sh-add{display:flex;flex-direction:column;width:100%;padding:0;border:0;background:transparent;color:inherit;
+  text-align:left;cursor:pointer;font:inherit}
+.sh-add:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:12px}
+.sh-card.off .sh-add{cursor:not-allowed}
+.sh-photo{height:96px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--track);
+  color:var(--muted);font-size:12px;overflow:hidden}
+.sh-photo img{width:100%;height:100%;object-fit:contain;display:block}
+.sh-info{display:flex;flex-direction:column;gap:2px;padding:8px 10px 10px;min-width:0}
+.sh-name{font-weight:700;line-height:1.3;min-height:calc(2em * 1.3);overflow-wrap:break-word}
+.sh-meta{font-size:12px;color:var(--muted);overflow-wrap:break-word}
+.sh-price{font-size:16px;font-weight:800;margin-top:2px;white-space:nowrap}
+.sh-stock{font-size:12px;color:var(--muted);overflow-wrap:break-word}
+.sh-stock.tone-bad{color:var(--bad-text);font-weight:600}
+.sh-stock.tone-warn{color:var(--warn-text);font-weight:600}
+/* «Править» — в углу фото, чтобы не наезжать на название */
+.icon.sh-pen{position:absolute;top:6px;right:6px;font-size:14px;background:var(--card);color:var(--muted);
+  border:1px solid var(--line);box-shadow:var(--shadow)}
+.icon.sh-pen:hover{background:var(--hover);color:var(--ink)}
+.icon.sh-pen:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* Продажа */
+.sh-sale{flex:none;width:420px;min-height:0;display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.sh-sale h2{margin:0;font-size:18px;font-weight:800}
+.sh-hint{margin:-6px 0 0;font-size:12px;color:var(--muted)}
+.sh-lines{flex:1;min-height:110px;overflow:auto;border:1px solid var(--line);border-radius:12px;scrollbar-width:thin}
+.sh-lines .table th:first-child,.sh-lines .table td:first-child{padding-left:12px}
+.sh-lines .table th:last-child,.sh-lines .table td:last-child{padding-right:12px}
+.sh-text{white-space:normal !important;overflow-wrap:anywhere}
+.sh-qty{width:70px;text-align:center !important}
+.sh-sum{width:104px;font-weight:700}
+.sh-empty{margin:0;padding:18px 12px;color:var(--muted);text-align:center}
+.sh-edit{flex:none;display:flex;align-items:center;gap:var(--gap)}
+.sh-edit .btn{min-width:56px}
+.sh-right{margin-left:auto}
+.sh-who{flex:none;display:flex;flex-direction:column;gap:8px}
+.sh-who:not(:has(> :not([hidden]))){display:none}
+.sh-pick{display:grid;grid-template-columns:116px minmax(0,1fr);align-items:center;gap:10px}
+.sh-pick span{font-size:13px;color:var(--muted)}
+.sh-pick .field{width:100%;min-width:0}
+.sh-total{flex:none;display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--line2)}
+.sh-total span{color:var(--muted);font-weight:600}
+.sh-total b{font-size:24px;font-weight:800;white-space:nowrap}
+.sh-sale > .btn{flex:none}
+
+.sh-off{flex:1;display:flex;align-items:center;justify-content:center;padding:20px}
+.sh-off-card{width:min(460px,100%);padding:28px;text-align:center}
+.sh-off-card h1{margin:0 0 8px;font-size:20px;font-weight:800}
+.sh-off-card p{margin:0}
+
+/* Окно оплаты */
+.sh-pay{display:flex;flex-direction:column;gap:12px}
+.sh-due{display:flex;flex-direction:column;gap:2px}
+.sh-due span{font-size:13px;color:var(--muted)}
+.sh-due b{font-size:30px;font-weight:800}
+.sh-ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+.btn.sh-way{padding:0 10px}
+.btn.sh-way.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}
+.sh-cash-row{display:flex;align-items:center;gap:10px}
+.sh-cash{width:200px;font-weight:700}
+.sh-acts{margin-top:4px}
+
+/* Окно «в наряд» */
+.sh-ask{margin:0;color:var(--ink2)}
+.sh-orders{display:flex;flex-direction:column;gap:6px}
+
+/* Карточка товара */
+.modal.sh-mid{width:min(600px,100%);max-height:min(820px,92vh)}
+.sh-form .field{width:100%;min-width:0}
+.sh-form .field.sh-num{width:140px}
+.sh-photo-edit{display:flex;align-items:center;gap:12px;min-width:0}
+.sh-preview{width:180px;height:110px;flex:none;border-radius:10px;background:var(--track);color:var(--muted);font-size:12px;
+  display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;overflow:hidden}
+.sh-preview img{width:100%;height:100%;object-fit:contain;display:block}
+.sh-photo-acts{display:flex;flex-direction:column;gap:var(--gap)}
+.sh-card-acts{display:flex;align-items:center;gap:var(--gap);margin-top:6px;padding-top:12px;border-top:1px solid var(--line2)}
+.sh-grow{flex:1}
+
+@media (max-width:1400px){
+  .sh-main{padding:10px 14px 12px}
+  .sh-sale{width:380px}
+}
+
+/* Скрытые товары */
+.sh-hidden{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sh-hidden-row{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line2)}
+.sh-hidden-row:last-child{border-bottom:0}
+.sh-hidden-row span{flex:1;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
+.sh-hidden-row small{color:var(--muted);font-size:12px}

@@ -27,8 +27,19 @@ class Service(Base):
     price_crossover = Column(Float, default=0.0)
     price_jeep = Column(Float, default=0.0)
     price_minivan = Column(Float, default=0.0)
+    # Время мойки по классу машины, минуты — как цена (решение владельца
+    # 13.11.2026). В наряде подставляется в строку, там его можно поменять
+    minutes_sedan = Column(Integer, default=0, nullable=False, server_default='0')
+    minutes_crossover = Column(Integer, default=0, nullable=False, server_default='0')
+    minutes_jeep = Column(Integer, default=0, nullable=False, server_default='0')
+    minutes_minivan = Column(Integer, default=0, nullable=False, server_default='0')
+    # Цвет услуги на графике постов мойки: «#2563eb». Пусто — по номеру
+    color = Column(String(9), nullable=True)
 
     is_active = Column(Boolean, default=True)
+    # Удалена насовсем, но по ней были наряды: в прайсе и «Скрытых» её нет,
+    # в старых нарядах — есть (services/catalog.py, решение 29.11.2026)
+    is_deleted = Column(Boolean, default=False, nullable=False, server_default='0')
     editable_price = Column(Boolean, default=False)
 
     # Себестоимость расходников на ЕДИНИЦУ услуги: грибок, жгут, вентиль,
@@ -63,6 +74,10 @@ class Service(Base):
     # Работа у партнёра — своя строка прайса, в прайсе и на кнопках её
     # не видно (решение владельца 13.11.2026)
     is_partner = Column(Boolean, default=False, nullable=False, server_default='0')
+    # «Своя позиция» наряда: название и сумму вписали руками (решение
+    # владельца 29.11.2026). Строка живёт только в своём наряде — в прайсе,
+    # в скрытых и на кнопках её нет
+    is_custom = Column(Boolean, default=False, nullable=False, server_default='0')
 
     # Единая цена, не зависящая от диаметра. У вентиля и грузика нет
     # цены «под R17»: они стоят столько, сколько стоят. Пусто —

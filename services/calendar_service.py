@@ -399,11 +399,23 @@ class CalendarService:
         if not name:
             raise TaskError('Напишите название контрагента')
         if counterparty is None:
-            direction = fields.get('direction') if fields.get('direction') in ('tire', 'wash') else 'tire'
+            direction = fields.get('direction') if fields.get('direction') in ('tire', 'wash', 'shop') else 'tire'
             counterparty = Counterparty(uid=new_uid(), name=name, direction=direction)
             self.db.add(counterparty)
         if 'telegram' in fields:
             fields['telegram'] = clean_telegram(fields['telegram'])
+        # Исполнитель / заказчик и скидка заказчика (решение владельца
+        # 29.11.2026). Сервер хранит их копию — для дашборда
+        for key in ('is_executor', 'is_customer'):
+            if key in fields:
+                setattr(counterparty, key, bool(fields[key]))
+        if 'discount_percent' in fields:
+            from services.deposit_service import clean_discount, DepositError
+            try:
+                counterparty.discount_percent = clean_discount(fields['discount_percent'])
+            except DepositError as e:
+                self.db.rollback()
+                raise TaskError(str(e))
         for key in COUNTERPARTY_FIELDS:
             if key in fields:
                 value = fields[key]
@@ -490,7 +502,10 @@ class CalendarService:
     def counterparty_payload(row):
         payload = {key: getattr(row, key) for key in COUNTERPARTY_FIELDS}
         payload.update(uid=row.uid, deleted=bool(row.deleted), updated_at=_iso(row.updated_at),
-                       direction=row.direction or 'tire')
+                       direction=row.direction or 'tire',
+                       is_executor=row.is_executor is not False,
+                       is_customer=bool(row.is_customer),
+                       discount_percent=int(row.discount_percent or 0))
         return payload
 
     def unsent(self):
@@ -571,8 +586,17 @@ class CalendarService:
             for key in COUNTERPARTY_FIELDS:
                 if key in item:
                     setattr(row, key, item[key])
+            # Старый сервер ролей не знает: не прислал — не трогаем
+            for key in ('is_executor', 'is_customer'):
+                if item.get(key) is not None:
+                    setattr(row, key, bool(item[key]))
+            if item.get('discount_percent') is not None:
+                try:
+                    row.discount_percent = max(0, min(100, int(item['discount_percent'])))
+                except (TypeError, ValueError):
+                    pass
             row.deleted = bool(item.get('deleted'))
-            row.direction = item.get('direction') if item.get('direction') in ('tire', 'wash') else 'tire'
+            row.direction = item.get('direction') if item.get('direction') in ('tire', 'wash', 'shop') else 'tire'
             row.updated_at = theirs or moment
             row.synced_at = row.updated_at
             changed += 1

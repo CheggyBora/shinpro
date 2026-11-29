@@ -172,6 +172,13 @@ class Counterparty(Base):
     # Ник в Telegram без «@»: задачу с этим контрагентом шлём и ему,
     # если он писал боту (решение владельца 29.10.2026)
     telegram = Column(String(64), nullable=True)
+    # Кто он (решение владельца 29.11.2026), может быть и тем и другим:
+    # исполнитель — мы отдаём ему работу (работы у партнёров); заказчик —
+    # он привозит нам машины и платит с депозита. Скидка заказчика сама
+    # встаёт в наряд, где он выбран
+    is_executor = Column(Boolean, nullable=False, default=True, server_default='1')
+    is_customer = Column(Boolean, nullable=False, default=False, server_default='0')
+    discount_percent = Column(Integer, nullable=False, default=0, server_default='0')
     deleted = Column(Boolean, nullable=False, default=False)
     updated_at = Column(DateTime(timezone=True), default=get_moscow_time)
     synced_at = Column(DateTime(timezone=True), nullable=True)

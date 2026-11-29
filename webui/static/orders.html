@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Наряды — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="orders.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <span class="muted" id="shiftInfo"></span>
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <div class="bar">
+    <form class="create" id="createForm" autocomplete="off">
+      <label class="sr" for="plate">Номер машины</label>
+      <div class="plate-box">
+        <input class="field plate" id="plate" placeholder="Номер машины" maxlength="15"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="plateList">
+        <div class="plate-list" id="plateList" role="listbox" hidden></div>
+      </div>
+      <button class="btn accent" type="submit">+ Наряд</button>
+    </form>
+    <button class="btn" type="button" id="qrBtn" hidden title="Телефон для съёмки машин: наряд по фото">QR</button>
+    <button class="btn" type="button" id="timelineBtn" hidden>График постов</button>
+    <div class="strip" id="strip" aria-label="Задачи на сегодня"></div>
+  </div>
+
+  <main class="work">
+    <section class="card services" aria-label="Услуги">
+      <div class="services-head">
+        <h2>Услуги</h2>
+        <span class="muted small">нажмите — добавится в наряд</span>
+      </div>
+      <label class="sr" for="svcSearch">Найти услугу</label>
+      <input class="field" id="svcSearch" placeholder="Найти услугу…">
+      <div class="svc-grid" id="svcGrid"></div>
+    </section>
+
+    <section class="orders" aria-label="Наряды">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="card order" id="order">
+        <div class="order-empty" id="orderEmpty">
+          <p class="big">Открытых нарядов нет</p>
+          <p class="muted">Впишите номер машины сверху и нажмите «+ Наряд».</p>
+        </div>
+        <div class="order-body" id="orderBody" hidden></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="orders.js"></script>
+</body>
+</html>

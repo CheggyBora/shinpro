@@ -157,16 +157,16 @@ db.add(polish)
 db.commit()
 for number in (ANNA, MARIA, SEMEN, IRINA):
     staff.start_shift(number)
-WashPosts(db).set_post_staff(1, [ANNA, MARIA], IRINA)
-check('пост 1 на смену: Анна, Мария, Ирина', WashPosts(db).post_staff(1) ==
-      {'washers': [ANNA, MARIA], 'admin': IRINA}, str(WashPosts(db).post_staff(1)))
-
+# Расстановку по постам убрали (решение владельца 13.11.2026): мойщики и
+# администратор выбираются в наряде
 order = orders.create_order('В001ВВ77', 'R16', 'car', create_client=False,
                             directions=['tire', 'wash'], wash_class='sedan')
+orders.set_wash_masters(order.id, [ANNA, MARIA])
+orders.set_order_admin(order.id, 'wash', IRINA)
 db.refresh(order)
-check('наряд встал на пост 1 — мойщики с поста', order.wash_post_number == 1
+check('наряд встал на пост 1, мойщики выбраны в наряде', order.wash_post_number == 1
       and orders.wash_masters(order) == [ANNA, MARIA], f'{order.wash_post_number} {order.wash_employee_ids}')
-check('администратор мойки — с поста', salary.order_admins(order)['wash'].id == IRINA)
+check('администратор мойки — выбранный', salary.order_admins(order)['wash'].id == IRINA)
 orders.set_order_masters(order.id, [IVAN])
 for service in (MOUNT, body.id, salon.id, polish.id):
     orders.add_service_to_order(order.id, service)
@@ -188,13 +188,11 @@ order = orders.create_order('В002ВВ77', 'R16', 'car', create_client=False,
 for service in (body.id, salon.id, polish.id):
     orders.add_service_to_order(order.id, service)
 db.refresh(order)
-check('первая машина уехала — вторая снова на посту 1, мойщики и администратор с поста',
-      order.wash_post_number == 1 and orders.wash_masters(order) == [ANNA, MARIA]
-      and salary.order_admins(order)['wash'].id == IRINA,
-      f'{order.wash_post_number} {order.wash_employee_ids} {order.admin_ids}')
-orders.set_wash_masters(order.id, [])
-check('мойщиков убрали — не пробить', refused(order, 'кто делал'))
+check('первая машина уехала — вторая снова на посту 1', order.wash_post_number == 1,
+      f'{order.wash_post_number}')
+check('мойщиков не выбрали — не пробить', refused(order, 'кто делал'))
 orders.set_wash_masters(order.id, [ANNA, MARIA])
+orders.set_order_admin(order.id, 'wash', IRINA)
 got = pay(order)
 # «от выручки»: кузов 1000 × 30% ÷ 2 = 150, салон 1200 × 30% ÷ 2 = 180, полироль 300 × 30% ÷ 2 = 45
 # Анне и Марии по 375; Ирина 5% × 2500 = 125

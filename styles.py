@@ -232,6 +232,7 @@ def apply_modern_styles(root):
     # Плотные кнопки для коротких списков во всплывающих окошках
     style.configure('Compact.Secondary.TButton', padding=(12, 5))
     style.configure('Compact.Primary.TButton', padding=(12, 5))
+    style.configure('Compact.Success.TButton', padding=(12, 5))
 
     style.configure('TButton',
                     font=FONTS['button'],

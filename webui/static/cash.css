@@ -1,0 +1,101 @@
+/* Раздел «Касса»: смена, плитки остатка, список за смену; окна ордера и
+   оплаты партнёрам. Цвета — только переменные темы (app.css). */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.cs-main{flex:1;min-height:0;display:flex;padding:12px 20px 16px}
+.cs-card{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px;padding:14px 16px}
+
+.cs-bar{flex:none;display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap}
+.cs-bar h1{margin:0 auto 0 0;font-size:18px;font-weight:800}
+.cs-shift{width:300px;max-width:100%}
+
+.cs-tiles{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+.cs-tile{min-width:0;border:1px solid var(--line2);border-radius:12px;background:var(--sub);padding:10px 14px;
+  display:flex;flex-direction:column;gap:2px}
+.cs-tile span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cs-tile b{font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cs-tile.main{background:var(--accent-bg);border-color:var(--accent-line)}
+.cs-tile .tone-accent{color:var(--accent-text)}
+.cs-tile .tone-late{font-weight:800}
+.tone-ok{color:var(--ok-text)} .tone-bad{color:var(--bad-text)} .tone-warn{color:var(--warn-text)}
+
+.cs-empty{margin:0;color:var(--muted)}
+.cs-list{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:12px;scrollbar-width:thin}
+.cs-list .table th:first-child,.cs-list .table td:first-child{padding-left:14px}
+.cs-list .table th:last-child,.cs-list .table td:last-child{padding-right:14px}
+.cs-time{width:72px}
+.cs-what{width:170px}
+.cs-sum{width:140px;font-weight:700}
+.cs-text{white-space:normal !important;overflow-wrap:anywhere}
+.cs-list tbody tr.info{cursor:default}
+.cs-list tbody tr.grey td{color:var(--muted)}
+.cs-none{margin:0;padding:18px 14px;color:var(--muted);text-align:center}
+.cs-hint{flex:none;margin:0;font-size:12px;color:var(--muted)}
+
+/* Окна: пошире (ордер, карточка) и широкое (работы у партнёров) */
+.modal.cs-mid{width:min(600px,100%);max-height:min(860px,92vh)}
+.modal.cs-wide{width:min(1040px,100%);max-height:min(720px,90vh)}
+.cs-acts{margin-top:6px}
+.cs-small{font-size:12px}
+.cs-right{margin-left:auto}
+
+.cs-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cs-ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.cs-kinds{display:flex;flex-wrap:wrap;gap:6px}
+.btn.cs-pick{padding:0 10px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.btn.cs-pick.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}
+.cs-amount{width:160px;font-weight:700}
+.cs-price{width:120px}
+.cs-plate{text-transform:uppercase;font-weight:700}
+.form > label.cs-check,.cs-check{display:inline-flex;align-items:center;gap:8px;white-space:normal;color:var(--ink);font-size:14px;cursor:pointer}
+.cs-check input{width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none}
+
+/* Работы у партнёров */
+.cs-phead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cs-phead b{font-size:16px;margin-right:auto}
+.cs-plist{flex:0 1 auto;min-height:120px;overflow:auto;border:1px solid var(--line);border-radius:12px;scrollbar-width:thin}
+.cs-plist .table td,.cs-plist .table th{padding-left:8px;padding-right:8px}
+.cs-plist .cs-text{min-width:120px}
+.cs-mark{width:34px;text-align:center !important}
+.cs-mark input{width:18px;height:18px;margin:0;vertical-align:middle;accent-color:var(--accent)}
+.cs-status{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--sub);border:1px solid var(--line2)}
+.cs-status.tone-wait{background:var(--warn-bg);border-color:var(--warn-line)}
+.cs-status.tone-work{background:var(--accent-bg);border-color:var(--accent-line)}
+.cs-status.tone-late{background:var(--bad-bg);border-color:var(--bad-line);font-weight:600}
+.cs-status.tone-free{background:var(--ok-bg);border-color:transparent}
+.cs-pacts{display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap}
+
+/* Карточка работы */
+.cs-jhead{display:flex;align-items:center;gap:10px}
+.cs-jhead b{font-size:16px;flex:1;min-width:0;overflow-wrap:anywhere}
+.cs-info,.cs-paid{margin:0}
+.cs-paid{font-weight:600}
+.cs-prices{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.cs-prices label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.cs-prices > .muted{height:var(--h);display:flex;align-items:center}
+.cs-jacts{display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap;margin-top:6px;padding-top:12px;border-top:1px solid var(--line2)}
+
+/* Оплатить партнёру */
+.cs-pay{display:flex;flex-direction:column;gap:10px}
+.cs-what-pay{margin:0;color:var(--ink2);overflow-wrap:anywhere}
+.cs-total{margin:0;font-size:18px;font-weight:800}
+.cs-methods{display:flex;flex-direction:column;gap:6px}
+.cs-methods .opt{align-items:flex-start}
+.cs-methods .opt > span:last-child{display:flex;flex-direction:column;gap:2px}
+.cs-methods small{color:var(--muted);font-size:12px}
+.cs-radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:2px}
+.cs-radio.on{border:5px solid var(--accent)}
+
+/* Работа у партнёра: форма */
+.cs-job .cs-trio{display:grid;grid-template-columns:120px minmax(0,1fr) 150px;gap:6px}
+.cs-job .cs-trio .field,.cs-job .field{min-width:0}
+.cs-job > select.field,.cs-job > div:not(.row) > .field{width:100%}
+.cs-sep{font-weight:800;font-size:13px;padding-top:10px;border-top:1px solid var(--line2)}
+.cs-people{display:flex;flex-wrap:wrap;gap:6px 14px}
+
+@media (max-width:1400px){
+  .cs-main{padding:10px 14px 12px}
+}
+@media (max-width:1100px){
+  .cs-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

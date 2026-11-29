@@ -21,6 +21,8 @@ a = Analysis(
         # Логотип для чеков: без него PDF собирается без картинки
         ('assets', 'assets'),
         ('README_USER.txt', '.'),
+        # Новый вид (страницы, стили) — webui/server.py отдаёт их из webui/static
+        ('webui/static', 'webui/static'),
     ] + ttkthemes_datas,
     hiddenimports=[
         'sqlalchemy.ext.declarative',

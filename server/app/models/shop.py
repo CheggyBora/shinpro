@@ -218,6 +218,9 @@ class Visit(Base):
     # Раздельная оплата (payment_method = mixed): сколько наличными,
     # картой — остаток. У cash и card пусто
     cash_amount = Column(Float, nullable=True)
+    # С депозита заказчика (payment_method = deposit): сколько списали с
+    # депозита; остаток — cash_amount наличными, что не хватило — картой
+    deposit_amount = Column(Float, nullable=True)
     consumables_amount = Column(Float, default=0.0, nullable=False)
     salary_base = Column(Float, default=0.0, nullable=False)
 

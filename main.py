@@ -90,6 +90,14 @@ if __name__ == "__main__":
     root = tk.Tk()
     set_app_icon(root)
     app = MainWindow(root)
+    # Новый вид — главное окно (владелец 29.11.2026). Выключить можно
+    # настройкой ui_new_main = 0 — тогда, как раньше, старое окно
+    try:
+        from services.settings_service import SettingsService
+        if SettingsService(app.db).get('ui_new_main', '1') != '0':
+            app.start_new_look_main()
+    except Exception as e:
+        log.error(f"Новый вид не запущен, работаем в старом окне: {e}")
     try:
         root.mainloop()
     except Exception:

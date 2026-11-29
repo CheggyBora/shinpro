@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Склад — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="stock.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <main class="sk-main">
+    <section class="card sk-card">
+      <div class="sk-bar">
+        <h1>Склад</h1>
+        <button class="sk-count" type="button" id="count" hidden></button>
+        <span class="sk-grow"></span>
+        <button class="btn" type="button" id="exportBtn">Выгрузить</button>
+        <button class="btn" type="button" id="recipesBtn">Расход по услугам</button>
+        <button class="btn" type="button" id="newBtn">+ Позиция</button>
+        <button class="btn accent" type="button" id="receiveBtn">Приход</button>
+      </div>
+
+      <div class="sk-filters">
+        <label class="sr" for="search">Поиск позиции</label>
+        <input class="field sk-search" id="search" type="search" placeholder="Поиск: название, артикул" autocomplete="off">
+        <span class="sk-label" id="dirLabel" hidden>Направление</span>
+        <div class="seg" id="dirSeg" role="group" aria-label="Направление" hidden></div>
+        <span class="sk-label">Вид</span>
+        <div class="seg" id="kindSeg" role="group" aria-label="Вид"></div>
+        <label class="sk-check"><input type="checkbox" id="problems"> Только мало и минус</label>
+      </div>
+      <p class="sk-note" id="note" hidden></p>
+
+      <div class="sk-list">
+        <table class="table sk-table">
+          <thead><tr>
+            <th>Позиция</th><th class="sk-c">Вид</th><th class="sk-c">Где</th>
+            <th class="num">Остаток</th><th class="num">Минимум</th><th class="num">Цена</th><th class="num">Закупка</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="sk-none" id="none" hidden></p>
+      </div>
+      <div class="sk-foot">
+        <span>Двойной щелчок — карточка позиции: правка, пересчёт, история.</span>
+        <span class="sk-legend"><i class="sk-key low"></i>мало (меньше минимума)<i class="sk-key neg"></i>в минусе</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="stock.js"></script>
+</body>
+</html>

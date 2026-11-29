@@ -173,16 +173,16 @@ root.update()
 pills = [t for t in texts(widget.blocks_holder) if str(t).startswith('Админ:')]
 check('выбрали Ольгу в шиномонтаже', 'Админ: Ольга ▾' in pills, str(pills))
 
-from ui.wash_post_staff import WashPostStaffDialog
+# «Посты мойки…» — закрыть пост на день (расстановку по постам убрали)
+from ui.wash_posts_dialog import WashPostsDialog
 from services.wash_posts import WashPosts
-posts = WashPostStaffDialog(root, db)
-marks, admin_var = posts.rows[1]
-marks[1].set(True)
-marks[2].set(True)
-admin_var.set(next(a.title for a in posts.admins if a.id == 10))
-posts.save()
-check('пост 1 на смену: Анна, Мария, Ирина', WashPosts(db).post_staff(1) == {'washers': [1, 2], 'admin': 10},
-      str(WashPosts(db).post_staff(1)))
+posts = WashPostsDialog(root, db)
+last = WashPosts(db).total()
+posts.block(last, 'заболел')
+check('пост закрыт на день', WashPosts(db).posts()[last - 1]['state'] == 'blocked')
+posts.unblock(last)
+check('открыли снова', WashPosts(db).posts()[last - 1]['state'] != 'blocked')
+posts.dialog.destroy()
 
 print('\n=== Магазин: администратор продажи ===')
 directions.set_admin_shop_on(db, True)

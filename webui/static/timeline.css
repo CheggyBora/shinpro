@@ -1,0 +1,70 @@
+/* Окно «График постов»: посты строками, часы сверху, машины на отрезках времени. */
+body{overflow:hidden}
+.tl-page{height:100%;display:flex;flex-direction:column;gap:12px;padding:14px 20px}
+.tl-top{flex:none;display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap}
+.tl-top h1{margin:0;font-size:18px;font-weight:800}
+.tl-top .days{display:flex;gap:var(--gap);align-items:center;margin-left:8px}
+.tl-top .days .field{width:150px}
+.tl-top .right{margin-left:auto;display:flex;gap:var(--gap)}
+.icon-btn{width:var(--h);padding:0;justify-content:center}
+
+.tl-board{--lab:180px;--hw:130px;--sub-h:60px;flex:0 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+/* Час не уже --hw: на ноутбуке график прокручивается вбок, названия постов на месте */
+.tl-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.tl-content{position:relative;min-width:calc(var(--lab) + var(--hours, 12) * var(--hw))}
+.tl-hours{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:var(--lab) minmax(0,1fr);height:32px;
+  border-bottom:1px solid var(--line2);background:var(--card)}
+.tl-corner{position:sticky;left:0;background:var(--card);z-index:1}
+.tl-axis{position:relative}
+.tl-axis span{position:absolute;top:8px;font-size:12px;font-weight:600;color:var(--muted);transform:translateX(-50%);white-space:nowrap}
+.tl-axis span.first{transform:none;padding-left:4px}
+.tl-row{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);height:72px;border-bottom:1px solid var(--line2)}
+.tl-lab{position:sticky;left:0;z-index:5;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 12px 0 16px;
+  background:var(--sub);border-right:1px solid var(--line2);min-width:0}
+.tl-lab::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:4px;border-radius:0 3px 3px 0;background:var(--tire)}
+.tl-row.wash .tl-lab::before{background:var(--wash)}
+.tl-lab b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-lab span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-lab span.work{color:var(--tire)} .tl-row.wash .tl-lab span.work{color:var(--wash)}
+.tl-lab span.free{color:var(--ok-text);font-weight:600}
+.tl-lab span.late{color:var(--bad-text);font-weight:700}
+.tl-lab span.wait{color:var(--warn-text)}
+.tl-trk{position:relative;min-width:0}
+.tl-trk.pick{cursor:copy}
+.tl-trk .grid{position:absolute;top:0;bottom:0;width:1px;background:var(--line2)}
+.tl-trk.blocked{background:repeating-linear-gradient(45deg,var(--sub) 0,var(--sub) 8px,var(--track) 8px,var(--track) 16px);
+  display:flex;align-items:center;padding-left:16px;font-size:13px;font-weight:600;color:var(--ink2)}
+.tl-row.blocked .tl-lab b{color:var(--muted)}
+.tl-trk.blocked .why{position:sticky;left:calc(var(--lab) + 16px)}
+
+.tl-card{position:absolute;top:7px;bottom:7px;min-width:6px;border-radius:10px;background:var(--card);
+  border:1.5px solid var(--accent);display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--shadow);
+  padding:0;cursor:pointer;text-align:left;color:var(--ink);font:inherit;z-index:2}
+.tl-row.wash .tl-card{border-color:var(--wash)}
+.tl-card:hover{z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.tl-card.late{border-color:var(--bad)}
+.tl-card.preparing,.tl-card.booking{border-style:dashed;border-color:var(--muted);background:var(--sub)}
+.tl-card.done,.tl-card.paid{border-color:var(--line);opacity:.55}
+.tl-card .cap,.tl-card .cap2{padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tl-card .cap{font-size:13px;font-weight:800;padding-top:4px}
+.tl-card .cap2{font-size:11px;font-weight:600;color:var(--ink2)}
+.tl-card.late .cap,.tl-card.late .cap2{color:var(--bad-text)}
+.tl-card.preparing .cap,.tl-card.done .cap,.tl-card.paid .cap{color:var(--ink2)}
+.tl-card .strip{margin-top:auto;display:flex;height:18px}
+.tl-card .strip i{display:flex;align-items:center;min-width:0;padding:0 6px;font-size:11px;font-weight:600;font-style:normal;
+  color:#fff;white-space:nowrap;overflow:hidden;border-right:2px solid var(--card)}
+.tl-card .strip i:last-child{border-right:0}
+/* Узкий кусок полосы — только минуты (название убирает timeline.js) */
+.tl-card .strip .nm{margin-right:4px}
+.tl-card.preparing .strip i{opacity:.6}
+.tl-card.booking .strip i{color:#1e3a8a}
+.tl-card .strip i.over{background:repeating-linear-gradient(45deg,var(--bad-line) 0,var(--bad-line) 4px,var(--bad) 4px,var(--bad) 8px)}
+
+/* Линия «сейчас» — под карточками: номер машины она не перечёркивает */
+.tl-now{position:absolute;top:32px;bottom:0;width:2px;background:var(--bad);pointer-events:none;z-index:1}
+.tl-now::before{content:"";position:absolute;top:-4px;left:-3px;width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.tl-empty{padding:40px;text-align:center;color:var(--muted)}
+.tl-legend{flex:none;margin:0;font-size:12px}
+
+@media (max-width:1400px){.tl-page{padding:10px 14px}.tl-board{--lab:150px;--hw:120px}.tl-row{height:68px}}
+@media (max-width:1000px){.tl-legend{display:none}}

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Запись — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="timeline.css">
+<link rel="stylesheet" href="booking.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <div class="bk-tabs">
+    <div class="seg" id="pages" role="group" aria-label="Что показать">
+      <button type="button" data-page="day" aria-pressed="true">Лента записи</button>
+      <button type="button" data-page="queue" aria-pressed="false">Живая очередь</button>
+    </div>
+  </div>
+
+  <!-- Лента записи -->
+  <section class="bk-day" id="dayPage">
+    <div class="banner bad" id="offline" hidden></div>
+    <div class="card bk-bar">
+      <div class="row">
+        <button class="btn icon-btn" type="button" id="prevDay" aria-label="Предыдущий день">‹</button>
+        <label class="sr" for="day">День</label>
+        <input class="field" type="date" id="day">
+        <button class="btn icon-btn" type="button" id="nextDay" aria-label="Следующий день">›</button>
+        <button class="btn" type="button" id="todayBtn">Сегодня</button>
+        <b class="bk-title" id="dayTitle"></b>
+        <button class="btn accent bk-book" type="button" id="bookBtn">Записать клиента</button>
+      </div>
+      <div class="bk-posts" id="postsPanel">
+        <p class="bk-state" id="postsState"></p>
+        <div class="row" id="postsRow">
+          <span class="muted" id="postsWord">Сделать постов:</span>
+          <div class="seg" id="postCount" role="group" aria-label="Сколько постов"></div>
+          <span class="muted">на</span>
+          <div class="seg" id="scope" role="group" aria-label="На сколько дней">
+            <button type="button" data-days="1" aria-pressed="true">этот день</button>
+            <button type="button" data-days="7" aria-pressed="false">неделю</button>
+            <button type="button" data-days="14" aria-pressed="false">2 недели</button>
+            <button type="button" data-days="0" aria-pressed="false">свой срок</button>
+          </div>
+          <span class="row" id="customBox" hidden>
+            <label class="sr" for="customDays">Сколько дней</label>
+            <input class="field days" id="customDays" type="number" min="1" max="90" value="10">
+            <span class="muted">дн.</span>
+          </span>
+          <button class="btn" type="button" id="applyBtn">Применить</button>
+        </div>
+        <p class="bk-hint" id="postsHint"></p>
+      </div>
+    </div>
+
+    <!-- Шиномонтаж: время сверху вниз, посты колонками -->
+    <div class="card bk-grid" id="tireGrid">
+      <div class="bk-head" id="gridHead"></div>
+      <div class="bk-scroll" id="gridScroll">
+        <div class="bk-body" id="gridBody" title="Двойной щелчок по пустому месту — запись на это время"></div>
+      </div>
+    </div>
+    <!-- Мойка: график постов с часами -->
+    <div class="card tl-board bk-wash" id="washGraph" hidden></div>
+  </section>
+
+  <!-- Живая очередь -->
+  <section class="bk-queue" id="queuePage" hidden>
+    <div class="card bk-q">
+      <div class="row">
+        <h2>Живая очередь</h2>
+        <span class="muted" id="queueState"></span>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="qrPrint">Печать QR</button>
+        <button class="btn" type="button" id="qrReissue">Перевыпустить QR</button>
+        <button class="btn" type="button" id="queueReload">Обновить</button>
+      </div>
+      <div id="queueOff" hidden>
+        <p class="bk-off"><b>Живая очередь выключена.</b> Сейчас не сезон: наряды открываются как обычно, без постов,
+          встать в очередь по QR нельзя. Включается в «Настройки» → «Живая очередь».</p>
+      </div>
+      <div class="bk-qposts" id="queuePosts"></div>
+      <div class="bk-qtable">
+        <table class="table">
+          <thead><tr><th>№</th><th>Машина</th><th>Телефон</th><th>R</th><th>Колёса</th><th class="num">Ждёт</th>
+            <th class="num">≈ Подойдёт</th><th>Встал</th><th>Сейчас</th></tr></thead>
+          <tbody id="queueRows"></tbody>
+        </table>
+        <p class="tl-empty" id="queueEmpty" hidden>В очереди никого</p>
+      </div>
+      <div class="row">
+        <button class="btn" type="button" id="qAdd">Добавить в очередь</button>
+        <button class="btn accent" type="button" id="qCall">Позвать на пост…</button>
+        <button class="btn" type="button" id="qOpen">Подъехал — открыть наряд</button>
+        <button class="btn" type="button" id="qMissed">Не подъехал</button>
+        <button class="btn" type="button" id="qLeave">Ушёл</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script src="booking.js"></script>
+</body>
+</html>

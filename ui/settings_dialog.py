@@ -1092,6 +1092,18 @@ class SettingsDialog:
         self._hint(content, "Прайс мойки — в разделе «Прайс-лист», кнопка «Мойка». "
                             "Ставки мойки — в «Сотрудниках», «Изменить ставку».")
 
+        # Часы каждого поста и запись на него (макет «Мойка — посты»,
+        # согласован 27.11.2026). Время мойки идёт только в часы поста
+        self._section(content, "Мойка — посты")
+        self.wash_hours_box = ttk.Frame(content, style='White.TFrame')
+        self.wash_hours_box.pack(fill='x', pady=(0, 4))
+        self._draw_wash_hours()
+        self._hint(content, "Это постоянные часы. Заболел или выходной — пост закрывают на весь день "
+                            "в «Сотрудниках» → «Посты мойки…» или над графиком на «Нарядах».\n"
+                            "Пост без галочки «Принимает запись» — только для тех, кто приехал сам: "
+                            "в кабинете клиента его окон нет.\n"
+                            "Время мойки идёт только в часы поста: ночью пауза.")
+
         self._section(content, "Запись на мойку")
         self.wash_booking_var = tk.BooleanVar(value=self.settings.get('wash_booking_enabled') == '1')
         ttk.Checkbutton(content, text="Принимать запись на мойку через личный кабинет",
@@ -1103,7 +1115,6 @@ class SettingsDialog:
         grid.pack(fill='x', pady=(4, 6))
         self.wash_booking_fields = {}
         for row, (key, title) in enumerate((
-                ('wash_booking_posts', 'Постов мойки под запись'),
                 ('wash_booking_opens_at', 'Запись с (ЧЧ:ММ)'),
                 ('wash_booking_closes_at', 'Запись до (ЧЧ:ММ)'),
                 ('wash_booking_slot_step', 'Шаг окон, мин'),
@@ -1186,7 +1197,103 @@ class SettingsDialog:
             value = max(1, min(20, int(self.wash_posts_var.get())))
         except ValueError:
             return
+        if str(value) == str(directions.wash_posts(self.db)):
+            return
         self.settings.set(directions.WASH_POSTS_KEY, str(value))
+        from services.wash_timing import WashTiming
+        WashTiming(self.db).sync_booking_posts()
+        if hasattr(self, 'wash_hours_box') and self.wash_hours_box.winfo_exists():
+            self._draw_wash_hours()
+
+    def _draw_wash_hours(self):
+        """Таблица «Пост · с · до · принимает запись»."""
+        from services import directions
+        from services.wash_timing import WashTiming
+        box = self.wash_hours_box
+        for child in box.winfo_children():
+            child.destroy()
+        timing = WashTiming(self.db)
+        for column, title in enumerate(('Пост', 'Работает с', 'до', 'Принимает запись')):
+            ttk.Label(box, text=title, background=styles.COLORS['bg_card'],
+                      foreground=styles.COLORS['text_secondary'],
+                      font=(styles.DEFAULT_FONT, 9, 'bold')).grid(row=0, column=column, sticky='w', padx=(0, 14))
+        self.wash_hours = {}
+        for post in range(1, directions.wash_posts(self.db) + 1):
+            opens, closes = timing.hours(post)
+            styles.create_label(box, f'Пост {post}', 'Card.TLabel').grid(row=post, column=0, sticky='w', pady=2)
+            fields = []
+            for column, value in ((1, opens), (2, closes)):
+                entry = styles.create_entry(box, width=7)
+                entry.insert(0, value)
+                entry.grid(row=post, column=column, sticky='w', padx=(0, 14))
+                entry.bind('<FocusOut>', lambda e, n=post: self.save_wash_hours(n))
+                entry.bind('<Return>', lambda e, n=post: self.save_wash_hours(n))
+                fields.append(entry)
+            takes = tk.BooleanVar(value=timing.takes_booking(post))
+            ttk.Checkbutton(box, variable=takes,
+                            command=lambda n=post, v=takes: self.save_wash_takes(n, v.get())
+                            ).grid(row=post, column=3, sticky='w')
+            self.wash_hours[post] = fields
+
+    def _draw_tire_hours(self):
+        from services.wash_timing import TireTiming
+        from services.live_queue_service import LiveQueueService
+        box = self.tire_hours_box
+        for child in box.winfo_children():
+            child.destroy()
+        timing = TireTiming(self.db)
+        count = max(LiveQueueService(self.db).posts_total(), self.settings.get_int('default_posts', 2))
+        for column, title in enumerate(('Пост', 'Работает с', 'до')):
+            ttk.Label(box, text=title, background=styles.COLORS['bg_card'],
+                      foreground=styles.COLORS['text_secondary'],
+                      font=(styles.DEFAULT_FONT, 9, 'bold')).grid(row=0, column=column, sticky='w', padx=(0, 14))
+        self.tire_hours = {}
+        for post in range(1, count + 1):
+            opens, closes = timing.hours(post)
+            styles.create_label(box, f'Пост {post}', 'Card.TLabel').grid(row=post, column=0, sticky='w', pady=2)
+            fields = []
+            for column, value in ((1, opens), (2, closes)):
+                entry = styles.create_entry(box, width=7)
+                entry.insert(0, value)
+                entry.grid(row=post, column=column, sticky='w', padx=(0, 14))
+                entry.bind('<FocusOut>', lambda e, n=post: self.save_tire_hours(n))
+                entry.bind('<Return>', lambda e, n=post: self.save_tire_hours(n))
+                fields.append(entry)
+            self.tire_hours[post] = fields
+
+    def save_tire_hours(self, post):
+        from services.wash_timing import TireTiming
+        opens, closes = (entry.get() for entry in self.tire_hours[post])
+        timing = TireTiming(self.db)
+        if (opens.strip(), closes.strip()) == timing.hours(post):
+            return
+        try:
+            saved = timing.set_hours(post, opens, closes)
+        except ValueError as e:
+            messagebox.showerror("Шиномонтаж — посты", str(e), parent=self.dialog)
+            return
+        for entry, value in zip(self.tire_hours[post], saved):
+            entry.delete(0, tk.END)
+            entry.insert(0, value)
+
+    def save_wash_hours(self, post):
+        from services.wash_timing import WashTiming
+        opens, closes = (entry.get() for entry in self.wash_hours[post])
+        timing = WashTiming(self.db)
+        if (opens.strip(), closes.strip()) == timing.hours(post):
+            return
+        try:
+            saved = timing.set_hours(post, opens, closes)
+        except ValueError as e:
+            messagebox.showerror("Мойка — посты", str(e), parent=self.dialog)
+            return
+        for entry, value in zip(self.wash_hours[post], saved):
+            entry.delete(0, tk.END)
+            entry.insert(0, value)
+
+    def save_wash_takes(self, post, yes):
+        from services.wash_timing import WashTiming
+        WashTiming(self.db).set_takes_booking(post, yes)
 
     def _build_task_sections(self, content):
         self._section(content, "Разделы задач")
@@ -1276,6 +1383,17 @@ class SettingsDialog:
 
         from ui.queue_settings_editor import QueueSettingsEditor
         self.queue_settings = QueueSettingsEditor(content, self.db, self.dialog)
+
+        # Часы постов шиномонтажа — когда работают по постам (27.11.2026):
+        # время на посту идёт только в часы поста, как у мойки
+        from services.live_queue_service import LiveQueueService
+        if not LiveQueueService(self.db).no_posts():
+            self._section(content, "Шиномонтаж — посты")
+            self.tire_hours_box = ttk.Frame(content, style='White.TFrame')
+            self.tire_hours_box.pack(fill='x', pady=(0, 4))
+            self._draw_tire_hours()
+            self._hint(content, "Не задано — общие часы записи. Время на посту идёт только "
+                                "в часы поста: ночью пауза.")
 
     def _build_storage(self, content):
         self._section(content, "Хранение и сезон")

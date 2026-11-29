@@ -9,7 +9,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from utils import format_phone, get_moscow_time
+from utils import format_phone, get_moscow_time, as_naive
 from logger import log
 import styles
 
@@ -196,13 +196,16 @@ class OrderWidget(OrderItemsMixin, OrderPaymentMixin, OrderTimingMixin, OrderBlo
         size = 12 if big else 10
         ttk.Label(disc_row, text="Скидки:", background=styles.COLORS['bg_card'],
                   font=(styles.DEFAULT_FONT, size, 'bold')).pack(side='left', padx=(0, 8))
-        ttk.Label(disc_row, text="диски", background=styles.COLORS['bg_card'],
+        # Скидка на диски — про правку дисков, это шиномонтаж: у мойки её нет
+        self.rim_box = ttk.Frame(disc_row, style='White.TFrame')
+        self.rim_box.pack(side='left')
+        ttk.Label(self.rim_box, text="диски", background=styles.COLORS['bg_card'],
                   font=(styles.DEFAULT_FONT, size)).pack(side='left', padx=(0, 3))
         self.rim_discount_var = tk.StringVar(value='0')
-        rim_combo = ttk.Combobox(disc_row, textvariable=self.rim_discount_var, values=['0', '10', '20'],
+        rim_combo = ttk.Combobox(self.rim_box, textvariable=self.rim_discount_var, values=['0', '10', '20'],
                                  width=4, font=(styles.DEFAULT_FONT, size), state='readonly')
         rim_combo.pack(side='left', padx=(0, 3))
-        ttk.Button(disc_row, text="OK", command=self.apply_rim_discount, width=3).pack(side='left', padx=(0, 10))
+        ttk.Button(self.rim_box, text="OK", command=self.apply_rim_discount, width=3).pack(side='left', padx=(0, 10))
 
         ttk.Label(disc_row, text="общая", background=styles.COLORS['bg_card'],
                   font=(styles.DEFAULT_FONT, size)).pack(side='left', padx=(0, 3))
@@ -220,7 +223,7 @@ class OrderWidget(OrderItemsMixin, OrderPaymentMixin, OrderTimingMixin, OrderBlo
 
         # Синяя и крупная: забытое «Сохранить» занижает время всей очереди
         self.save_order_button = styles.create_button(
-            time_row, "Сохранить наряд", self.save_composition, 'Big.Primary.TButton')
+            time_row, "Сохранить", self.save_composition, 'Big.Primary.TButton')
         self.save_order_button.pack(side='left')
 
         second_row = ttk.Frame(bottom, style='White.TFrame')
@@ -428,25 +431,50 @@ class OrderWidget(OrderItemsMixin, OrderPaymentMixin, OrderTimingMixin, OrderBlo
 
     @needs_shift
     def change_post(self):
-        """Переставить машину на другой свободный пост."""
+        """
+        Пост шиномонтажа: у каждого — когда освободится и когда будет готова
+        эта машина (решение владельца 27.11.2026). Занятый тоже можно —
+        машина встанет за той, что на посту.
+        """
         from services.live_queue_service import LiveQueueService, QueueError
-        from ui.live_queue_panel import ask_post
+        from services.wash_timing import TireTiming
+        from ui.order_screen.directions import ask_choice
 
         queue = LiveQueueService(self.db)
-        free = [s['post'] for s in queue.posts() if s['state'] == 'free']
-        if not free:
-            messagebox.showinfo("Пост", "Свободных постов нет", parent=self.frame)
-            return
-        post = ask_post(self.frame, free)
+        timing = TireTiming(self.db)
+        now = as_naive(get_moscow_time())
+        today = now.date()
+        choices = []
+        for state in queue.posts():
+            n = state['post']
+            others = [o for o in timing.queue(n) if o.id != self.order.id]
+            free = timing.free_at(n, without=self.order if n == self.order.post_number else None)
+            late = timing.late_minutes(others[0]) if others else 0
+            if late:
+                label = f'Пост {n} — опаздывает {late} мин'
+            elif others or state['state'] != 'free':
+                label = f'Пост {n} — занят до {timing.when_text(free, today)}'
+            else:
+                label = f'Пост {n} — свободен'
+            _begin, end = timing.forecast(self.order, post=n)
+            if end is not None:
+                label += f' · ваша готова ≈ {timing.when_text(end, today)}'
+            choices.append((n, label))
+        post = ask_choice(self.frame, 'Пост', 'Куда ставим машину:', choices)
         if not post:
             return
         try:
-            queue.set_order_post(self.order.id, post)
+            queue.set_order_post(self.order.id, post, queue_behind=True)
         except QueueError as e:
             messagebox.showwarning("Пост", str(e), parent=self.frame)
             return
         self.db.refresh(self.order)
-        self.post_label.config(text=self._post_text() + ' ▾')
+        if getattr(self, 'post_label', None) is not None and self.post_label.winfo_exists():
+            self.post_label.config(text=self._post_text() + ' ▾')
+        if hasattr(self, 'refresh_wash_timer'):
+            self.refresh_wash_timer()
+        if hasattr(self, '_wash_changed'):
+            self._wash_changed()
 
     def open_client_card(self):
         """Открыть карточку клиента этого наряда."""

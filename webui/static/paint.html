@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Покраска — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="paint.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <main class="pt-main">
+    <section class="card pt-bar">
+      <div class="pt-titles">
+        <h1>Покраска дисков</h1>
+        <p class="muted">Выберите размер и дополнения — сумма посчитается сама.</p>
+      </div>
+      <div class="pt-car">
+        <label class="pt-label" for="plate">Машина</label>
+        <div id="plateBox"></div>
+        <span class="pt-owner muted" id="owner"></span>
+      </div>
+    </section>
+
+    <div class="pt-body">
+      <section class="card pt-choice">
+        <h2>Размер диска</h2>
+        <div class="pt-sizes" id="sizes"></div>
+        <h2>Сколько колёс</h2>
+        <div class="pt-wheels" id="wheels"></div>
+        <h2>Дополнения</h2>
+        <div class="pt-options" id="options"></div>
+        <div class="pt-choice-foot">
+          <button class="btn" type="button" id="pricesBtn">Изменить цены</button>
+        </div>
+      </section>
+
+      <section class="card pt-bill">
+        <h2>Счёт</h2>
+        <div class="pt-lines" id="lines"></div>
+        <div class="pt-total"><span>Итого</span><b id="total">0 ₽</b></div>
+        <div class="pt-ready">
+          <label class="pt-label" for="ready">Готово к</label>
+          <input class="field" type="date" id="ready">
+        </div>
+        <div class="pt-acts">
+          <button class="btn wide" type="button" id="copyBtn">Скопировать счёт</button>
+          <button class="btn accent wide" type="button" id="orderBtn">Оформить покраску</button>
+          <button class="btn wide" type="button" id="partnerBtn">Через партнёра…</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="paint.js"></script>
+</body>
+</html>

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Хранение шин — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="storage.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <div class="sg-tabs">
+    <div class="seg" id="pages" role="group" aria-label="Что показать">
+      <button type="button" data-page="accept" aria-pressed="true">Приём на хранение</button>
+      <button type="button" data-page="release" aria-pressed="false">Выдача с хранения</button>
+    </div>
+  </div>
+
+  <!-- Приём на хранение -->
+  <section class="sg-page" id="acceptPage">
+    <form class="card sg-accept" id="acceptForm" autocomplete="off">
+      <h2 class="sg-h2">Приём шин на хранение</h2>
+      <p class="sg-from" id="fromOrder" hidden></p>
+      <div class="sg-fields">
+        <label for="fPlate">Номер автомобиля</label>
+        <input class="field sg-plate" id="fPlate" maxlength="15">
+        <label for="fLicense">Вод. удостоверение</label>
+        <input class="field" id="fLicense" maxlength="50">
+        <span class="sg-gap"></span><span class="sg-gap"></span>
+
+        <label for="fName">Клиент</label>
+        <input class="field" id="fName" maxlength="200">
+        <label for="fPhone">Телефон</label>
+        <input class="field" id="fPhone" inputmode="tel" maxlength="30">
+        <label for="fVehicle">Транспорт</label>
+        <select class="field" id="fVehicle"></select>
+
+        <label for="fType">Тип хранения</label>
+        <select class="field" id="fType"></select>
+        <label for="fWheel" class="sg-wheel">Тип дисков</label>
+        <select class="field sg-wheel" id="fWheel"></select>
+        <span class="sg-gap"></span><span class="sg-gap"></span>
+
+        <label for="fDiameter">Диаметр</label>
+        <select class="field" id="fDiameter"></select>
+        <label for="fBrand">Марка шины</label>
+        <input class="field" id="fBrand" maxlength="100">
+        <span class="sg-gap"></span><span class="sg-gap"></span>
+
+        <label for="fWear">Износ шины</label>
+        <input class="field" id="fWear" maxlength="100">
+        <label for="fDamage">Повреждения</label>
+        <input class="field sg-span3" id="fDamage" maxlength="500">
+
+        <label for="fComments">Комментарии</label>
+        <input class="field sg-span5" id="fComments" maxlength="1000">
+
+        <label for="fWarehouse">Отвезти на склад</label>
+        <input class="field" type="date" id="fWarehouse">
+        <p class="sg-hint">Попадёт в «Надо отвезти на склад» на вкладке выдачи. Пусто — комплект остаётся здесь.</p>
+      </div>
+      <div class="sg-pay">
+        <span class="sg-price-label">Цена хранения</span>
+        <b class="sg-price" id="fPrice">—</b>
+        <span class="grow"></span>
+        <button class="btn accent sg-paybtn" type="submit">Оплатить</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Выдача с хранения -->
+  <section class="sg-page" id="releasePage" hidden>
+    <div class="card sg-search">
+      <form class="row" id="searchForm" autocomplete="off">
+        <label class="sg-label" for="query">Номер, телефон, имя, марка</label>
+        <input class="field sg-query" id="query" placeholder="Что помните о комплекте или № комплекта">
+        <button class="btn" type="submit">Найти</button>
+        <button class="btn" type="button" id="labelBtn">Печать наклейки</button>
+        <button class="btn" type="button" id="expiringBtn">Истекает хранение</button>
+      </form>
+    </div>
+
+    <div class="card sg-list">
+      <div class="sg-list-head">
+        <h2>Все комплекты (на хранении и выданные)</h2>
+        <span class="muted sg-status" id="status"></span>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="allBtn" hidden>Показать все</button>
+      </div>
+      <div class="sg-scroll">
+        <table class="table sg-table">
+          <thead><tr><th class="num">№</th><th>Номер авто</th><th>Тип</th><th>Диаметр</th><th>Марка</th>
+            <th class="num">Цена</th><th>Дата приёма</th><th>Лежит до</th><th>Статус</th><th>Дата выдачи</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="sg-empty" id="empty" hidden></p>
+      </div>
+      <div class="sg-bar">
+        <button class="btn accent" type="button" id="releaseBtn">Выдать комплект</button>
+        <button class="btn" type="button" id="callBtn">Заказать со склада</button>
+        <button class="btn" type="button" id="extendBtn">Продлить хранение</button>
+        <button class="btn" type="button" id="transitBtn">Едут со склада</button>
+        <button class="btn" type="button" id="sendBtn">Надо отвезти на склад</button>
+        <span class="grow"></span>
+        <span class="sg-legend"><i class="sg-key expiring"></i>срок на исходе <i class="sg-key overdue"></i>срок вышел <i class="sg-key released"></i>выдан</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="storage.js"></script>
+</body>
+</html>

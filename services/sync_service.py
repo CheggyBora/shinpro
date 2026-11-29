@@ -654,6 +654,7 @@ class SyncService:
                 'wheel_diameter': order.wheel_diameter,
                 'payment_method': order.payment_method,
                 'cash_amount': order.cash_amount,
+                'deposit_amount': getattr(order, 'deposit_amount', None),
                 'consumables_amount': order.consumables_amount or 0.0,
                 'salary_base': order.salary_base or 0.0,
                 'general_discount': order.general_discount or 0,

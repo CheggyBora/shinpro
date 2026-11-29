@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Магазин — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="shop.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <span class="muted" id="shiftInfo"></span>
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <main class="sh-main" id="main">
+    <section class="card sh-catalog" aria-label="Товары">
+      <div class="sh-head">
+        <h1>Магазин</h1>
+        <button class="btn" type="button" id="hiddenBtn">Скрытые</button>
+        <button class="btn" type="button" id="newBtn">+ Товар</button>
+      </div>
+      <div class="sh-search">
+        <label class="sr" for="search">Найти товар</label>
+        <input class="field" id="search" placeholder="Найти: название, артикул…" autocomplete="off">
+      </div>
+      <div class="sh-chips" id="chips" role="group" aria-label="Категории"></div>
+      <div class="sh-grid-box">
+        <div class="sh-grid" id="grid"></div>
+        <p class="sh-none" id="none" hidden></p>
+      </div>
+    </section>
+
+    <section class="card sh-sale" aria-label="Продажа">
+      <h2>Продажа</h2>
+      <p class="sh-hint">Щелчок по карточке — сюда. Можно без машины или в открытый наряд.</p>
+      <div class="sh-lines">
+        <table class="table">
+          <thead><tr><th>Товар</th><th class="sh-qty">Кол-во</th><th class="num sh-sum">Сумма</th></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+        <p class="sh-empty" id="linesEmpty">Пока пусто</p>
+      </div>
+      <div class="sh-edit">
+        <button class="btn" type="button" id="plusBtn" aria-label="Добавить одну штуку">+1</button>
+        <button class="btn" type="button" id="minusBtn" aria-label="Убрать одну штуку">−1</button>
+        <button class="btn" type="button" id="dropBtn">Убрать</button>
+        <button class="btn sh-right" type="button" id="clearBtn">Очистить</button>
+      </div>
+      <div class="sh-who">
+        <label class="sh-pick" id="sellerRow" hidden>
+          <span>Продал</span>
+          <select class="field" id="seller"></select>
+        </label>
+        <label class="sh-pick" id="adminRow" hidden>
+          <span>Администратор</span>
+          <select class="field" id="admin"></select>
+        </label>
+      </div>
+      <div class="sh-total"><span>Итого</span><b id="total">0 ₽</b></div>
+      <button class="btn lg main wide" type="button" id="sellBtn">Пробить продажу</button>
+      <button class="btn lg wide" type="button" id="orderBtn">Добавить в открытый наряд</button>
+    </section>
+  </main>
+  <div class="sh-off" id="off" hidden>
+    <div class="card sh-off-card">
+      <h1>Магазин выключен</h1>
+      <p class="muted">Включите его в Настройках — здесь появятся товары и продажа.</p>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="shop.js"></script>
+</body>
+</html>

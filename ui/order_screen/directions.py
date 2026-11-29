@@ -179,15 +179,39 @@ class OrderDirectionsMixin:
 
     @needs_shift
     def change_wash_post(self):
+        """
+        Пост мойки: у каждого — когда освободится и когда будет готова эта
+        машина по выбранным услугам (решение владельца 27.11.2026). Занятый
+        тоже можно: машина встанет за той, что моется.
+        """
         from services.wash_posts import WashPosts
+        from services.wash_timing import WashTiming
+        from utils import get_moscow_time, as_naive
         posts = WashPosts(self.db)
-        free = [p['post'] for p in posts.posts()
-                if p['state'] == 'free' or (p['order'] is not None and p['order'].id == self.order.id)]
-        if not free:
-            messagebox.showinfo('Пост мойки', 'Свободных постов мойки нет', parent=self.frame)
+        timing = WashTiming(self.db)
+        today = as_naive(get_moscow_time()).date()
+        choices = []
+        for state in posts.posts():
+            n = state['post']
+            if state.get('reason') and n != self.order.wash_post_number:
+                continue
+            _begin, end = timing.forecast(self.order, post=n)
+            free = timing.free_at(n, without=self.order if n == self.order.wash_post_number else None)
+            now = as_naive(get_moscow_time())
+            queue = [o for o in timing.queue(n) if o.id != self.order.id]
+            late = timing.late_minutes(queue[0]) if queue else 0
+            busy = bool(queue)
+            if late:
+                label = f'Пост {n} — опаздывает {late} мин'
+            else:
+                label = f'Пост {n} — ' + (f'занят до {timing.when_text(free, today)}' if busy else 'свободен')
+            if end is not None and timing.order_minutes(self.order):
+                label += f' · ваша готова ≈ {timing.when_text(end, today)}'
+            choices.append((n, label))
+        if not choices:
+            messagebox.showinfo('Пост мойки', 'Все посты мойки сегодня закрыты', parent=self.frame)
             return
-        post = ask_choice(self.frame, 'Пост мойки', 'Свободные посты мойки:',
-                          [(n, f'Пост {n}') for n in free])
+        post = ask_choice(self.frame, 'Пост мойки', 'Куда ставим машину:', choices)
         if not post:
             return
         try:
@@ -196,6 +220,8 @@ class OrderDirectionsMixin:
             messagebox.showerror('Пост мойки', str(e), parent=self.frame)
             return
         self.refresh_directions()
+        if hasattr(self, '_wash_changed'):
+            self._wash_changed()
 
     def _choose_person(self, prompt):
         people = wash_people(self.db)
@@ -229,6 +255,8 @@ class OrderDirectionsMixin:
             self.order_service.set_wash_masters(self.order.id, ids)
             self.render_blocks()
             self.refresh_items()
+            if hasattr(self, '_wash_changed'):
+                self._wash_changed()
         self._pick_people('Мойщики', 'Кто моет эту машину (мойку делят поровну):', chosen, save)
 
     def _pick_people(self, title, prompt, chosen, on_save):

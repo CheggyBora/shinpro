@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Календарь — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="calendar.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <main class="cl-main">
+    <section class="card cl-card">
+      <div class="cl-bar">
+        <h1 id="range"></h1>
+        <div class="seg" id="views" role="group" aria-label="Вид календаря">
+          <button type="button" data-view="month">Месяц</button>
+          <button type="button" data-view="week">Неделя</button>
+          <button type="button" data-view="day">День</button>
+        </div>
+        <span class="cl-badge" id="overdue" hidden></span>
+        <span class="cl-gap"></span>
+        <button class="btn cl-arrow" type="button" id="prev" aria-label="Раньше">‹</button>
+        <button class="btn" type="button" id="todayBtn">Сегодня</button>
+        <button class="btn cl-arrow" type="button" id="next" aria-label="Позже">›</button>
+        <span class="cl-sep"></span>
+        <button class="btn" type="button" id="noteBtn">+ Комментарий</button>
+        <button class="btn accent" type="button" id="taskBtn">+ Задача</button>
+      </div>
+      <div class="cl-filters">
+        <div class="cl-frow" id="dirRow" hidden>
+          <span class="cl-flabel">Направление</span>
+          <div class="cl-chips" id="dirs"></div>
+        </div>
+        <div class="cl-frow">
+          <span class="cl-flabel" id="secLabel">Разделы</span>
+          <div class="cl-chips" id="filters"></div>
+          <button class="btn cl-edit" type="button" id="sectionsBtn">Настроить разделы</button>
+        </div>
+      </div>
+      <div class="cl-body" id="body"></div>
+      <p class="cl-hint" id="hint"></p>
+    </section>
+  </main>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="calendar.js"></script>
+</body>
+</html>

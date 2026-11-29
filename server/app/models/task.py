@@ -146,6 +146,14 @@ class Counterparty(Base):
     # Чат партнёра с ботом организации: заявки и кнопки «Назначить
     # цену» / «Готово» уходят сюда (решение владельца 13.11.2026)
     telegram_chat_id = Column(String(32), nullable=True)
+    # Исполнитель (делает работы для цеха) и/или заказчик (юрлицо, которое
+    # платит с депозита), скидка заказчика — решение владельца 29.11.2026
+    is_executor = Column(Boolean, default=True, nullable=False,
+                         server_default='1')
+    is_customer = Column(Boolean, default=False, nullable=False,
+                         server_default='0')
+    discount_percent = Column(Integer, default=0, nullable=False,
+                              server_default='0')
     deleted = Column(Boolean, default=False, nullable=False,
                      server_default='0')
 

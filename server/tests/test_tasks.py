@@ -557,6 +557,31 @@ with TestClient(app) as http:
     check('у контрагента своё направление',
           by_uid(answer['counterparties'], 'c-wash')['direction'] == 'wash'
           and by_uid(answer['counterparties'], 'c-old')['direction'] == 'tire')
+    old_one = by_uid(answer['counterparties'], 'c-old')
+    check('без ролей — исполнитель без скидки',
+          old_one['is_executor'] is True and old_one['is_customer'] is False
+          and old_one['discount_percent'] == 0, str(old_one))
+
+    print()
+    print('=== Роли и скидка контрагента ===')
+    code, answer = exchange(cursor, [], [
+        {'uid': 'c-taxi', 'name': 'ООО «Такси-Сервис»', 'is_executor': False,
+         'is_customer': True, 'discount_percent': 7, 'updated_at': iso(shop_now())}])
+    taxi = by_uid(answer['counterparties'], 'c-taxi')
+    check('заказчик со скидкой доехал', code == 200 and taxi is not None
+          and taxi['is_customer'] is True and taxi['is_executor'] is False
+          and taxi['discount_percent'] == 7, str(taxi))
+    code, answer = exchange(cursor, [], [
+        {'uid': 'c-taxi', 'name': 'ООО «Такси-Сервис»', 'note': 'старый цех',
+         'updated_at': iso(shop_now() + timedelta(seconds=5))}])
+    taxi = by_uid(answer['counterparties'], 'c-taxi')
+    check('старый цех без ролей их не стирает', taxi is not None
+          and taxi['is_customer'] is True and taxi['discount_percent'] == 7, str(taxi))
+    code, answer = exchange(cursor, [], [
+        {'uid': 'c-taxi', 'name': 'ООО «Такси-Сервис»', 'discount_percent': 900,
+         'updated_at': iso(shop_now() + timedelta(seconds=10))}])
+    taxi = by_uid(answer['counterparties'], 'c-taxi')
+    check('скидка не больше 100%', taxi['discount_percent'] == 100, str(taxi))
     check('у старых задач — шиномонтаж',
           all(row['direction'] == 'tire' for row in answer['tasks']
               if row['uid'] not in ('w-1',)),

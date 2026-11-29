@@ -47,6 +47,10 @@ class WorkOrderItem(Base):
     # Эту услугу вернули клиенту (решение владельца 15.11.2026: возврат —
     # по услугам, галочками, а не произвольной суммой)
     refunded = Column(Boolean, default=False, nullable=False)
+    # Минуты мойки на единицу строки: подставлены из прайса по классу
+    # машины, в наряде их можно поменять (решение владельца 13.11.2026).
+    # Пусто — строка не мойки или старый наряд: берём из прайса
+    minutes = Column(Integer, nullable=True)
 
     work_order = relationship("WorkOrder", backref="items")
     service = relationship("Service", backref="order_items")

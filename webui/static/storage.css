@@ -1,0 +1,100 @@
+/* Раздел «Хранение шин»: подвкладки «Приём на хранение» (форма и оплата) и
+   «Выдача с хранения» (поиск, список комплектов, склад). Цвета — только
+   переменные темы (app.css). */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.grow{flex:1}
+.sg-tabs{flex:none;padding:12px 20px 0}
+.sg-page{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 20px 16px;overflow:auto}
+
+/* ---------- Приём ---------- */
+.sg-accept{flex:none;padding:16px 20px 18px;display:flex;flex-direction:column;gap:14px}
+.sg-h2{margin:0;font-size:16px;font-weight:800}
+.sg-from{margin:-6px 0 0;font-size:13px;color:var(--accent-text);font-weight:600}
+.sg-fields{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:10px 14px;align-items:center}
+.sg-fields > label{font-size:13px;color:var(--muted);white-space:nowrap}
+.sg-fields .field{width:100%;min-width:0}
+.sg-fields .sg-span3{grid-column:span 3}
+.sg-fields .sg-span5{grid-column:span 5}
+.sg-plate{text-transform:uppercase;font-weight:700}
+.sg-gap{min-width:0}
+.sg-off{visibility:hidden}
+.sg-hint{grid-column:span 4;margin:0;font-size:12px;color:var(--muted)}
+.sg-pay{display:flex;align-items:center;gap:12px;padding-top:14px;border-top:1px solid var(--line2)}
+.sg-price-label{font-size:13px;color:var(--muted)}
+.sg-price{font-size:22px;font-weight:800;white-space:nowrap}
+.sg-paybtn{min-width:140px}
+
+/* ---------- Выдача: поиск ---------- */
+.sg-search{flex:none;padding:14px 16px}
+.sg-label{font-size:13px;color:var(--muted);white-space:nowrap}
+.sg-query{width:min(360px,100%)}
+
+/* ---------- Выдача: список ---------- */
+.sg-list{flex:1;min-height:220px;display:flex;flex-direction:column;overflow:hidden}
+.sg-list-head{flex:none;min-height:61px;display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line2)}
+.sg-list-head h2{margin:0;font-size:16px;font-weight:800;white-space:nowrap}
+.sg-status{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sg-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.sg-table th:first-child,.sg-table td:first-child{padding-left:16px}
+.sg-table th:last-child,.sg-table td:last-child{padding-right:16px}
+.sg-table td b{font-weight:700}
+.sg-table td.sg-brand{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.sg-table td.wrap{white-space:normal;overflow-wrap:anywhere}
+/* Срок на исходе — жёлтым, вышел — красным, выдан — серым (как в старом экране) */
+.sg-table tr.expiring td{color:var(--warn-text)}
+.sg-table tr.overdue td{color:var(--bad-text)}
+.sg-table tr.overdue td.sg-until{font-weight:700}
+.sg-table tr.released td{color:var(--muted)}
+.sg-table tr.late td{color:var(--bad-text)}
+.sg-table tr.none td{color:var(--muted);text-align:center;cursor:default}
+.sg-table tbody tr.none:hover td{background:transparent}
+.sg-empty{margin:0;padding:24px 16px;text-align:center;color:var(--muted)}
+.sg-bar{flex:none;display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line2)}
+.sg-legend{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+.sg-key{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:8px}
+.sg-key:first-child{margin-left:0}
+.sg-key.expiring{background:var(--warn-text)}
+.sg-key.overdue{background:var(--bad-text)}
+.sg-key.released{background:var(--muted)}
+
+/* ---------- Окна ---------- */
+#modal .modal.sg-mid{width:min(560px,100%)}
+#modal .modal.sg-wide{width:min(900px,100%);max-height:min(720px,90vh)}
+.sg-note{margin:0;font-size:13px;color:var(--muted)}
+.sg-foot{margin:0;font-size:12px;color:var(--muted)}
+.sg-sum{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--sub)}
+.sg-sum span{font-size:13px;color:var(--muted)}
+.sg-sum b{font-size:24px;font-weight:800;white-space:nowrap}
+.sg-methods{display:flex;flex-direction:column;gap:6px}
+.sg-radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none}
+.opt.on .sg-radio{border:5px solid var(--accent)}
+.sg-acts{margin-top:6px}
+.sg-stack{display:flex;flex-direction:column;gap:var(--gap);margin-top:4px}
+.sg-kv{grid-template-columns:140px minmax(0,1fr)}
+.sg-form{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 14px;align-items:center}
+.sg-form > label{font-size:13px;color:var(--muted);white-space:nowrap}
+.sg-form .full{grid-column:1 / -1}
+.sg-form .field{width:100%;min-width:0}
+.sg-lead{margin:0 0 2px;display:flex;flex-direction:column;gap:2px}
+.sg-lead b{font-size:15px;font-weight:800}
+.sg-lead span{font-size:13px;color:var(--muted)}
+.sg-when{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:var(--gap)}
+.sg-mtable{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:380px;flex:none;scrollbar-width:thin}
+.sg-when-cell{font-weight:600}
+.sg-mfoot{display:flex;justify-content:flex-end;gap:var(--gap);margin-top:4px}
+.sg-mfoot .btn{min-width:130px}
+
+@media (max-width:1400px){
+  .sg-tabs{padding:10px 14px 0}
+  .sg-page{padding:10px 14px 12px;gap:10px}
+  .sg-search{padding:12px 14px}
+  .sg-table th,.sg-table td{padding-left:8px;padding-right:8px}
+}
+@media (max-height:800px){
+  .sg-accept{gap:10px;padding:14px 18px 16px}
+  .sg-fields{gap:8px 14px}
+  .sg-pay{padding-top:10px}
+  #modal .modal.sg-wide .sg-mtable{max-height:300px}
+}

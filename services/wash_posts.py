@@ -2,8 +2,10 @@
 Посты мойки.
 
 Свои, отдельно от постов шиномонтажа: сколько — в Настройках →
-«Направления». Пост занят, пока на нём неоплаченный наряд с мойкой.
-Забытый вчерашний черновик пост не держит — как и в шиномонтаже.
+«Направления». Пост занят, пока на нём неоплаченный наряд с мойкой,
+у которого не нажали «Готово». Забытый вчерашний черновик пост не
+держит — как и в шиномонтаже; начатая долгая работа (полировка на
+два дня) держит. Закрытый на день пост — «blocked»: на него не ставят.
 """
 from datetime import timedelta
 
@@ -22,67 +24,59 @@ class WashPosts:
         return directions.wash_posts(self.db)
 
     def _busy(self):
+        """{пост: наряд на нём}: та, что моется, а если никто — первая ждущая."""
         since = as_naive(get_moscow_time()) - timedelta(hours=STALE_HOURS)
         rows = self.db.query(WorkOrder).filter(
             WorkOrder.wash_post_number.isnot(None),
             WorkOrder.status != 'paid',
-            WorkOrder.is_deleted.isnot(True)).all()
-        return {o.wash_post_number: o for o in rows
-                if o.created_at is None or as_naive(o.created_at) >= since}
+            WorkOrder.wash_done_at.is_(None),
+            WorkOrder.is_deleted.isnot(True)).order_by(WorkOrder.id).all()
+        busy = {}
+        for o in rows:
+            if o.wash_started_at is None and o.created_at is not None and as_naive(o.created_at) < since:
+                continue
+            current = busy.get(o.wash_post_number)
+            if current is None or (current.wash_started_at is None and o.wash_started_at is not None):
+                busy[o.wash_post_number] = o
+        return busy
 
     def posts(self):
+        from services.wash_timing import WashTiming
         busy = self._busy()
-        return [{'post': n, 'state': 'busy' if n in busy else 'free', 'order': busy.get(n)}
-                for n in range(1, self.total() + 1)]
+        blocked = WashTiming(self.db).blocks(as_naive(get_moscow_time()).date())
+        result = []
+        for n in range(1, self.total() + 1):
+            state = 'busy' if n in busy else ('blocked' if n in blocked else 'free')
+            result.append({'post': n, 'state': state, 'order': busy.get(n),
+                           'reason': blocked.get(n)})
+        return result
 
     def first_free(self):
-        return next((p['post'] for p in self.posts() if p['state'] == 'free'), None)
+        """Свободный пост, а если все заняты — тот, что освободится раньше."""
+        posts = self.posts()
+        free = next((p['post'] for p in posts if p['state'] == 'free'), None)
+        if free is not None:
+            return free
+        from services.wash_timing import WashTiming
+        timing = WashTiming(self.db)
+        open_posts = [p['post'] for p in posts if not p.get('reason')]
+        return min(open_posts, key=timing.free_at) if open_posts else None
 
     def set_post(self, order, post):
-        """Переставить мойку наряда на другой пост — только на свободный."""
+        """
+        Поставить мойку наряда на пост. Занят — машина встаёт за ним в
+        очередь (решение владельца 27.11.2026): отсчёт пойдёт, когда та
+        «Готово». Закрытый на день — нельзя. Уже моется — не переставить.
+        """
         if post is not None:
             state = next((p for p in self.posts() if p['post'] == post), None)
             if state is None:
                 raise ValueError(f'Поста мойки {post} нет — работает {self.total()}')
-            if state['state'] == 'busy' and state['order'].id != order.id:
-                raise ValueError(f'Пост мойки {post} занят')
+            if state.get('reason') and post != order.wash_post_number:
+                raise ValueError(f'Пост мойки {post} сегодня закрыт: {state["reason"]}')
+            if order.wash_started_at is not None and order.wash_done_at is None \
+                    and post != order.wash_post_number:
+                raise ValueError('Машина уже моется — пост не поменять. Сначала «Готово»')
         order.wash_post_number = post
         self.db.commit()
-        from services.order_service import OrderService
-        OrderService(self.db).apply_wash_post(order)
         return order
-
-    # --- кто на каком посту в эту смену (решение владельца 13.11.2026) ---
-
-    def _shift(self):
-        from services.shift_service import ShiftService
-        return ShiftService(self.db).get_current_shift()
-
-    def staff(self):
-        """{пост: {'washers': [..], 'admin': id}} текущей смены."""
-        import json
-        shift = self._shift()
-        try:
-            raw = json.loads(shift.wash_post_staff or '{}') if shift is not None else {}
-        except ValueError:
-            raw = {}
-        return {int(k): v for k, v in raw.items() if str(k).isdigit()}
-
-    def post_staff(self, post):
-        return self.staff().get(int(post)) if post else None
-
-    def set_post_staff(self, post, washers, admin=None):
-        """Поставить на пост мойщиков и администратора на эту смену."""
-        import json
-        shift = self._shift()
-        if shift is None:
-            raise ValueError('Смена не открыта')
-        staff = self.staff()
-        washers = [int(w) for w in dict.fromkeys(washers or []) if w]
-        if washers or admin:
-            staff[int(post)] = {'washers': washers, 'admin': int(admin) if admin else None}
-        else:
-            staff.pop(int(post), None)
-        shift.wash_post_staff = json.dumps({str(k): v for k, v in staff.items()})
-        self.db.commit()
-        return staff

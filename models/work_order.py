@@ -6,17 +6,31 @@ from utils import get_moscow_time
 # Как заплатили. Раздельно — часть наличными, часть картой (решение
 # владельца 30.10.2026): наличная часть в cash_amount, картой — остаток
 PAY_CASH, PAY_CARD, PAY_MIXED = 'cash', 'card', 'mixed'
+# С депозита заказчика (решение владельца 29.11.2026): deposit_amount —
+# сколько списали с депозита; не хватило — остаток наличными (cash_amount)
+# или картой (что не наличными и не с депозита)
+PAY_DEPOSIT = 'deposit'
 
 
 def _rub(value):
     return f"{value:,.0f}".replace(',', ' ') + ' ₽'
 
 
-def payment_title(method, total, cash_amount=None):
-    """«Наличные», «Карта» или «Наличные 2 000 ₽ + карта 3 400 ₽»."""
+def payment_title(method, total, cash_amount=None, deposit_amount=None):
+    """«Наличные», «Карта», «Наличные 2 000 ₽ + карта 3 400 ₽» или «С депозита»."""
     if method == PAY_MIXED:
         cash = float(cash_amount or 0)
         return f"Наличные {_rub(cash)} + карта {_rub(float(total or 0) - cash)}"
+    if method == PAY_DEPOSIT:
+        deposit = float(deposit_amount if deposit_amount is not None else total or 0)
+        cash = float(cash_amount or 0)
+        card = round(float(total or 0) - deposit - cash, 2)
+        parts = [f"С депозита {_rub(deposit)}"]
+        if cash > 0:
+            parts.append(f"наличные {_rub(cash)}")
+        if card > 0:
+            parts.append(f"карта {_rub(card)}")
+        return ' + '.join(parts) if len(parts) > 1 else 'С депозита'
     return 'Наличные' if method == PAY_CASH else 'Карта'
 
 
@@ -51,6 +65,15 @@ class WorkOrder(Base):
     # Предложить клиенту оставить отзыв — галочка при оплате (решение
     # владельца 13.11.2026). Сервер пришлёт ему ссылки на карты и сайт
     ask_review = Column(Boolean, nullable=True)
+    # Заказчик-юрлицо (контрагент), чья машина: его скидка в наряде,
+    # оплата с его депозита (решение владельца 29.11.2026). party_discount
+    # — скидка заказчика на момент выбора: потом её поменяют в карточке,
+    # а наряд должен остаться таким, каким его посчитали
+    counterparty_uid = Column(String(40), nullable=True, index=True)
+    party_discount = Column(Integer, nullable=True)
+    deposit_amount = Column(Float, nullable=True)
+    # Сколько из возвращённого ушло обратно на депозит
+    refunded_deposit = Column(Float, default=0.0)
     recommendations = Column(Text, nullable=True)
     
     # Плановое время работ в минутах. Меняется ТОЛЬКО по кнопке
@@ -78,6 +101,11 @@ class WorkOrder(Base):
     # wash_post_number. Класс машины — для цены мойки
     directions = Column(String(20), default='tire', server_default='tire', nullable=False)
     wash_post_number = Column(Integer, nullable=True)
+    # Время на посту мойки (решения владельца 13–27.11.2026): отсчёт с
+    # «Сохранить», когда выбраны пост, услуги и мойщики; «Готово» — пост
+    # свободен, наряд ждёт оплаты. Оплата без «Готово» ставит его сама
+    wash_started_at = Column(DateTime(timezone=True), nullable=True)
+    wash_done_at = Column(DateTime(timezone=True), nullable=True)
     wash_class = Column(String(16), nullable=True)
     # Обложка: снимок машины с телефона при приезде (docs/order_photo.md).
     # Имя файла в папке photos/covers рядом с базой
@@ -133,17 +161,25 @@ class WorkOrder(Base):
         total = float(self.total_amount or 0)
         if self.payment_method == PAY_CASH:
             return total
-        if self.payment_method == PAY_MIXED:
+        if self.payment_method in (PAY_MIXED, PAY_DEPOSIT):
             return round(min(total, float(self.cash_amount or 0)), 2)
         return 0.0
 
     @property
+    def deposit_part(self):
+        """Сколько списали с депозита заказчика — в кассу не идёт, на карту тоже."""
+        if self.payment_method != PAY_DEPOSIT:
+            return 0.0
+        return round(float(self.deposit_amount or 0), 2)
+
+    @property
     def card_part(self):
-        return round(float(self.total_amount or 0) - self.cash_part, 2)
+        return round(float(self.total_amount or 0) - self.cash_part - self.deposit_part, 2)
 
     @property
     def payment_title(self):
-        return payment_title(self.payment_method, self.total_amount, self.cash_amount)
+        return payment_title(self.payment_method, self.total_amount, self.cash_amount,
+                             self.deposit_amount)
 
     car = relationship("Car", backref="work_orders")
     client = relationship("Client", backref="work_orders")

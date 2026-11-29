@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <!-- Вход по ПИН администратора (как в старом разделе) -->
+  <section class="st-login" id="loginPage" hidden>
+    <form class="card st-login-card" id="loginForm" autocomplete="off">
+      <h1>Настройки программы</h1>
+      <p class="muted">Здесь меняют часы работы, приём записи, проценты мастерам и реквизиты. Нужен ПИН администратора.</p>
+      <label class="sr" for="pin">ПИН-код</label>
+      <input class="field st-pin" id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+      <button class="btn accent lg wide" type="submit">Войти</button>
+    </form>
+  </section>
+
+  <section class="st-main" id="mainPage" hidden>
+    <aside class="card st-side" aria-label="Разделы настроек">
+      <div class="st-search">
+        <label class="sr" for="search">Поиск по настройкам</label>
+        <input class="field" id="search" type="search" placeholder="Поиск по настройкам" autocomplete="off">
+      </div>
+      <nav class="st-pages" id="pages"></nav>
+    </aside>
+
+    <div class="st-content">
+      <div class="st-scroll" id="scroll">
+        <div class="st-inner" id="content"></div>
+      </div>
+      <div class="st-bar">
+        <button class="btn" type="button" id="lockBtn">Закрыть доступ</button>
+        <span class="muted st-barnote" id="barNote"></span>
+        <button class="btn" type="button" id="saveBtn">Сохранить</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<!-- Второе окно — поверх первого (вопрос «да / нет», ввод названия) -->
+<div class="modal-back st-modal2" id="modal2" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal2Title">
+    <div class="modal-head"><h2 id="modal2Title"></h2><button class="icon" type="button" id="modal2Close" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modal2Body"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="deposit.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

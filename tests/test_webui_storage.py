@@ -1,0 +1,283 @@
+"""
+Новый вид, раздел «Хранение шин» (владелец 28.11.2026: все разделы — в новом
+оформлении). Действия те же, что в старом экране (ui/tire_storage_tab.py):
+
+  · приём: номер обязателен, цена по диаметру, дата «отвезти» понятная;
+    «Оплатить» — оплаченный наряд с услугой «Хранение шин» без клиента-
+    заглушки, комплект привязан к наряду, «надо отвезти на склад» и
+    сообщение складу; из наряда — форма заполнена, водительское
+    запоминается за клиентом;
+  · документы: чек + акт приёма, акт выдачи, наклейка (выключена — отказ);
+  · список: все / умный поиск / «Истекает хранение», цвета сроков, статусы;
+  · выдача: акт, второй раз — отказ;
+  · заказ со склада (Telegram), «Едут со склада» → «Приехало»,
+    «Надо отвезти» → «Отвезли».
+"""
+import json
+import os
+import tempfile
+import urllib.parse
+import urllib.request
+import urllib.error
+from datetime import timedelta
+
+import _setup
+from _setup import use_temp_db, check, finish
+
+use_temp_db('webui_storage')
+_setup.silence_dialogs()
+os.environ['TIRE_NO_PRINT'] = '1'
+
+import time as _time
+import utils
+from datetime import datetime as _datetime, time as _clock
+_NOON = _datetime.combine(_datetime.now().date(), _clock(12, 0))
+_BEGAN = _time.monotonic()
+utils.get_moscow_time = lambda: _NOON + timedelta(seconds=_time.monotonic() - _BEGAN)
+
+# Акты пишутся в receipts/ рабочей папки, наклейки — в свою: всё во временную
+WORK = tempfile.mkdtemp(prefix='webui_storage_')
+os.chdir(WORK)
+from services.label_service import LabelService
+LabelService.get_labels_dir = lambda self: WORK
+
+from config import init_db, SessionLocal
+from models import Client, Service, TireStorage, WorkOrder, WorkOrderItem, TelegramOutbox
+from services import ClientService, OrderService, directions
+from services.settings_service import SettingsService
+from services.tire_storage_service import TireStorageService
+
+init_db()
+db = SessionLocal()
+directions.set_enabled(db, True, False)
+db.add(Service(name='Хранение шин', vehicle_type='all', price_r16=5000, editable_price=False))
+db.commit()
+clients = ClientService(db)
+anna, _ = clients.get_or_create('Анна Семёнова', '+7 909 901-89-31')
+db.commit()
+clients.attach_car('а111аа77', anna.id)
+order = OrderService(db).create_order('А111АА77', 'R18', 'suv', client_id=anna.id, create_client=False)
+ORDER_ID, ANNA_ID = order.id, anna.id
+# Старые комплекты: срок вышел, на исходе, выдан
+storage = TireStorageService(db)
+old = storage.accept_storage('В222ВВ77', '', 'Шины', 'R17', 'Michelin', '', '', client_name='Пётр',
+                             client_phone='+79165554433')
+old.expires_at = _NOON - timedelta(days=3)
+soon = storage.accept_storage('К333КК77', '', 'Шины с дисками', 'R16', 'Nokian', '', '', wheel_type='Литые')
+soon.expires_at = _NOON + timedelta(days=10)
+gone = storage.accept_storage('М444ММ77', '', 'Шины', 'R15', 'Cordiant', '', '')
+db.commit()
+storage.release_storage(gone.id)
+OLD, SOON, GONE = old.id, soon.id, gone.id
+db.close()
+
+from webui import server, storage_api
+events = []
+storage_api.on_changed = events.append
+url = server.start()
+base = url.split('/orders')[0]
+token = url.split('token=')[1]
+
+
+def call(method, path, body=None, key=token):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(base + path, data=data, method=method,
+                                 headers={'X-Token': key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.loads(res.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+def q(text):
+    return urllib.parse.quote(text)
+
+
+print('=== Страница и меню ===')
+page = urllib.request.urlopen(base + '/storage').read().decode('utf-8')
+check('страница «Хранение шин» отдаётся', '<title>Хранение шин' in page and 'Выдача с хранения' in page)
+code, nav = call('GET', '/api/pages')
+check('в меню — новый вид, только шиномонтаж', any(s['title'] == 'Хранение шин' and s['path'] == '/storage'
+                                                   and s['tire_only'] for s in nav['sections']), str(nav)[:200])
+code, res = call('GET', '/api/storage', key='wrong')
+check('без ключа — нет доступа', code == 403)
+
+print('\n=== Форма приёма ===')
+code, f = call('GET', '/api/storage/form')
+tomorrow = (_NOON + timedelta(days=1)).date().isoformat()
+check('цены по диаметрам, «отвезти» — завтра', code == 200 and f['prices']['R16'] == 5000
+      and f['prices']['R21'] == 8000 and f['warehouse_day'] == tomorrow and f['prefill'] is None, str(f)[:300])
+code, f = call('GET', f'/api/storage/form?order={ORDER_ID}')
+p = f.get('prefill') or {}
+check('из наряда: номер, клиент, телефон, джип, R18', p.get('plate') == 'А111АА77' and p.get('client_id') == ANNA_ID
+      and p.get('phone') == '+7 (909) 901-89-31' and p.get('vehicle') == 'suv' and p.get('diameter') == 'R18', str(p))
+code, res = call('GET', '/api/storage/form?order=99999')
+check('нет такого наряда — понятно', code == 400 and 'не найден' in res['error'], str(res))
+
+code, res = call('POST', '/api/storage/check', {'plate': '  '})
+check('без номера — «Введите номер»', code == 400 and 'номер' in res['error'], str(res))
+code, res = call('POST', '/api/storage/check', {'plate': 'а111аа77', 'diameter': 'R16', 'warehouse_day': '35.13'})
+check('непонятная дата «отвезти» — отказ', code == 400, str(res))
+code, res = call('POST', '/api/storage/check', {'plate': 'а111аа77', 'diameter': 'R19'})
+check('к оплате — цена размера', code == 200 and res['price'] == 6000 and res['plate'] == 'А111АА77', str(res))
+
+print('\n=== Оплатить ===')
+form = {'plate': 'а111аа77', 'license': '77 АА 123456', 'name': p['name'], 'phone': p['phone'],
+        'client_id': ANNA_ID, 'vehicle': 'suv', 'storage_type': 'Шины с дисками', 'wheel_type': 'Литые',
+        'diameter': 'R18', 'brand': 'Nokian Hakka', 'damage': 'нет', 'wear': '30%', 'comments': 'в пакетах',
+        'warehouse_day': tomorrow}
+code, res = call('POST', '/api/storage/accept', form)
+check('без способа оплаты — отказ', code == 400 and 'способ' in res['error'], str(res))
+code, res = call('POST', '/api/storage/accept', dict(form, method='card'))
+check('принят, наряд, «отвезти» завтра', code == 200 and res.get('id') and res.get('order_id')
+      and res.get('warehouse') == (_NOON + timedelta(days=1)).strftime('%d.%m'), str(res))
+NEW, NEW_ORDER = res['id'], res['order_id']
+check('старое окно узнаёт о правке', 'storage' in events, str(events))
+db = SessionLocal()
+row = db.get(TireStorage, NEW)
+wo = db.get(WorkOrder, NEW_ORDER)
+items = db.query(WorkOrderItem).filter_by(work_order_id=NEW_ORDER).all()
+check('комплект: всё из формы, срок поставлен', row.car_number == 'А111АА77' and row.wheel_type == 'Литые'
+      and row.client_id == ANNA_ID and row.client_phone and row.vehicle_type == 'suv' and row.expires_at is not None
+      and row.work_order_id == NEW_ORDER, f'{row.car_number} {row.client_id} {row.work_order_id}')
+check('наряд оплачен картой, одна услуга «Хранение шин» по 5 000', wo.status == 'paid' and wo.payment_method == 'card'
+      and wo.total_amount == 5000 and len(items) == 1 and items[0].service.name == 'Хранение шин'
+      and items[0].price == 5000, f'{wo.status} {wo.payment_method} {wo.total_amount} {len(items)}')
+check('клиента-заглушки нет, клиент из наряда', wo.client_id == ANNA_ID and db.query(Client).count() == 1)
+check('водительское запомнено за клиентом', db.get(Client, ANNA_ID).driver_license == '77 АА 123456')
+check('«надо отвезти на склад» к завтра', row.warehouse_state == 'to_send'
+      and row.warehouse_due.date().isoformat() == tomorrow)
+check('складу — сообщение «Отвезти на склад»', db.query(TelegramOutbox).filter(
+    TelegramOutbox.text.like('%Отвезти на склад%')).count() == 1)
+db.close()
+
+code, res = call('POST', '/api/storage/accept', {'plate': 'Р555РР77', 'diameter': 'R14', 'method': 'cash',
+                                                 'warehouse_day': ''})
+check('пустая дата — «отвезти» не ставится', code == 200 and res['warehouse'] is None, str(res))
+CASH = res['id']
+db = SessionLocal()
+row = db.get(TireStorage, CASH)
+check('без клиента: наряд без клиента, наличные', row.warehouse_state is None and row.work_order.client_id is None
+      and row.work_order.payment_method == 'cash' and row.price == 4000)
+db.close()
+
+code, d = call('GET', f'/api/storage/{NEW}')
+check('окно «Документы»: комплект, оплата, наряд', code == 200 and d['order_id'] == NEW_ORDER
+      and 'Шины с дисками' in d['title'] and d['method_title'] == 'Безналичный расчёт', str(d))
+code, res = call('POST', f'/api/storage/{NEW}/documents', {})
+check('документы: чек и акт приёма собраны', code == 200 and len(res['files']) == 2
+      and all(os.path.exists(x) for x in res['files']) and not res['printed'], str(res))
+code, res = call('POST', f'/api/storage/{NEW}/label', {})
+check('наклейки выключены — подсказка, где включить', code == 200 and 'Настройки' in res.get('off', ''), str(res))
+db = SessionLocal()
+SettingsService(db).set('label_printing_enabled', '1')
+db.close()
+code, res = call('POST', f'/api/storage/{NEW}/label', {})
+check('наклейки включены — собрана', code == 200 and os.path.exists(res.get('path', '')), str(res))
+
+print('\n=== Список и поиск ===')
+code, res = call('GET', '/api/storage')
+ids = [r['id'] for r in res['sets']]
+check('все: сначала лежащие, выданный в конце', code == 200 and ids[-1] == GONE and len(ids) == 5, str(ids))
+by = {r['id']: r for r in res['sets']}
+check('цвета: вышел — красный, на исходе — жёлтый, выдан — серый', by[OLD]['tone'] == 'overdue'
+      and by[SOON]['tone'] == 'expiring' and by[GONE]['tone'] == 'released' and by[CASH]['tone'] == '',
+      str({k: v['tone'] for k, v in by.items()}))
+check('статусы: отвезти на склад, выдан', by[NEW]['status'] == 'Отвезти на склад' and by[GONE]['status'] == 'Выдан'
+      and by[CASH]['status'] == 'На хранении', str({k: v['status'] for k, v in by.items()}))
+check('кнопки со счётчиком: отвезти 1, едут 0', res['counts'] == {'transit': 0, 'to_warehouse': 1}, str(res['counts']))
+for text, want in (('111', NEW), ('семён', NEW), ('4433', OLD), ('нокиан', SOON), ('michelin', OLD), (str(GONE), GONE)):
+    code, res = call('GET', '/api/storage?q=' + q(text))
+    check(f'поиск «{text}»', code == 200 and want in [r['id'] for r in res['sets']][:2],
+          str([r['id'] for r in res['sets']]))
+code, res = call('GET', '/api/storage?q=' + q('нетакого'))
+check('ничего — понятная строка', code == 200 and not res['sets'] and 'ничего' in res['status'], str(res)[:200])
+code, res = call('GET', '/api/storage?expiring=1')
+check('«Истекает хранение»: вышел и на исходе, по сроку', [r['id'] for r in res['sets']] == [OLD, SOON]
+      and res['expiring'], str([r['id'] for r in res['sets']]))
+
+print('\n=== Склад ===')
+code, res = call('POST', f'/api/storage/{OLD}/call', {'day': '', 'time': '10:00'})
+check('без дня — отказ', code == 400, str(res))
+code, res = call('POST', f'/api/storage/{OLD}/call', {'day': tomorrow, 'time': '25:00'})
+check('непонятное время — отказ', code == 400 and 'время' in res['error'], str(res))
+code, res = call('POST', f'/api/storage/{OLD}/call', {'day': tomorrow, 'time': '10:30', 'why': 'перекидка'})
+check('заказано со склада', code == 200 and 'Telegram' in res['message'], str(res))
+code, res = call('GET', '/api/storage/transit?mode=transit')
+check('«Едут со склада»: к дате и часу, клиент', code == 200 and [r['id'] for r in res['rows']] == [OLD]
+      and res['rows'][0]['when'].endswith('10:30') and 'Пётр' in res['rows'][0]['who'], str(res))
+code, res = call('GET', '/api/storage')
+check('в списке — «Едет к …»', next(r for r in res['sets'] if r['id'] == OLD)['status'].startswith('Едет к'))
+db = SessionLocal()
+check('складу — «Привезти со склада» с причиной', db.query(TelegramOutbox).filter(
+    TelegramOutbox.text.like('%Привезти со склада%перекидка%')).count() == 1)
+db.close()
+code, res = call('POST', '/api/storage/transit', {'mode': 'transit', 'ids': []})
+check('ничего не выбрано — отказ', code == 400, str(res))
+code, res = call('POST', '/api/storage/transit', {'mode': 'transit', 'ids': [OLD]})
+check('«Приехало»', code == 200 and 'приехало' in res['message'], str(res))
+code, res = call('POST', '/api/storage/transit', {'mode': 'transit', 'ids': [OLD]})
+check('второй раз — «не заказывали»', code == 400 and 'не заказывали' in res['error'], str(res))
+code, res = call('GET', '/api/storage')
+check('в списке — «Привезли»', next(r for r in res['sets'] if r['id'] == OLD)['status'] == 'Привезли')
+code, res = call('GET', '/api/storage/transit?mode=to_warehouse')
+check('«Надо отвезти»: принятый сегодня', [r['id'] for r in res['rows']] == [NEW], str(res))
+code, res = call('POST', '/api/storage/transit', {'mode': 'to_warehouse', 'ids': [NEW]})
+check('«Отвезли»', code == 200 and res['done'] == 1, str(res))
+code, res = call('GET', '/api/storage/transit?mode=to_warehouse')
+check('отвозить нечего', res['rows'] == [] and res['counts']['to_warehouse'] == 0, str(res))
+
+print('\n=== Выдача ===')
+code, res = call('GET', f'/api/storage/order/{ORDER_ID}')
+check('из наряда «выдать» — номер машины', code == 200 and res['plate'] == 'А111АА77', str(res))
+code, res = call('POST', f'/api/storage/{GONE}/call', {'day': tomorrow})
+check('выданный со склада не заказать', code == 400 and 'выдан' in res['error'], str(res))
+code, res = call('POST', f'/api/storage/{NEW}/release-act', {})
+check('акта выдачи до выдачи нет', code == 400, str(res))
+code, res = call('POST', f'/api/storage/{NEW}/release', {})
+check('выдан, акт собран', code == 200 and res['act'] and os.path.exists(res['path']), str(res))
+code, res = call('POST', f'/api/storage/{NEW}/release', {})
+check('второй раз — «уже был выдан»', code == 400 and 'выдан' in res['error'], str(res))
+code, res = call('POST', f'/api/storage/{NEW}/release-act', {})
+check('акт выдачи — перепечатать', code == 200 and not res['printed'], str(res))
+db = SessionLocal()
+row = db.get(TireStorage, NEW)
+check('в базе: выдан, дата выдачи, наряд остался оплаченным', row.status == 'released' and row.released_date
+      and row.work_order.status == 'paid')
+db.close()
+print('\n=== Продлить хранение (29.11.2026) ===')
+db = SessionLocal()
+keep = db.query(TireStorage).filter(TireStorage.status == 'stored').order_by(TireStorage.id).first()
+KEEP, before = keep.id, keep.expires_at
+db.close()
+code, form = call('GET', f'/api/storage/{KEEP}/extend')
+check('окно продления: сейчас до, цена размера', code == 200 and form['price'] > 0, str(form))
+code, res = call('POST', f'/api/storage/{KEEP}/extend', {'months': 3, 'paid': False})
+db = SessionLocal()
+row = db.get(TireStorage, KEEP)
+check('без оплаты: срок +3 месяца', code == 200 and row.expires_at is not None
+      and (row.expires_at - max(before, row.accepted_date)).days >= 89, str(res))
+after = row.expires_at
+db.close()
+code, res = call('POST', f'/api/storage/{KEEP}/extend', {'months': 1, 'paid': True, 'method': 'cash', 'amount': '1500'})
+db = SessionLocal()
+row = db.get(TireStorage, KEEP)
+from models import WorkOrder as _WO
+order = db.get(_WO, res.get('order_id')) if code == 200 else None
+check('с оплатой: срок +1 месяц и оплаченный наряд 1 500 ₽', code == 200 and order is not None
+      and order.status == 'paid' and float(order.total_amount) == 1500
+      and (row.expires_at - after).days == 30, str(res))
+db.close()
+code, res = call('POST', f'/api/storage/{KEEP}/extend', {'until': '2020-01-01'})
+check('дата в прошлом — понятная ошибка', code == 400 and 'позже' in res['error'], str(res))
+code, res = call('POST', f'/api/storage/{KEEP}/extend', {'months': 2, 'paid': True, 'method': 'cash', 'amount': '0'})
+check('с оплатой и нулём — нельзя', code == 400 and 'больше нуля' in res['error'], str(res))
+code, res = call('POST', f'/api/storage/{NEW}/extend', {'months': 1})
+check('выданный комплект не продлить', code == 400 and 'выдан' in res['error'], str(res))
+
+code, res = call('POST', '/api/storage/99999/release', {})
+check('нет такого комплекта — понятно', code == 400 and 'не найден' in res['error'], str(res))
+
+server.stop()
+finish()

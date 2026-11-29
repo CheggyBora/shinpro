@@ -137,6 +137,7 @@ class VisitIn(BaseModel):
     wheel_diameter: Optional[str] = None
     payment_method: Optional[str] = None
     cash_amount: Optional[float] = None
+    deposit_amount: Optional[float] = None
     consumables_amount: float = 0.0
     salary_base: float = 0.0
     general_discount: int = 0
@@ -544,7 +545,8 @@ def push(payload: PushIn, db: Session = Depends(get_db),
         row.vehicle_type = item.vehicle_type
         row.wheel_diameter = item.wheel_diameter
         row.payment_method = item.payment_method
-        row.cash_amount = item.cash_amount if item.payment_method == 'mixed' else None
+        row.cash_amount = item.cash_amount if item.payment_method in ('mixed', 'deposit') else None
+        row.deposit_amount = item.deposit_amount if item.payment_method == 'deposit' else None
         row.consumables_amount = item.consumables_amount
         row.salary_base = item.salary_base
         row.general_discount = item.general_discount

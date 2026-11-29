@@ -66,7 +66,8 @@ class ShiftReportService:
         salary_total = round(sum(by_master.values()), 2)
 
         cash = sum(o.cash_part for o in orders)
-        card = revenue - cash
+        deposit = sum(o.deposit_part for o in orders)
+        card = revenue - cash - deposit
 
         duration = (as_naive(end) - start).total_seconds() / 3600 if start else 0
 
@@ -95,6 +96,7 @@ class ShiftReportService:
             'net_revenue': round(revenue - refunds, 2),
             'cash': round(cash, 2),
             'card': round(card, 2),
+            'deposit': round(deposit, 2),
             'consumables': round(consumables, 2),
             'salary_total': salary_total,
             'by_master': by_master,
@@ -119,6 +121,8 @@ class ShiftReportService:
             f"  наличные: {summary['cash']:.0f} ₽",
             f"  безнал: {summary['card']:.0f} ₽",
         ]
+        if summary.get('deposit'):
+            lines.append(f"  с депозитов заказчиков: {summary['deposit']:.0f} ₽")
         # Возвраты — отдельной строкой и итог: так сводка сходится с «Отчётами»
         if summary.get('refunds'):
             lines += [f"Возвраты: −{summary['refunds']:.0f} ₽",

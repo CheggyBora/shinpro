@@ -44,6 +44,8 @@ class StockItem(Base):
     photo = Column(String(200), nullable=True)
     bonus = Column(Float, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True, server_default='1')
+    # Удалена насовсем, но были движения: в списках и «Скрытых» её нет
+    is_deleted = Column(Boolean, nullable=False, default=False, server_default='0')
     updated_at = Column(DateTime(timezone=True), default=get_moscow_time)
 
     @property

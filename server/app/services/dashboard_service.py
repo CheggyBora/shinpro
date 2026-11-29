@@ -178,8 +178,15 @@ class DashboardService:
         """
         if order.payment_method == 'cash':
             return 1.0
-        if order.payment_method == 'mixed' and order.total_amount:
+        if order.payment_method in ('mixed', 'deposit') and order.total_amount:
             return min(1.0, (order.cash_amount or 0.0) / order.total_amount)
+        return 0.0
+
+    @staticmethod
+    def _deposit_share(order):
+        """Какая доля наряда списана с депозита заказчика — ни наличные, ни карта."""
+        if order.payment_method == 'deposit' and order.total_amount:
+            return min(1.0, (getattr(order, 'deposit_amount', None) or 0.0) / order.total_amount)
         return 0.0
 
     def _consumables(self, order):
@@ -272,8 +279,8 @@ class DashboardService:
         # Раздельная оплата делится: наличная часть — в наличные, остаток
         # — в карту. Наряд без способа оплаты не идёт ни туда, ни туда
         cash = sum(self._revenue(order) * self._cash_share(order) for order in orders)
-        card = sum(self._revenue(order) * (1 - self._cash_share(order)) for order in orders
-                   if order.payment_method in ('card', 'mixed'))
+        card = sum(self._revenue(order) * max(0.0, 1 - self._cash_share(order) - self._deposit_share(order))
+                   for order in orders if order.payment_method in ('card', 'mixed', 'deposit'))
 
         consumables = sum(self._consumables(order) for order in orders)
         warranty = [order for order in orders if order.is_warranty]
@@ -792,7 +799,9 @@ class DashboardService:
             'total_amount': round(order.total_amount or 0.0, 2),
             'payment_method': order.payment_method,
             'cash_amount': (round(order.cash_amount or 0.0, 2)
-                            if order.payment_method == 'mixed' else None),
+                            if order.payment_method in ('mixed', 'deposit') else None),
+            'deposit_amount': (round(order.deposit_amount or 0.0, 2)
+                               if order.payment_method == 'deposit' else None),
             'is_warranty': order.is_warranty,
             'refunded_amount': round(order.refunded_amount or 0.0, 2),
             # В отчёты удалённый наряд не идёт, но открыть его карточку

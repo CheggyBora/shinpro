@@ -1,0 +1,26 @@
+/* Акт сверки — лист бумаги: всегда светлый, и на экране, и при печати */
+body{background:#e9ecef;margin:0;padding:20px 16px;color:#111}
+.act-bar{max-width:820px;margin:0 auto 12px;display:flex;align-items:center;gap:12px}
+.act-bar .muted{color:#555}
+.act-paper{max-width:820px;margin:0 auto;background:#fff;color:#111;padding:40px 48px;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.12);
+  font:14px/1.45 "Segoe UI",Arial,sans-serif}
+.act-paper h1{font-size:20px;margin:0 0 4px;text-align:center}
+.act-paper .period{text-align:center;margin:0 0 22px;color:#333}
+.act-sides{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:20px}
+.act-sides h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#555;margin:0 0 4px}
+.act-sides p{margin:0}
+.act-table{width:100%;border-collapse:collapse;font-size:13px}
+.act-table th,.act-table td{border:1px solid #999;padding:6px 8px;vertical-align:top;text-align:left}
+.act-table th{background:#f1f3f5;font-weight:600}
+.act-table .num{text-align:right;white-space:nowrap}
+.act-table tr.sum td{font-weight:700;background:#f8f9fa}
+.act-total{margin:16px 0 34px;font-size:15px}
+.act-sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:30px}
+.act-sign div{border-top:1px solid #111;padding-top:4px;font-size:12px;color:#333}
+.act-empty{color:#555;font-style:italic}
+@media print{
+  body{background:#fff;padding:0}
+  .no-print,.toast{display:none!important}
+  .act-paper{box-shadow:none;border-radius:0;max-width:none;padding:0}
+  @page{margin:16mm}
+}

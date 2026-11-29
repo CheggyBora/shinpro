@@ -11,12 +11,15 @@
 в которой щёлкнули.
 """
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 import styles
+from logger import log
 from services import directions
+from utils import get_moscow_time, as_naive
 
-COLUMNS = ('Услуга', 'Кол-во', 'Цена', 'Скидка', 'Итого', 'Кто')
+COLUMNS = ('Услуга', 'Кол-во', 'Цена', 'Скидка', 'Итого', 'Кто', 'Мин')
+BASIC = COLUMNS[:5]
 COLORS = {directions.TIRE: ('#1d4ed8', '#dbeafe'), directions.WASH: ('#0f766e', '#ccfbf1'),
           directions.SHOP: ('#be185d', '#fce7f3'), 'partner': ('#5b21b6', '#ede9fe')}
 # Работы у партнёров — свой блок (решение владельца 13.11.2026)
@@ -249,14 +252,28 @@ class OrderBlocksMixin:
         body = ttk.Frame(block, style='White.TFrame')
         if not collapsed:
             body.pack(fill='x')
+        # Время на посту: сколько займёт, начато → до, «Готово» — у мойки и
+        # у шиномонтажа, когда он работает по постам (27.11.2026)
+        if direction in (directions.WASH, directions.TIRE) and self._timed(direction):
+            if not hasattr(self, 'post_timers'):
+                self.post_timers = {}
+            timer = tk.Frame(block, bg='#eff6ff')
+            self.post_timers[direction] = timer
+            if direction == directions.WASH:
+                self.wash_timer = timer
+            if not collapsed:
+                timer.pack(fill='x', before=body)
+            self.refresh_post_timer(direction)
         tree = ttk.Treeview(body, columns=COLUMNS, show='headings', height=8)
         for column, title, width, anchor in (('Услуга', 'Услуга', 250, 'w'), ('Кол-во', 'Кол-во', 60, 'center'),
                                              ('Цена', 'Цена', 90, 'center'), ('Скидка', 'Скидка %', 90, 'center'),
-                                             ('Итого', 'Итого', 90, 'center'), ('Кто', 'Кто делал', 120, 'center')):
+                                             ('Итого', 'Итого', 90, 'center'), ('Кто', 'Кто делал', 120, 'center'),
+                                             ('Мин', 'Мин', 55, 'center')):
             tree.heading(column, text=title)
             tree.column(column, width=width, anchor=anchor)
         # Кто делал — только у мойки: её начисляют тому, кто мыл. У
-        # магазина — кто продал
+        # магазина — кто продал. Минуты — у мойки (решение 13.11.2026)
+        shown = BASIC + ('Кто',)
         if direction == PARTNER:
             tree.heading('Кто', text='Статус')
             tree.column('Услуга', width=200)
@@ -264,9 +281,13 @@ class OrderBlocksMixin:
         elif direction == directions.SHOP:
             tree.heading('Кто', text='Продал')
             if not directions.shop_pay_on(self.db):
-                tree.configure(displaycolumns=COLUMNS[:5])
+                shown = BASIC
         elif not directions.assigned(self.db, direction) and not directions.tire_assign(self.db):
-            tree.configure(displaycolumns=COLUMNS[:5])
+            shown = BASIC
+        if direction == directions.WASH or (direction == directions.TIRE and self._timed(direction)):
+            shown = BASIC[:3] + ('Мин',) + BASIC[3:] + tuple(c for c in shown if c == 'Кто')
+            tree.column('Услуга', width=220)
+        tree.configure(displaycolumns=shown)
         tree.pack(side='left', fill='x', expand=True)
         scroll = ttk.Scrollbar(body, orient='vertical', command=tree.yview)
         scroll.pack(side='right', fill='y')
@@ -276,6 +297,200 @@ class OrderBlocksMixin:
         tree.bind('<FocusIn>', lambda e: setattr(self, 'items_tree', e.widget))
         self.trees[direction] = tree
         self.block_parts[direction] = {'block': block, 'summary': summary, 'body': body}
+
+    def _timed(self, direction):
+        """Считать ли время на посту: мойка — всегда, шиномонтаж — когда по постам."""
+        from services.wash_timing import timing_for
+        return timing_for(self.db, direction).total() > 0
+
+    def refresh_wash_timer(self):
+        """Обновить строки времени всех блоков (имя — с тех пор, как была одна мойка)."""
+        for direction in list(getattr(self, 'post_timers', {}) or {}):
+            self.refresh_post_timer(direction)
+
+    def refresh_post_timer(self, direction):
+        """
+        Строка под шапкой блока: «Займёт 1 ч 35 мин · готова ≈ 13:10»,
+        «Пост 1 занят · начнут ≈ … · готова ≈ …», «Начато 14:31 → до 16:06 ·
+        ещё 1 ч 20 мин», «опаздывает 5 мин», «Готово в 15:58». Сама
+        обновляется раз в полминуты, пока наряд открыт.
+        """
+        from services.wash_timing import timing_for, minutes_text
+        row = (getattr(self, 'post_timers', {}) or {}).get(direction)
+        if row is None or not row.winfo_exists():
+            return
+        # Таймер отменяем тем же виджетом, которым ставили: строка могла
+        # пересоздаться, и чужой отменой Tk потом падал при закрытии окна
+        jobs = getattr(self, '_post_timer_jobs', None)
+        if jobs is None:
+            jobs = self._post_timer_jobs = {}
+        owner, job = jobs.pop(direction, (None, None))
+        if owner is not None and job is not None:
+            try:
+                if owner.winfo_exists():
+                    owner.after_cancel(job)
+            except Exception:
+                pass
+        for child in row.winfo_children():
+            child.destroy()
+        timing = timing_for(self.db, direction)
+        order = self.order
+        post = timing._post(order)
+        minutes = timing.order_minutes(order)
+        state = timing.state(order)
+        today = as_naive(get_moscow_time()).date()
+        ink, background = '#1e3a8a', '#eff6ff'
+        buttons = []
+        if state == 'preparing':
+            # Прогноз (решение владельца 27.11.2026): «когда будет готова?»
+            missing = timing.missing(order)
+            ahead = timing.ahead(order)
+            begin, end = timing.forecast(order)
+            text = f'Займёт {minutes_text(minutes)}' if minutes else 'Минут у услуг нет — время не считается'
+            if ahead and end is not None:
+                first = ahead[0]
+                plate = first.car.license_plate if first.car else 'машина'
+                text = (f'Пост {post} занят ({plate}) · начнут ≈ '
+                        f'{timing.when_text(begin, today)} · готова ≈ {timing.when_text(end, today)}')
+            elif end is not None and minutes:
+                text += f' · если начать сейчас — готова ≈ {timing.when_text(end, today)}'
+            if missing:
+                text += ' · выберите: ' + ', '.join(missing)
+            elif ahead:
+                text += (' · отсчёт пойдёт сам, когда пост освободится' if (order.planned_minutes or 0) > 0
+                         else ' · нажмите «Сохранить»')
+            else:
+                text += ' · «Сохранить» — пойдёт отсчёт'
+            ink, background = '#78350f', '#fef3c7'
+        elif state in ('work', 'late'):
+            due = timing.due(order)
+            text = (f'Начато {as_naive(timing._start(order)):%H:%M} → до '
+                    f'{timing.when_text(due, today)}')
+            late = timing.late_minutes(order)
+            if late:
+                text += f' · опаздывает {minutes_text(late)}'
+                ink, background = '#991b1b', '#fee2e2'
+            else:
+                left = (due - as_naive(get_moscow_time())).total_seconds() / 60
+                text += f' · ещё {minutes_text(max(0, left))}'
+            buttons.append(('Готово', lambda: self.post_done(direction), 'Compact.Success.TButton'))
+        else:
+            done = as_naive(timing._done(order)) if timing._done(order) else None
+            text = f'Готово в {done:%H:%M}' if done else 'Готово'
+            if done and timing._start(order):
+                spent = (done - as_naive(timing._start(order))).total_seconds() / 60
+                text += f' · ушло {minutes_text(spent)} из {minutes_text(minutes)}'
+            if state == 'done':
+                text += ' · ждёт оплаты'
+                buttons.append(('Вернуть в работу', lambda: self.post_reopen(direction),
+                                'Compact.Secondary.TButton'))
+            ink, background = '#166534', '#dcfce7'
+        # Перевод машины: с шиномонтажа на мойку и обратно (27.11.2026)
+        other = directions.WASH if direction == directions.TIRE else directions.TIRE
+        # Переводят машину, которую сейчас делают или ждут: готовую — уже нет
+        if order.status != 'paid' and state in ('preparing', 'work', 'late') \
+                and other in directions.enabled(self.db) and self._timed(other):
+            title = 'На мойку →' if other == directions.WASH else 'На шиномонтаж →'
+            buttons.append((title, lambda: self.move_to(direction, other), 'Compact.Secondary.TButton'))
+        row.configure(bg=background)
+        tk.Label(row, text=text, bg=background, fg=ink, wraplength=520, justify='left',
+                 font=(styles.DEFAULT_FONT, 10, 'bold')).pack(side='left', padx=10, pady=5)
+        if order.status != 'paid':
+            for title, command, style in reversed(buttons):
+                styles.create_button(row, title, command, style).pack(side='right', padx=(0, 6), pady=3)
+            jobs[direction] = (row, row.after(30 * 1000, lambda: self.refresh_post_timer(direction)))
+
+    def _wash_changed(self):
+        tab = getattr(self, 'parent_orders_tab', None)
+        if tab is not None and hasattr(tab, 'refresh_wash_board'):
+            tab.refresh_wash_board()
+
+    def _tell_client_ready(self):
+        """Клиенту «Машина готова» — в Telegram или кабинет, если он там есть."""
+        if getattr(self.order, 'client', None) is None or not self.order.client.phone:
+            return
+        try:
+            from services.sync_service import SyncService
+            ok, _how = SyncService(self.db).tell_ready(self.order)
+            if ok:
+                self.order.client_told_at = get_moscow_time()
+                self.db.commit()
+                if hasattr(self, 'refresh_told'):
+                    self.refresh_told()
+        except Exception as e:
+            log.warning(f'«Машина готова» не отправлено: {e}')
+
+    def post_done(self, direction, tell=True):
+        """«Готово»: время окончания, пост свободен, клиенту — «Машина готова»."""
+        from services.wash_timing import timing_for
+        from ui.order_screen.shift_guard import shift_open, SHIFT_CLOSED
+        if not shift_open(self.db):
+            messagebox.showwarning('Смена закрыта', SHIFT_CLOSED)
+            return False
+        try:
+            timing_for(self.db, direction).done(self.order)
+        except ValueError as e:
+            messagebox.showwarning('Готово', str(e))
+            return False
+        self.refresh_wash_timer()
+        self._wash_changed()
+        if tell:
+            self._tell_client_ready()
+        return True
+
+    def post_reopen(self, direction):
+        from services.wash_timing import timing_for
+        try:
+            timing_for(self.db, direction).reopen(self.order)
+        except ValueError as e:
+            messagebox.showwarning('Вернуть в работу', str(e))
+            return
+        self.refresh_wash_timer()
+        self._wash_changed()
+
+    def wash_done(self):
+        return self.post_done(directions.WASH)
+
+    def wash_reopen(self):
+        return self.post_reopen(directions.WASH)
+
+    def move_to(self, source, target):
+        """
+        Машина едет с шиномонтажа на мойку или обратно (решение владельца
+        27.11.2026). Наряд тот же: часть, которую делали, — «Готово», пост
+        освобождается; в наряд добавляется другое направление, и машину
+        ставят на его пост — с прогнозом «готова ≈». Клиенту не пишем:
+        машина ещё не готова.
+        """
+        from services.wash_timing import timing_for
+        timing = timing_for(self.db, source)
+        title = 'мойку' if target == directions.WASH else 'шиномонтаж'
+        if not messagebox.askyesno('Перевести машину',
+                                   f'Перевести машину на {title}?\n\n'
+                                   f'{timing.TITLE}: «Готово», пост освободится.'):
+            return
+        if timing._start(self.order) is not None and timing._done(self.order) is None:
+            if not self.post_done(source, tell=False):
+                return
+        # Сделанное сворачиваем, куда едет машина — разворачиваем: там
+        # прогноз «готова ≈» и пост
+        self.collapsed_by_hand[source] = True
+        self.collapsed_by_hand[target] = False
+        if target not in directions.parse(self.order.directions):
+            # Направление добавится, встанет на пост, откроется список услуг
+            self.add_direction(target)
+        else:
+            self.render_blocks()
+            self.refresh_items()
+            if target == directions.WASH:
+                self.change_wash_post()
+            else:
+                self.change_post()
+        self.collapsed_by_hand[source] = True
+        self.collapsed_by_hand[target] = False
+        self.render_blocks()
+        self.refresh_items()
+        self._wash_changed()
 
     def _on_tree(self, event, handler):
         self.items_tree = event.widget

@@ -102,22 +102,81 @@ class OrderItemsMixin:
             self.open_partner_job(partner_item)
             return
         
-        # Название (#1) у ремонта и правки — переотметить колёса.
-        # Редактируем "Кол-во" (#2), "Цена" (#3) или "Скидка %" (#4)
-        if column == '#1':
+        # Колонка по названию, а не по номеру: у мойки между ценой и
+        # скидкой стоят минуты, и номера у блоков разные
+        shown = self.items_tree['displaycolumns']
+        if not shown or shown[0] == '#all':
+            shown = self.items_tree['columns']
+        try:
+            name = shown[int(column.lstrip('#')) - 1]
+        except (ValueError, IndexError):
+            return
+        # Название — у ремонта и правки переотметить колёса
+        if name == 'Услуга':
             self.edit_wheels(selected[0])
-        elif column == '#2':
+        elif name == 'Кол-во':
             self.edit_quantity_inline(selected[0], event)
-        elif column == '#3':
+        elif name == 'Цена':
             self.edit_price_inline(selected[0], event)
-        elif column == '#4':
+        elif name == 'Скидка':
             self.edit_discount(selected[0])
-        elif column == '#6':
+        elif name == 'Мин':
+            self.edit_minutes_inline(selected[0])
+        elif name == 'Кто':
             item_id = int(self.items_tree.item(selected[0])['tags'][0])
             item = next((i for i in self.order_service.get_order_items(self.order.id)
                          if i.id == item_id), None)
             if item is not None:
                 self.choose_item_employee(item)
+
+    @needs_shift
+    def edit_minutes_inline(self, item_id_str):
+        """Минуты строки (мойка, шиномонтаж на постах): для этой машины, прайс не меняется."""
+        from models import WorkOrderItem
+        from services.wash_timing import timing_for
+
+        item_id = int(self.items_tree.item(item_id_str)['tags'][0])
+        item = self.db.query(WorkOrderItem).filter(WorkOrderItem.id == item_id).first()
+        if item is None or self.order.status == 'paid':
+            return
+        timing = timing_for(self.db, getattr(item, 'direction', None) or 'tire')
+        if not timing.is_line(item) or timing.total() <= 0:
+            return
+        if getattr(self, 'edit_entry', None):
+            self.edit_entry.destroy()
+            self.edit_entry = None
+        box = self.items_tree.bbox(item_id_str, 'Мин')
+        if not box:
+            return
+        x, y, width, height = box
+        self.edit_entry = tk.Entry(self.items_tree, justify='center')
+        self.edit_entry.place(x=x, y=y, width=width, height=height)
+        self.edit_entry.insert(0, str(timing.line_minutes(item, self.order.wash_class)))
+        self.edit_entry.select_range(0, tk.END)
+        self.edit_entry.focus_set()
+
+        def save(event=None):
+            entry = self.edit_entry
+            if entry is None:
+                return
+            value = entry.get()
+            entry.destroy()
+            self.edit_entry = None
+            try:
+                timing.set_line_minutes(item, value)
+            except ValueError as e:
+                messagebox.showerror('Минуты', str(e))
+                return
+            self.refresh_items()
+
+        def cancel(event=None):
+            if self.edit_entry is not None:
+                self.edit_entry.destroy()
+                self.edit_entry = None
+
+        self.edit_entry.bind('<Return>', save)
+        self.edit_entry.bind('<FocusOut>', save)
+        self.edit_entry.bind('<Escape>', cancel)
 
     @needs_shift
     def edit_wheels(self, item_id_str):
@@ -378,17 +437,31 @@ class OrderItemsMixin:
                 job = PartnerService(self.db).job(item.partner_task_uid)
                 who = STATUS_TITLES.get(job.partner_status, '') if job is not None else ''
             tree = trees.get(block_of(item)) or next(iter(trees.values()))
+            from services.wash_timing import timing_for
+            line_timing = timing_for(self.db, getattr(item, 'direction', None) or 'tire')
+            minutes = line_timing.is_line(item) and line_timing.line_minutes(item, self.order.wash_class)
             tree.insert('', 'end', values=(
                 item_title(item),
                 item.quantity,
                 f"{item.price:.2f}",
                 discount_display,
                 f"{item_total:.2f}",
-                who
+                who,
+                minutes if minutes is not False else ''
             ), tags=(str(item.id),))
-        
+
         if hasattr(self, 'refresh_block_summaries'):
             self.refresh_block_summaries(items)
+        if hasattr(self, 'refresh_wash_timer'):
+            self.refresh_wash_timer()
+        # Скидка на диски — только при шиномонтаже в наряде
+        rim_box = getattr(self, 'rim_box', None)
+        if rim_box is not None:
+            tire = _directions.TIRE in _directions.parse(self.order.directions)
+            if tire and not rim_box.winfo_manager():
+                rim_box.pack(side='left', before=rim_box.master.winfo_children()[2])
+            elif not tire and rim_box.winfo_manager():
+                rim_box.pack_forget()
 
         total_with_discount = self.order_service.calculate_total(self.order.id)
         

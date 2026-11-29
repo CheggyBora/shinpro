@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прайс — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="price.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <!-- Вход по PIN-коду администратора -->
+  <section class="pr-login" id="loginPage" hidden>
+    <form class="card pr-login-card" id="loginForm" autocomplete="off">
+      <h1>Доступ к прайс-листу</h1>
+      <p class="muted">Введите PIN-код администратора</p>
+      <label class="sr" for="pin">PIN-код</label>
+      <input class="field pr-pin" id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+      <button class="btn accent lg wide" type="submit">Войти</button>
+    </form>
+  </section>
+
+  <section class="pr-main" id="mainPage" hidden>
+    <div class="pr-head">
+      <h1 id="pageTitle">Прайс-лист</h1>
+      <span class="muted" id="pageCount"></span>
+      <div class="pr-head-acts">
+        <button class="btn" type="button" id="pinBtn">Сменить PIN</button>
+        <button class="btn" type="button" id="propsBtn">Свойства позиций</button>
+        <button class="btn" type="button" id="auditBtn">Журнал действий</button>
+      </div>
+    </div>
+    <div class="banner warn" id="pinWarn" hidden>Стоит PIN-код по умолчанию (0000) — цены и ставки зарплаты может изменить кто угодно. Смените его.</div>
+
+    <!-- Шиномонтаж: цены по диаметрам -->
+    <div class="pr-page" id="tirePage" hidden>
+      <div class="pr-bar">
+        <div class="seg" id="vehicle" role="group" aria-label="Тип машины">
+          <button type="button" data-vehicle="car" aria-pressed="true">Легковой</button>
+          <button type="button" data-vehicle="suv" aria-pressed="false">Джип/Кроссовер</button>
+          <button type="button" data-vehicle="truck" aria-pressed="false">Категория С</button>
+        </div>
+        <label class="sr" for="tireSearch">Поиск услуги</label>
+        <input class="field pr-search" id="tireSearch" type="search" placeholder="Поиск услуги" autocomplete="off">
+        <span class="pr-grow"></span>
+        <button class="btn" type="button" id="addService">+ Услуга</button>
+        <button class="btn" type="button" id="addGoods">+ Товар</button>
+        <button class="btn" type="button" id="hiddenBtn">Скрытые</button>
+        <button class="btn" type="button" id="saveBtn">Сохранить изменения</button>
+      </div>
+
+      <div class="card pr-storage">
+        <h2>Цены на хранение шин</h2>
+        <div class="pr-storage-grid" id="storageGrid"></div>
+      </div>
+
+      <div class="card pr-tablebox">
+        <div class="pr-scroll">
+          <table class="table pr-table" id="tireTable">
+            <thead id="tireHead"></thead>
+            <tbody id="tireRows"></tbody>
+          </table>
+          <p class="pr-empty" id="tireEmpty" hidden></p>
+        </div>
+        <p class="pr-foot muted">Двойной щелчок по цене — изменить. Правый щелчок по строке или «⋯» — переименовать, свойства, скрыть, удалить.</p>
+      </div>
+    </div>
+
+    <!-- Мойка: цена и время по классу машины -->
+    <div class="pr-page" id="washPage" hidden>
+      <div class="pr-bar">
+        <label class="sr" for="washSearch">Поиск услуги мойки</label>
+        <input class="field pr-search" id="washSearch" type="search" placeholder="Поиск услуги" autocomplete="off">
+        <span class="pr-grow"></span>
+        <button class="btn" type="button" id="washAdd">+ Услуга</button>
+        <button class="btn" type="button" id="washAddGoods">+ Товар</button>
+        <button class="btn" type="button" id="washRename">Переименовать</button>
+        <button class="btn" type="button" id="washEditable">Цена в наряде</button>
+        <button class="btn" type="button" id="washHide">Скрыть</button>
+        <button class="btn" type="button" id="washDelete">Удалить</button>
+        <button class="btn" type="button" id="washHidden">Скрытые</button>
+      </div>
+      <div class="card pr-tablebox">
+        <div class="pr-scroll">
+          <table class="table pr-table pr-wash">
+            <thead id="washHead"></thead>
+            <tbody id="washRows"></tbody>
+          </table>
+          <p class="pr-empty" id="washEmpty" hidden></p>
+        </div>
+        <p class="pr-foot muted">Цена и время — по классу машины, у товара цена одна на все. Двойной щелчок по услуге — цена, время и цвет на графике постов.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Меню строки (правый щелчок или «⋯») -->
+<div class="pr-menu" id="rowMenu" role="menu" hidden>
+  <button type="button" role="menuitem" data-act="rename">Переименовать…</button>
+  <button type="button" role="menuitem" data-act="props">Свойства…</button>
+  <hr>
+  <button type="button" role="menuitem" data-act="hide">Скрыть из прайса и кнопок</button>
+  <button type="button" role="menuitem" data-act="delete" class="pr-menu-danger">Удалить насовсем…</button>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<!-- Второе окно — поверх «Свойств позиций» (вопрос, число, значения по типам машин) -->
+<div class="modal-back pr-modal2" id="modal2" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal2Title">
+    <div class="modal-head"><h2 id="modal2Title"></h2><button class="icon" type="button" id="modal2Close" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modal2Body"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="price.js"></script>
+</body>
+</html>

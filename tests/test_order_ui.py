@@ -90,8 +90,8 @@ orders.open_order_tab(order)
 root.update()
 
 widget = orders.active_orders[order.id]
-check('кнопка «Сохранить наряд» есть',
-      'Сохранить наряд' in widget.save_order_button.cget('text'),
+check('кнопка «Сохранить» есть',
+      'Сохранить' in widget.save_order_button.cget('text'),
       widget.save_order_button.cget('text'))
 check('время показано', 'Время' in widget.time_label.cget('text'),
       widget.time_label.cget('text'))

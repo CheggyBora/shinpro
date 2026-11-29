@@ -138,7 +138,6 @@ class OrderService:
                 from services.wash_posts import WashPosts
                 order.wash_post_number = WashPosts(self.db).first_free()
                 self.db.commit()
-                self.apply_wash_post(order)
 
             # Машина должна появиться на телефоне мастера сразу, а не
             # через десять минут: он подходит к ней прямо сейчас, и
@@ -241,6 +240,11 @@ class OrderService:
                 is_goods=bool(service.is_goods),
                 direction=getattr(service, 'direction', None) or 'tire',
             )
+            # Мойка: минуты по классу машины из прайса — в строку, в наряде
+            # их можно поменять (решение владельца 13.11.2026)
+            if item.direction == _directions.WASH and not service.is_goods:
+                from services.wash_timing import service_minutes
+                item.minutes = service_minutes(service, order.wash_class)
             # Товар магазина — кто продал: выбран или администратор на смене
             if item.direction == _directions.SHOP:
                 item.employee_id = employee_id or self._default_seller()
@@ -481,6 +485,11 @@ class OrderService:
             if order.general_discount and order.general_discount > 0:
                 candidates.append(order.general_discount)
 
+            # Скидка заказчика-юрлица (решение владельца 29.11.2026)
+            party_discount = getattr(order, 'party_discount', None)
+            if party_discount and party_discount > 0:
+                candidates.append(party_discount)
+
             # Скидка на диски — только для правки литого диска
             if (item.service and item.service.name == 'Правка литого диска'
                     and order.rim_discount and order.rim_discount > 0):
@@ -600,8 +609,12 @@ class OrderService:
             joinedload(WorkOrderItem.service)
         ).filter(WorkOrderItem.work_order_id == order_id).all()
 
+        # Шиномонтаж: у мойки своё время (services/wash_timing.py). Минуты
+        # строки поправили в наряде — берём их, иначе из прайса
         services_minutes = sum(
-            (item.service.duration_minutes or 0) * item.quantity for item in items
+            (item.minutes if item.minutes is not None else (item.service.duration_minutes or 0))
+            * item.quantity
+            for item in items if (getattr(item, 'direction', None) or 'tire') == 'tire'
         )
         # Машина из очереди или записи пришла с пакетом: на дисках —
         # полчаса, только шины — час. Меньше пакета план не бывает
@@ -748,8 +761,6 @@ class OrderService:
                 order.post_number = queue.first_free_post()
         order.directions = _directions.join(have + [direction])
         self.db.commit()
-        if direction == _directions.WASH:
-            self.apply_wash_post(order)
         return order
 
     def set_item_employee(self, item_id, employee_id):
@@ -832,22 +843,6 @@ class OrderService:
         item.employee_ids = ','.join(str(i) for i in ids) if ids else None
         self.db.commit()
         return item
-
-    def apply_wash_post(self, order):
-        """
-        Наряд встал на пост мойки — мойщики и администратор поста (их
-        ставят на смену) подставляются в него, если в наряде ещё не выбраны.
-        """
-        from services.wash_posts import WashPosts
-        staff = WashPosts(self.db).post_staff(order.wash_post_number)
-        if not staff:
-            return
-        if staff.get('washers') and not self.wash_masters(order):
-            self.set_wash_masters(order.id, staff['washers'])
-        if staff.get('admin'):
-            from services.salary_service import admin_map
-            if not admin_map(order.admin_ids).get('wash'):
-                self.set_order_admin(order.id, 'wash', staff['admin'])
 
     def wash_masters(self, order):
         """Мойщики наряда номерами: [3, 5]."""
@@ -991,10 +986,23 @@ class OrderService:
         """
         available = round(float(order.total_amount or 0) - float(order.refunded_amount or 0), 2)
         cash = max(0.0, round(order.cash_part - float(order.refunded_cash or 0), 2))
+        if order.payment_method == 'deposit':
+            # С депозита: возврат сначала на депозит, потом наличными, потом на карту
+            deposit_left = max(0.0, round(order.deposit_part - float(order.refunded_deposit or 0), 2))
+            cash = min(cash, max(0.0, round(available - deposit_left, 2)))
+            return cash, max(0.0, round(available - deposit_left - cash, 2))
         if order.payment_method != 'mixed':
             cash = available if order.payment_method == 'cash' else 0.0
         cash = min(cash, available)
         return cash, round(available - cash, 2)
+
+    @staticmethod
+    def refund_to_deposit(order, amount):
+        """Сколько из возврата по наряду с депозита уходит обратно на депозит."""
+        if order.payment_method != 'deposit':
+            return 0.0
+        left = max(0.0, round(order.deposit_part - float(order.refunded_deposit or 0), 2))
+        return round(min(amount, left), 2)
 
     def refund_lines(self, order):
         """
@@ -1074,7 +1082,11 @@ class OrderService:
             # тем же и возвращаем; раздельно — сколько указали, не больше,
             # чем дали наличными
             cash_left, card_left = self.refund_split(order)
-            if order.payment_method == 'mixed':
+            to_deposit = self.refund_to_deposit(order, amount)
+            if order.payment_method == 'deposit':
+                # Сначала на депозит, остальное — наличными, сколько ими дали
+                cash = round(min(cash_left, max(0.0, amount - to_deposit)), 2)
+            elif order.payment_method == 'mixed':
                 cash = round(float(cash or 0), 2)
                 if cash < 0 or cash > cash_left + 0.004:
                     return False, f"Наличными можно вернуть не больше {cash_left:.2f} руб."
@@ -1131,6 +1143,10 @@ class OrderService:
             if cash > 0:
                 order.refunded_cash = round(float(order.refunded_cash or 0) + cash, 2)
                 register.from_refund(order, cash)
+            if to_deposit > 0:
+                from services.deposit_service import DepositService
+                order.refunded_deposit = round(float(order.refunded_deposit or 0) + to_deposit, 2)
+                DepositService(self.db).refund_order(order, to_deposit)
 
             self.db.commit()
 
@@ -1161,6 +1177,8 @@ class OrderService:
             message = (f"{title} проведён: {amount:.2f} руб."
                        + ("" if full else f"\nОстаток по наряду: "
                                           f"{paid - order.refunded_amount:.2f} руб."))
+            if to_deposit > 0:
+                message += f"\nНа депозит заказчика: {to_deposit:.2f} руб."
             if reversed_count:
                 message += f"\nОткачено начислений ЗП: {reversed_count}"
             return True, message

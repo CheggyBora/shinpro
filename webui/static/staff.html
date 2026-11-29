@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сотрудники — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="staff.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <main class="st-main">
+    <div class="st-left">
+      <!-- Смена: открыть / закрыть (касса пересчитывается обязательно) -->
+      <section class="card st-card st-shift">
+        <h1>Сотрудники</h1>
+        <span class="st-status" id="shiftStatus" role="status"></span>
+        <button class="btn st-shift-btn" type="button" id="shiftBtn">Открыть смену</button>
+      </section>
+
+      <!-- Кто на смене -->
+      <section class="card st-card">
+        <div class="st-head">
+          <h2>Кто на смене</h2>
+          <button class="btn" type="button" id="shiftSalaryBtn">Зарплата за смену</button>
+        </div>
+        <form class="row st-work" id="workForm" autocomplete="off">
+          <label for="workId">Номер сотрудника</label>
+          <input class="field st-num" id="workId" inputmode="numeric" maxlength="6" list="peopleList">
+          <button class="btn" type="submit" id="startBtn">Начать смену</button>
+          <button class="btn" type="button" id="endBtn">Закончить смену</button>
+          <button class="btn" type="button" id="washBtn" hidden>Посты мойки…</button>
+        </form>
+        <div class="st-chips" id="onShift"></div>
+      </section>
+
+      <!-- Новый сотрудник -->
+      <section class="card st-card">
+        <div class="st-head"><h2>Новый сотрудник</h2></div>
+        <form class="st-new" id="newForm" autocomplete="off">
+          <div class="row st-new-row">
+            <label for="newId">Номер</label>
+            <input class="field st-num" id="newId" inputmode="numeric" maxlength="6">
+            <label for="newName">Имя</label>
+            <input class="field grow st-name" id="newName" maxlength="100">
+            <label for="newRole">Категория</label>
+            <select class="field st-role" id="newRole"></select>
+            <button class="btn" type="button" id="rolesBtn">Категории…</button>
+          </div>
+          <div class="row st-new-row">
+            <label class="st-check"><input type="checkbox" id="newAdmin"> Администратор</label>
+            <span class="row st-admin" id="adminBox" hidden>
+              <label for="newPercent">% от выручки</label>
+              <input class="field st-pct" id="newPercent" inputmode="decimal" maxlength="6">
+              <span class="st-hint" id="adminHint"></span>
+            </span>
+            <button class="btn st-push" type="submit">Зарегистрировать</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Список сотрудников -->
+      <section class="card st-card st-grow">
+        <div class="st-head">
+          <h2>Список сотрудников</h2>
+          <div class="st-tools" role="group" aria-label="Для выбранного сотрудника">
+            <button class="btn" type="button" data-do="pin">ПИН для телефона</button>
+            <button class="btn" type="button" data-do="name">Имя</button>
+            <button class="btn" type="button" data-do="role">Категория</button>
+            <button class="btn" type="button" data-do="partners">Партнёры</button>
+            <button class="btn" type="button" data-do="rate">Изменить ставку</button>
+            <button class="btn" type="button" data-do="remove">Убрать</button>
+          </div>
+        </div>
+        <label class="st-check st-visible"><input type="checkbox" id="salaryVisible">
+          Мастера видят свой заработок в телефоне (сегодня, неделя, к выплате)</label>
+        <div class="st-scroll">
+          <table class="table st-table">
+            <thead><tr><th class="st-c-id">Номер</th><th>Имя</th><th>Категория</th><th>Ставка %</th><th>Телефон</th><th class="st-c-date">Дата регистрации</th></tr></thead>
+            <tbody id="people"></tbody>
+          </table>
+          <p class="st-none" id="peopleNone" hidden>Сотрудников ещё нет — заведите первого выше</p>
+        </div>
+        <div class="row st-removed" id="removedRow" hidden>
+          <button class="btn" type="button" id="removedBtn">Убранные</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Зарплата -->
+    <section class="card st-card st-right">
+      <div class="st-head"><h2>Зарплата</h2></div>
+      <form class="st-salary" id="salaryForm" autocomplete="off">
+        <div class="form">
+          <label for="salaryWho">Сотрудник</label>
+          <select class="field" id="salaryWho"></select>
+          <label for="dateFrom">С</label>
+          <div class="row st-dates">
+            <input class="field st-date" type="date" id="dateFrom" required>
+            <label for="dateTo">по</label>
+            <input class="field st-date" type="date" id="dateTo" required>
+          </div>
+        </div>
+        <div class="st-acts3">
+          <button class="btn" type="submit">Показать</button>
+          <button class="btn" type="button" id="payoutBtn">Выдать зарплату…</button>
+          <button class="btn" type="button" id="statementBtn">Ведомость</button>
+        </div>
+      </form>
+      <p class="st-small" id="salaryNote">День — это смена, где оплатили наряд. Ведомость — по всем сотрудникам за период, в файл.</p>
+      <div class="st-scroll">
+        <table class="table st-table">
+          <thead><tr><th>Дата</th><th class="num">Заработано</th></tr></thead>
+          <tbody id="salaryRows"></tbody>
+        </table>
+        <p class="st-none" id="salaryNone">Выберите сотрудника и нажмите «Показать»</p>
+      </div>
+      <div class="st-total"><span id="salaryTitle"></span><b id="salaryTotal">Итого: 0 ₽</b></div>
+    </section>
+  </main>
+</div>
+<datalist id="peopleList"></datalist>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="staff.js"></script>
+</body>
+</html>

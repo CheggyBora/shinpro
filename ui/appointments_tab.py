@@ -250,6 +250,10 @@ class AppointmentsTab:
     def _build_timeline(self):
         card = styles.create_card_frame(self.day_page)
         card.pack(fill='both', expand=True, padx=15, pady=(0, 15))
+        self.timeline_card = card
+        # Мойка — свой график: посты строками, время сверху (согласован
+        # 27.11.2026). Создаётся, когда переключили на мойку
+        self.wash_view = None
 
         inner = ttk.Frame(card, style='White.TFrame')
         inner.pack(fill='both', expand=True, padx=14, pady=(10, 12))
@@ -411,10 +415,25 @@ class AppointmentsTab:
         if wash:
             self.posts_row.pack_forget()
             self.posts_hint.pack_forget()
+            self.timeline_card.pack_forget()
+            if self.wash_view is None:
+                from ui.wash_board import WashBoardView
+                self.wash_view = WashBoardView(
+                    self.day_page, self.db, on_open_order=self._open_wash_order,
+                    on_open_booking=lambda a: self.open_details(self.booking.key_of(a)),
+                    on_empty=lambda post, when: self.create_appointment(when=when),
+                    appointments=self._wash_placed, on_block=self._block_wash_post,
+                    show_nav=False)
+            if not self.wash_view.winfo_manager():
+                self.wash_view.pack(fill='both', expand=True, padx=15, pady=(0, 15))
         else:
             if not self.posts_row.winfo_manager():
                 self.posts_row.pack(fill='x', after=self.posts_state)
                 self.posts_hint.pack(anchor='w', pady=(8, 0), after=self.posts_row)
+            if self.wash_view is not None:
+                self.wash_view.pack_forget()
+            if not self.timeline_card.winfo_manager():
+                self.timeline_card.pack(fill='both', expand=True, padx=15, pady=(0, 15))
         # Вкладку очереди прячет/показывает load_day → sync_queue_tab: там же
         # учитывается и режим «Без постов»
         self.load_day()
@@ -423,7 +442,8 @@ class AppointmentsTab:
         if getattr(self, 'direction', 'tire') == 'wash':
             posts = self.day_state.get('posts', 1)
             self.posts_state.config(
-                text=f"Мойка: постов под запись — {posts}. Меняется в Настройках → «Приём машин» → «Запись на мойку».")
+                text=f"Мойка: постов под запись — {posts}. Какие посты принимают запись — "
+                     f"Настройки → «Приём машин» → «Мойка — посты».")
             return
         """Показать, что стоит сейчас и что произойдёт при нажатии."""
         if saved is None:
@@ -558,9 +578,33 @@ class AppointmentsTab:
     # Отрисовка ленты
     # ------------------------------------------------------------------
 
+    def _wash_placed(self, day):
+        """Записи мойки дня — те же, что пришли с сервера на этот день."""
+        if day != self.current_day:
+            return []
+        return list(self.day_state.get('placed', []))
+
+    def _open_wash_order(self, order_id):
+        """Нажали на машину — её наряд на «Нарядах»."""
+        if self.orders_tab is None:
+            return
+        self.orders_tab.open_order_by_id(order_id)
+        app = getattr(self.orders_tab, 'app', None)
+        if app is not None:
+            app.show_orders()
+
+    def _block_wash_post(self):
+        from ui.wash_posts_dialog import WashPostsDialog
+        WashPostsDialog(self.frame, self.db, on_changed=self.load_day)
+
     def redraw(self):
         placed = self.day_state.get('placed', [])
         posts = self.day_state.get('posts', 1)
+        if getattr(self, 'direction', 'tire') == 'wash' and self.wash_view is not None:
+            self.refresh_posts_panel(saved=posts)
+            self._refresh_connection()
+            self.wash_view.show_day(self.current_day)
+            return
 
         self.refresh_posts_panel(saved=posts)
         self._refresh_connection()

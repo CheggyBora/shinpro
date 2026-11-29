@@ -374,6 +374,9 @@ def counterparty_dict(row):
         'inn': row.inn,
         'note': row.note,
         'telegram': row.telegram,
+        'is_executor': row.is_executor is not False,
+        'is_customer': bool(row.is_customer),
+        'discount_percent': int(row.discount_percent or 0),
         'deleted': bool(row.deleted),
         'updated_at': _iso(row.updated_at),
     }
@@ -505,6 +508,21 @@ def merge_counterparties(db, shop, items, now=None):
         if 'telegram' in item:
             nick = (_text(item.get('telegram'), 64) or '').lstrip('@').lower()
             row.telegram = nick or None
+        # Роли и скидка — с 29.11.2026; старый цех их не шлёт
+        for key in ('is_executor', 'is_customer'):
+            if item.get(key) is not None:
+                setattr(row, key, bool(item.get(key)))
+        if item.get('discount_percent') is not None:
+            try:
+                row.discount_percent = max(0, min(100, int(item.get('discount_percent'))))
+            except (TypeError, ValueError):
+                pass
+        if row.is_executor is None:
+            row.is_executor = True
+        if row.is_customer is None:
+            row.is_customer = False
+        if row.discount_percent is None:
+            row.discount_percent = 0
         row.deleted = bool(item.get('deleted'))
         row.updated_at = theirs
         db.flush()

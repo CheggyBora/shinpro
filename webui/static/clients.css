@@ -1,0 +1,107 @@
+/* Раздел «Клиенты»: поиск и список клиентов, карточка клиента окном поверх
+   списка, подвкладка «История нарядов». Цвета — только переменные темы. */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.grow{flex:1}
+.cl-tabs{flex:none;padding:12px 20px 0}
+.cl-page{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 20px 16px}
+
+/* Поиск */
+.cl-search{flex:none;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.cl-label{font-size:13px;color:var(--muted);white-space:nowrap}
+.cl-query{width:min(380px,100%)}
+.cl-hint{margin:0;font-size:13px;color:var(--muted)}
+.cl-hint.ok{color:var(--ok-text);font-weight:600}
+
+/* Список */
+.cl-list{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.cl-list-head{flex:none;display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line2)}
+.cl-list-head h2{margin:0;font-size:16px;font-weight:800;white-space:nowrap}
+.cl-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.cl-table td.wrap{white-space:normal;overflow-wrap:anywhere;min-width:160px}
+.cl-table td b{font-weight:700}
+.cl-table th.cl-ic,.cl-table td.cl-ic{width:34px;text-align:center;padding-left:6px;padding-right:6px}
+.cl-table td.cl-ic{font-weight:800}
+.cl-table tr.deleted td{color:var(--bad-text)}
+.cl-table tr.refunded td{color:var(--warn-text)}
+.cl-table tr.warranty td{color:var(--accent-text)}
+.cl-table.cl-static tbody tr{cursor:default}
+.cl-table.cl-static tbody tr:hover td{background:transparent}
+.cl-empty{margin:0;padding:24px 16px;text-align:center;color:var(--muted)}
+.cl-foot{margin:0;font-size:12px;color:var(--muted)}
+.cl-list > .cl-foot{flex:none;padding:8px 16px 10px;border-top:1px solid var(--line2)}
+
+/* Низ истории: страницы и действия — в одну строку */
+.cl-bar{flex:none;display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line2)}
+.cl-pager{display:flex;align-items:center;gap:var(--gap)}
+.cl-pagetext{font-size:13px;color:var(--ink2);white-space:nowrap;min-width:118px;text-align:center}
+.cl-dbl{margin-left:6px;white-space:nowrap}
+
+/* Карточка клиента: окно поверх списка, ниже обычных окон-вопросов */
+.cl-sheet-back{position:fixed;inset:0;background:var(--overlay);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.cl-sheet{width:min(940px,100%);max-height:100%;display:flex;flex-direction:column;border-radius:16px;
+  box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.cl-sheet-head{flex:none;display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line2)}
+.cl-sheet-head h2{margin:0;font-size:17px;font-weight:800;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-sheet-body{flex:1;min-height:0;overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:8px}
+.cl-sheet-body > *{flex:none}
+.cl-sheet-foot{flex:none;display:flex;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line2)}
+.cl-sheet-foot .btn{min-width:120px}
+
+.cl-fields{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:10px 12px;align-items:center}
+.cl-fields > label{font-size:13px;color:var(--muted);white-space:nowrap}
+.cl-fields .field{width:100%;min-width:0}
+.cl-save{grid-column:3 / -1;display:flex;align-items:center;gap:var(--gap);justify-content:flex-end}
+.cl-badge{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.cl-badge b{font-size:15px;font-weight:800;color:var(--ink)}
+.cl-dots{width:var(--h);padding:0;font-size:18px;line-height:1;color:var(--muted)}
+.cl-save .btn.accent{order:2;min-width:120px}
+.cl-summary{margin:2px 0 4px;font-size:13px;color:var(--muted)}
+
+.cl-sec-head{display:flex;align-items:center;gap:var(--gap);margin-top:6px}
+.cl-sec-head h3,.cl-h3{margin:0;font-size:15px;font-weight:800}
+.cl-sec-head .cl-foot{margin-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cl-h3{margin-top:10px}
+.cl-box{border:1px solid var(--line);border-radius:12px;overflow:auto;scrollbar-width:thin}
+.cl-cars{max-height:189px}   /* шапка + 4 строки целиком */
+.cl-visits{max-height:227px;flex:none}   /* шапка + 5 строк */
+.cl-recs{border:1px solid var(--line);border-radius:12px;background:var(--sub);padding:10px 12px;max-height:132px;overflow:auto;
+  font-size:13px;color:var(--ink2);display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+.cl-recs p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cl-recs p b{display:block;color:var(--ink);font-size:12px}
+
+/* Окна раздела: шире обычного, когда внутри таблица */
+#modal .modal.cl-wide{width:min(760px,100%)}
+.cl-mtable{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:260px;flex:none}
+.cl-mtable td.wrap{white-space:normal;overflow-wrap:anywhere}
+.cl-total{font-size:20px;font-weight:800;margin:4px 0 0}
+.cl-groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.cl-groups .btn.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}
+.cl-note{margin:0;font-size:13px;color:var(--muted)}
+.cl-sum{margin:0;font-weight:800;font-size:15px}
+.cl-lines{display:flex;flex-direction:column;gap:6px}
+.cl-lines .opt{min-height:40px}
+.cl-lines .opt span{min-width:0;overflow-wrap:anywhere}
+.cl-lines .gone{padding:4px 12px;font-size:13px;color:var(--muted)}
+.cl-kind{display:flex}
+.cl-kind button{flex:1}
+.cl-form{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 14px;align-items:center}
+.cl-form > label{font-size:13px;color:var(--muted);white-space:nowrap}
+.cl-form .full{grid-column:1 / -1}
+.cl-form .field{width:100%}
+
+@media (max-width:1400px){
+  .cl-tabs{padding:10px 14px 0}
+  .cl-page{padding:10px 14px 12px;gap:10px}
+  .cl-search{padding:12px 14px}
+}
+@media (max-height:800px){
+  .cl-cars{max-height:113px}   /* шапка + 2 строки */
+  .cl-visits{max-height:151px}
+  .cl-recs{max-height:96px}
+}
+
+/* Низ окна подробностей: обычные кнопки справа */
+.cl-mfoot{display:flex;justify-content:flex-end;gap:var(--gap);margin-top:4px}
+.cl-mfoot .btn{min-width:120px}
+#modal .kv{grid-template-columns:128px minmax(0,1fr)}

@@ -83,6 +83,15 @@ class OrdersTab:
         
         self._pay_button = styles.create_button(input_frame, "Пробить", self.process_payment_for_current_order, 'Success.TButton')
         self._pay_button.pack(side='left')
+        # График постов — отдельным окном по кнопке (решение владельца
+        # 28.11.2026): наряды на весь экран, график — когда нужен
+        self.board_button = styles.create_button(input_frame, "График постов", self.open_board,
+                                                 'Secondary.TButton')
+        # Новый вид (дизайн согласован 28.11.2026) — пока рядом со старым
+        self.new_look_button = styles.create_button(input_frame, "Новый вид", self.open_new_look,
+                                                    'Secondary.TButton')
+        self.new_look_button.pack(side='right')
+        self._new_look_queue = None
         self.refresh_qr()
         
         # Лента задач на сегодня: всегда на виду, без окон и «ОК».
@@ -100,6 +109,11 @@ class OrdersTab:
         # позиция, на 1366×768 — ни одной
         body = ttk.Frame(self.frame, style='BG.TFrame')
         body.pack(fill='both', expand=True, padx=15, pady=(0, 15))
+        self._body = body
+        # График постов мойки (согласован 27.11.2026) — в режиме мойки,
+        # над кнопками услуг и нарядом
+        self.wash_board = None
+        self._show_wash_board()
         body.columnconfigure(0, weight=9, uniform='halves')
         body.columnconfigure(1, weight=11, uniform='halves')
         body.rowconfigure(0, weight=1)
@@ -847,10 +861,198 @@ class OrdersTab:
         self.license_var.set(plate)
         self.select_plate(plate)
 
+    def _show_wash_board(self):
+        """
+        Кнопка «График постов» — когда есть посты: мойка включена или
+        шиномонтаж работает по постам. В режиме «Без постов» у шиномонтажа
+        и без мойки её нет.
+        """
+        from services.wash_timing import lanes
+        has_posts = bool(lanes(self.db))
+        if has_posts and not self.board_button.winfo_manager():
+            self.board_button.pack(side='left', padx=(10, 0), after=self._pay_button)
+        elif not has_posts:
+            self.board_button.pack_forget()
+        self.refresh_wash_board()
+
+    def open_board(self):
+        """
+        График постов шиномонтажа и мойки — отдельным окном (решение владельца
+        28.11.2026). Его можно держать открытым рядом или на втором мониторе;
+        нажали на машину — её наряд открывается здесь, в «Нарядах».
+        """
+        window = getattr(self, '_board_window', None)
+        if window is not None and window.winfo_exists():
+            window.deiconify()
+            window.lift()
+            self.wash_board.refresh()
+            return
+        from ui.wash_board import WashBoardView
+        window = tk.Toplevel(self.frame)
+        window.title('График постов')
+        window.geometry('1280x560')
+        window.configure(bg=styles.COLORS['bg'])
+        self._board_window = window
+        self.wash_board = WashBoardView(
+            window, self.db, on_open_order=self.open_order_by_id,
+            appointments=self._wash_bookings, on_block=self.open_wash_posts)
+        self.wash_board.pack(fill='both', expand=True, padx=10, pady=10)
+
+        def closed():
+            self.wash_board = None
+            self._board_window = None
+            window.destroy()
+        window.protocol('WM_DELETE_WINDOW', closed)
+        try:
+            styles.center_window(window, self.frame.winfo_toplevel())
+        except Exception:
+            pass
+
+    def open_new_look(self):
+        """
+        «Наряды» в новом виде — окно Edge без адресной строки. Сервер внутри
+        программы, только на этом компьютере и только с ключом (webui/server.py).
+        «Ещё» в новом окне открывает наряд здесь.
+        """
+        import queue
+        from webui import server, launcher
+        if self._new_look_queue is None:
+            self._new_look_queue = queue.Queue()
+            # Сервер зовёт из своего потока — окно Tk забирает сам
+            server.on_open_classic = lambda order_id: self._new_look_queue.put(('open', order_id))
+            # Правки в новом окне — старый экран перечитывает своё. Разделы
+            # нового вида с крючком on_changed (запись, касса и следующие)
+            import importlib
+            put = lambda what: self._new_look_queue.put(('changed', what))
+            for name in ('booking_api',) + server.SECTION_MODULES:
+                try:
+                    module = importlib.import_module('webui.' + name)
+                except ModuleNotFoundError:
+                    continue
+                if hasattr(module, 'on_changed'):
+                    module.on_changed = put
+            self._poll_new_look()
+        try:
+            url = server.start()
+        except OSError as e:
+            log.error(f'Новый вид не запустился: {e}')
+            return None
+        # Нет Edge — откроется обычным браузером (launcher сам)
+        return launcher.open_window(url, 1440, 860)
+
+    def _poll_new_look(self):
+        import queue
+        while True:
+            try:
+                kind, value = self._new_look_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if kind == 'open':
+                    self.open_order_by_id(value)
+                else:
+                    self._new_look_changed(value)
+            except Exception as e:
+                log.error(f'Новый вид: {kind} {value}: {e}')
+        try:
+            self.frame.after(300, self._poll_new_look)
+        except tk.TclError:
+            pass   # окно закрыли
+
+    def _new_look_changed(self, what):
+        """
+        В новом окне поменяли запись или очередь: старый экран перечитывает
+        своё, очередь уходит на сервер (как после правки в старом экране).
+        """
+        app = getattr(self, 'app', None)
+        if app is None:
+            return
+        try:
+            self.db.expire_all()
+        except Exception:
+            pass
+        tab = getattr(app, 'appointments_tab', None)
+        if tab is not None:
+            tab.load_day(silent=True)
+            if what == 'queue':
+                tab.queue.load()
+        # Каждый раздел старого окна перечитывает своё; ошибка одного не
+        # мешает остальным
+        def run(*calls):
+            for call in calls:
+                try:
+                    call()
+                except Exception as e:
+                    log.warning(f'Новый вид: старое окно не обновилось ({what}): {e}')
+        if what in ('cash', 'partners') and getattr(app, 'cash_tab', None) is not None:
+            run(lambda: app.cash_tab.load(keep=True))
+        if what == 'staff':
+            tab = app.employees_tab
+            run(tab.update_shift_status, tab.refresh_active_shifts, tab.refresh_employees,
+                app.refresh_shift_status)
+        if what == 'calendar':
+            run(app._calendar_refresh)
+        if what in ('stock', 'shop'):
+            # «Склад (N)» — сколько позиций мало или в минусе
+            run(app._calendar_badge)
+            if getattr(app, 'stock_tab', None) is not None and hasattr(app.stock_tab, 'load'):
+                run(app.stock_tab.load)
+        if what == 'storage' and getattr(app, 'tire_storage_tab', None) is not None:
+            run(app.tire_storage_tab.search_storage)
+        if what == 'settings':
+            run(app.directions_changed)
+            # Старая вкладка «Настройки» держит прежние значения — закрываем её
+            # на ПИН, чтобы её «Сохранить» не затёрло правки из нового вида
+            if getattr(app, 'settings_tab', None) is not None:
+                run(app.settings_tab.show_lock)
+        if what == 'queue' and hasattr(app, '_start_live_sync'):
+            app.root.after(1500, app._start_live_sync)
+        # Новый наряд из записи/очереди — вкладкой и здесь
+        if hasattr(self, 'refresh_active_orders'):
+            self.refresh_active_orders()
+
+    def _wash_bookings(self, day):
+        """Записи на день (шиномонтаж и мойка) — пунктиром на графике."""
+        from services.appointment_service import AppointmentService
+        try:
+            rows = AppointmentService(self.db).get_for_day(day, include_cancelled=False)
+        except Exception:
+            return []
+        return [(row, row.post_column or 0) for row in rows]
+
+    def refresh_wash_board(self):
+        board = self.wash_board
+        if board is not None and board.winfo_exists():
+            board.refresh()
+
+    def open_wash_posts(self):
+        from ui.wash_posts_dialog import WashPostsDialog
+        WashPostsDialog(self.frame, self.db, on_changed=self.refresh_wash_board)
+
+    def open_order_by_id(self, order_id):
+        """Нажали на машину на графике — её наряд: открыт — на него, нет — открыть."""
+        widget = self.active_orders.get(order_id)
+        if widget is not None:
+            try:
+                self.order_notebook.tab(widget.frame, state='normal')
+                self.order_notebook.select(widget.frame)
+                if getattr(self, 'app', None) is not None:
+                    self.app.show_orders()
+                return
+            except Exception:
+                pass
+        order = self.order_service.get_order_by_id(order_id, include_deleted=False)
+        if order is not None:
+            self.open_order_tab(order)
+        # Нажали в окне графика — показать «Наряды»
+        if getattr(self, 'app', None) is not None:
+            self.app.show_orders()
+
     def set_mode(self, mode):
         """Переключили направление: свои кнопки услуг и свои наряды."""
         from services import directions as _directions
         self.mode = mode
+        self._show_wash_board()
         self._service_buttons_signature = None
         self.load_service_buttons()
         for order_id, widget in self.active_orders.items():

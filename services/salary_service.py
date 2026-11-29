@@ -468,12 +468,14 @@ class SalaryService:
         return self.distribute(order)
 
     def process_payment(self, order_id: int, payment_method: str, total_amount: float,
-                        cash_amount: float = None):
+                        cash_amount: float = None, deposit_amount: float = None):
         """
         Провести оплату и начислить зарплату.
 
         payment_method — cash, card или mixed: раздельно, тогда
-        cash_amount — сколько наличными, остальное картой.
+        cash_amount — сколько наличными, остальное картой. deposit — с
+        депозита заказчика наряда deposit_amount, остаток: cash_amount
+        наличными, что не хватило — картой.
 
         Возвращает список услуг, которые некому было начислить, —
         [{'name', 'base'}]. Пустой — всё разошлось по людям.
@@ -491,8 +493,8 @@ class SalaryService:
                 f"({order.total_amount:.2f} руб.). Повторная оплата невозможна."
             )
 
-        from models import PAY_CASH, PAY_CARD, PAY_MIXED
-        if payment_method not in (PAY_CASH, PAY_CARD, PAY_MIXED):
+        from models import PAY_CASH, PAY_CARD, PAY_MIXED, PAY_DEPOSIT
+        if payment_method not in (PAY_CASH, PAY_CARD, PAY_MIXED, PAY_DEPOSIT):
             raise ValueError("Неизвестный способ оплаты")
         if payment_method == PAY_MIXED:
             cash_amount = round(float(cash_amount or 0), 2)
@@ -500,8 +502,27 @@ class SalaryService:
                 raise ValueError(
                     f"Наличными — больше нуля и меньше {total_amount:.2f} руб.: "
                     f"остаток пойдёт картой")
+            deposit_amount = None
+        elif payment_method == PAY_DEPOSIT:
+            deposit_amount = round(float(deposit_amount or 0), 2)
+            cash_amount = round(float(cash_amount or 0), 2)
+            if not order.counterparty_uid:
+                raise ValueError("В наряде не выбран заказчик — с депозита платить некому")
+            if not 0 < deposit_amount <= round(total_amount, 2):
+                raise ValueError("С депозита — больше нуля и не больше суммы наряда")
+            if cash_amount < 0 or deposit_amount + cash_amount > round(total_amount, 2) + 0.004:
+                raise ValueError("Наличными — не больше того, что осталось после депозита")
+            # Наличные идут в кассу: без смены их некуда записать
+            from services.shift_service import ShiftService as _Shifts
+            if cash_amount > 0 and _Shifts(self.db).get_current_shift() is None:
+                raise ValueError("Откройте смену: наличные проходят через кассу")
+            from services.deposit_service import DepositService
+            have = DepositService(self.db).balance(order.counterparty_uid)
+            if deposit_amount > have + 0.004:
+                raise ValueError(f"На депозите {have:.2f} руб., а списать нужно {deposit_amount:.2f} руб.")
         else:
             cash_amount = None
+            deposit_amount = None
 
         # Мойка начисляется тому, кто её делал, — пока не выбрали, пробить
         # нельзя: зарплату было бы некому начислить
@@ -568,12 +589,27 @@ class SalaryService:
         order.paid_at = get_moscow_time()
         order.payment_method = payment_method
         order.cash_amount = cash_amount
+        order.deposit_amount = deposit_amount
+        if payment_method == PAY_DEPOSIT:
+            # Списание с депозита — тем же commit, что и оплата
+            from services.deposit_service import DepositService, DepositError
+            try:
+                DepositService(self.db).charge(order, deposit_amount)
+            except DepositError as e:
+                self.db.rollback()
+                raise ValueError(str(e))
         order.total_amount = total_amount
         order.consumables_amount = order_service.calculate_consumables(order_id)
         order.salary_base = order_service.calculate_salary_base(order_id)
         order.status = 'paid'
 
         self.db.commit()
+
+        # Мойка: оплатили без «Готово» — оплата ставит его сама: время
+        # окончания записано, пост свободен (решение владельца 14.11.2026)
+        from services.wash_timing import WashTiming, TireTiming
+        for timing in (TireTiming(self.db), WashTiming(self.db)):
+            timing.on_paid(order)
 
         # Склад включён — списать материалы по услугам и проданные товары
         try:

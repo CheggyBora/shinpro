@@ -121,8 +121,13 @@ class MainWindow:
         if self.orders_tab.mode != 'tire':
             self.appointments_tab.set_direction(self.orders_tab.mode)
         self.apply_mode()
+        # Сигналы из других потоков (сервер нового вида правит базу в своём
+        # потоке) — окно Tk выполняет у себя: Tk из чужого потока падает
+        import queue as _queue
+        self._from_threads = _queue.Queue()
+        self.root.after(300, self._drain_threads)
         from services import directions as _directions
-        _directions.ON_CHANGE = self.directions_changed
+        _directions.ON_CHANGE = lambda: self.in_main(self.directions_changed)
 
         # «Всё по машине» → «Создать наряд»
         import ui.car_info
@@ -157,13 +162,14 @@ class MainWindow:
         # сам, не дожидаясь расписания
         from services import sync_nudge
 
-        sync_nudge.set_runner(self.sync_soon_after)
+        sync_nudge.set_runner(lambda delay_ms, reason: self.in_main(
+            lambda: self.sync_soon_after(delay_ms, reason)))
 
         # Календарь и Telegram: правка в цеху уходит сразу, без ожидания
         from services import calendar_service, telegram_outbox
         self.telegram_running = None
-        calendar_service.ON_CHANGE = lambda: self.root.after(1500, self._start_live_sync)
-        telegram_outbox.ON_QUEUED = lambda: self.root.after(300, self._start_telegram)
+        calendar_service.ON_CHANGE = lambda: self.in_main(lambda: self.root.after(1500, self._start_live_sync))
+        telegram_outbox.ON_QUEUED = lambda: self.in_main(lambda: self.root.after(300, self._start_telegram))
 
     # ------------------------------------------------------------------
     # Живая очередь: места по QR (docs/live_queue.md)
@@ -188,6 +194,9 @@ class MainWindow:
 
     def _start_arrivals(self):
         """Спросить сервер, не сняли ли машину на телефон, — в своём потоке."""
+        # Новый вид — главное окно: машины с телефона спрашивают «Наряды» там
+        if getattr(self, 'new_look_main', False):
+            return False
         running = getattr(self, 'arrivals_running', None)
         if running is not None and running.is_alive():
             return False
@@ -229,6 +238,10 @@ class MainWindow:
         # покажется при следующем обмене
         open_dialog = getattr(self.orders_tab, 'create_dialog', None)
         if open_dialog is not None and open_dialog.winfo_exists():
+            return
+        # Новый вид — главное окно: машину с телефона показывают «Наряды»
+        # в новом виде, а не окно этого (спрятанного) экрана
+        if getattr(self, 'new_look_main', False):
             return
         arrival = fresh[0]
         seen.add(arrival['id'])
@@ -565,6 +578,89 @@ class MainWindow:
 
         delay = 30 * 1000 if first else INTERVAL_MINUTES * 60 * 1000
         self.root.after(delay, self._periodic_sync)
+
+    # ------------------------------------------------------------------
+    # Новый вид — главное окно (решение владельца 29.11.2026: «зачем нам
+    # старый вид»). Это окно остаётся «двигателем»: обмен с сервером,
+    # Telegram, очередь, автозакрытие смены — но на экране его нет.
+    # ------------------------------------------------------------------
+
+    def start_new_look_main(self):
+        """Открыть новый вид и спрятать это окно. Не вышло — остаёмся в этом."""
+        self.new_look_main = False
+        try:
+            opened = self.orders_tab.open_new_look()
+        except Exception as e:
+            log.error(f'Новый вид не открылся: {e}')
+            opened = None
+        if opened is None:
+            return False
+        self.new_look_main = True
+        self.root.withdraw()
+        self._new_look_started = __import__('time').monotonic()
+        self._new_look_empty_since = None
+        self.root.after(3000, self._watch_new_look)
+        log.info('Новый вид — главное окно; старое спрятано')
+        return True
+
+    def show_classic(self):
+        """Показать старое окно (новый вид не открылся)."""
+        self.new_look_main = False
+        self.root.deiconify()
+        self.root.lift()
+
+    def _watch_new_look(self):
+        """Закрыли окно нового вида — закрываем программу; не открылось — старое окно."""
+        import time
+        from webui import server
+        if not getattr(self, 'new_look_main', False):
+            return
+        now = time.monotonic()
+        if not server.ever_seen:
+            # За минуту страница так и не отозвалась — работаем в старом окне
+            if now - self._new_look_started > 60:
+                log.warning('Новый вид не отозвался за минуту — показываю старое окно')
+                self.show_classic()
+                return
+        elif server.pages_open() == 0:
+            # Переход между разделами — страница уходит и сразу приходит новая;
+            # закрываем, только если пусто дольше 10 секунд
+            if self._new_look_empty_since is None:
+                self._new_look_empty_since = now
+            elif now - self._new_look_empty_since > 10:
+                log.info('Окно нового вида закрыто — программа закрывается')
+                try:
+                    server.stop()
+                finally:
+                    self.root.destroy()
+                return
+        else:
+            self._new_look_empty_since = None
+        self.root.after(2000, self._watch_new_look)
+
+    def in_main(self, action):
+        """Выполнить в потоке окна: сразу, если мы в нём, иначе — на ближайшем такте."""
+        import threading
+        if threading.current_thread() is threading.main_thread():
+            return action()
+        self._from_threads.put(action)
+        return True   # поставлено в очередь окна
+
+    def _drain_threads(self):
+        import queue as _queue
+        while True:
+            try:
+                action = self._from_threads.get_nowait()
+            except _queue.Empty:
+                break
+            try:
+                action()
+            except Exception as e:
+                log.warning(f'Сигнал из другого потока не выполнился: {e}')
+        try:
+            self.root.after(300, self._drain_threads)
+        except tk.TclError:
+            pass   # окно закрыли
 
     def sync_soon_after(self, delay_ms, reason):
         """

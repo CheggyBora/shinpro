@@ -1,0 +1,252 @@
+// Общее для всех экранов нового вида: связь с программой, построение
+// элементов (только textContent — номер машины или имя не «ломают»
+// страницу), окна, подсказки, тема «День / Ночь».
+'use strict';
+
+const PARAMS = new URLSearchParams(location.hash.slice(1));
+const TOKEN = PARAMS.get('token') || '';
+
+// Название в кавычках, если своих нет: «Ромашка», но ООО «Ромашка»
+const qn = (name) => (/[«»"]/.test(name || '') ? name : `«${name}»`);
+function localGet(key) { try { return localStorage.getItem('rif.' + key); } catch (e) { return null; } }
+function localSet(key, value) { try { localStorage.setItem('rif.' + key, value); } catch (e) { /* без хранилища — не страшно */ } }
+
+// --- Тема: дневная и ночная смена ---------------------------------------
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+  const button = document.getElementById('themeBtn');
+  if (button) {
+    button.textContent = theme === 'dark' ? 'Ночь' : 'День';
+    button.setAttribute('aria-label', theme === 'dark' ? 'Ночная тема, включить дневную' : 'Дневная тема, включить ночную');
+  }
+}
+const startTheme = () => PARAMS.get('theme') || localGet('theme') || 'light';
+applyTheme(startTheme());
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  localSet('theme', next);
+  applyTheme(next);
+}
+// Другое окно (график) сменило тему — и здесь
+window.addEventListener('storage', (e) => { if (e.key === 'rif.theme') applyTheme(e.newValue); });
+
+// --- Пульс: программа живёт, пока открыта хоть одна страница ---------------
+const PAGE_ID = Math.random().toString(36).slice(2, 12);
+function ping() {
+  if (!TOKEN) return;
+  fetch(`/api/ping?page=${PAGE_ID}`, {headers: {'X-Token': TOKEN}}).catch(() => {});
+}
+ping();
+setInterval(ping, 15000);
+window.addEventListener('pagehide', () => {
+  try { navigator.sendBeacon(`/bye?t=${encodeURIComponent(TOKEN)}&page=${PAGE_ID}`); } catch (e) { /* не страшно */ }
+});
+window.addEventListener('pageshow', ping);
+
+// --- Связь с программой --------------------------------------------------
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, headers: {'X-Token': TOKEN, 'Content-Type': 'application/json'},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* пустой ответ */ }
+  if (!res.ok) throw new Error(data.error || 'Не получилось');
+  return data;
+}
+
+// --- Элементы ------------------------------------------------------------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false)
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const $ = (id) => document.getElementById(id);
+const money = (v) => Math.round(v).toLocaleString('ru-RU') + ' ₽';
+
+let toastTimer = null;
+function toast(text, error) {
+  const el = $('toast');
+  el.textContent = text;
+  el.className = 'toast' + (error ? ' err' : '');
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, error ? 6000 : 3000);
+}
+async function act(fn) {
+  try { return await fn(); } catch (e) { toast(e.message, true); return null; }
+}
+
+function openModal(title, body) {
+  $('modalTitle').textContent = title;
+  $('modalBody').replaceChildren(...[body].flat(Infinity).filter(Boolean));
+  $('modal').hidden = false;
+  // Фокус — в первое поле ввода, не на кнопку: Enter не должен сам нажать
+  // «Провести» или «Удалить»
+  const first = $('modalBody').querySelector('input:not([type=checkbox]):not([type=radio]), select, textarea');
+  if (first) first.focus();
+}
+function closeModal() { $('modal').hidden = true; }
+function setupModal() {
+  $('modalClose').addEventListener('click', closeModal);
+  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+  const theme = $('themeBtn');
+  if (theme) theme.addEventListener('click', toggleTheme);
+  applyTheme(startTheme());
+}
+
+// --- Шапка: разделы и направление (одинаковые на всех страницах) ------------
+// --- Шапка в две строки (владелец 29.11.2026) ------------------------------------
+// Сверху — название точки (из настроек, вместо «РИФ») и общие разделы.
+// Ниже — «Шиномонтаж | Мойка | Магазин» и разделы выбранного направления:
+// хранение и покраска только у шиномонтажа, у мойки свои, у магазина свои.
+const DIRECTION_TITLES = {tire: 'Шиномонтаж', wash: 'Мойка', shop: 'Магазин'};
+let navData = null;
+const navState = {current: '', mode: null, onChange: null, title: null};
+
+// Страница сообщает своё направление и что делать, когда его переключили
+function drawMode(enabled, mode, onChange) {
+  if (mode) navState.mode = mode;
+  navState.onChange = onChange || null;
+  if (navData) drawNavRows();
+}
+
+async function drawNav(current, mode) {
+  navState.current = current;
+  if (mode) navState.mode = mode;
+  if (!navData) {
+    const data = await act(() => api('GET', '/api/pages'));
+    navData = data || {brand: 'РИФ', common: [], directions: []};
+  }
+  drawNavRows();
+}
+
+function navHref(path, mode, extra) {
+  return `${path}#token=${encodeURIComponent(TOKEN)}` + (mode ? `&mode=${mode}` : '') + (extra ? `&${extra}` : '');
+}
+
+// Где мы: «Товары» магазина — это склад с отбором «Магазин»
+function navCurrentKey() {
+  if (navState.current === 'Склад' && PARAMS.get('direction') === 'shop') return 'Товары';
+  return navState.current;
+}
+
+function navActiveDirection() {
+  const dirs = navData.directions;
+  const key = navCurrentKey();
+  if (key === 'Магазин' || key === 'Товары') return 'shop';
+  const wanted = navState.mode || localGet('mode') || 'tire';
+  if (dirs.some((d) => d.key === wanted && d.key !== 'shop')) return wanted;
+  const first = dirs.find((d) => d.key !== 'shop');
+  return first ? first.key : (dirs[0] ? dirs[0].key : 'tire');
+}
+
+function navRow2() {
+  let row = $('top2');
+  if (!row) {
+    row = h('div', {class: 'top2', id: 'top2'}, h('nav', {class: 'nav nav2', id: 'nav2', 'aria-label': 'Разделы направления'}));
+    document.querySelector('.top').after(row);
+  }
+  const seg = $('mode');
+  if (seg && seg.parentElement !== row) row.prepend(seg);
+  return row;
+}
+
+function drawNavRows() {
+  const data = navData;
+  // Название точки вместо «РИФ»: в шапке и в заголовке окна
+  const brand = document.querySelector('.top .brand');
+  if (brand) brand.textContent = data.brand;
+  if (navState.title === null) navState.title = document.title;
+  document.title = navState.title.replace('РИФ', data.brand);
+  const key = navCurrentKey();
+  const active = navActiveDirection();
+  // Верхняя строка — общее
+  const link = (s, mode, extra) => h('a', {href: navHref(s.path, mode, extra), class: s.title === key || s.key === key ? 'on' : null,
+    'aria-current': s.title === key || s.key === key ? 'page' : null,
+    onclick: (e) => { if (s.title === key) e.preventDefault(); else if (mode) localSet('mode', mode); }}, s.title);
+  const common = data.common.map((s) => link(s, null, ''));
+  if (key === 'Товары') for (const a of common) if (a.textContent === 'Склад') { a.classList.remove('on'); a.removeAttribute('aria-current'); }
+  fitNav($('nav'), common);
+  // Нижняя строка — направление и его разделы
+  const row = navRow2();
+  const seg = $('mode');
+  const dirs = data.directions;
+  if (seg) {
+    seg.hidden = dirs.length < 2;
+    seg.replaceChildren(...dirs.map((d) => h('button', {type: 'button', 'data-dir': d.key, 'aria-pressed': String(d.key === active),
+      onclick: () => switchDirection(d)}, d.title)));
+  }
+  const dir = dirs.find((d) => d.key === active) || {items: []};
+  const items = dir.items.map((s) => h('a', {href: navHref(s.path, dir.key, s.extra),
+    class: s.title === key || (s.key === key && key !== 'Склад') ? 'on' : null,
+    'aria-current': s.title === key || (s.key === key && key !== 'Склад') ? 'page' : null,
+    onclick: (e) => { if (s.title === key || (s.key === key && key !== 'Склад')) e.preventDefault(); else localSet('mode', dir.key); }}, s.title));
+  $('nav2').replaceChildren(...items);
+  row.hidden = !dirs.length;
+}
+
+// Переключили направление: раздел есть и там (Наряды, Запись, Прайс) —
+// остаёмся; общий раздел — остаёмся; иначе — в первый раздел направления
+function switchDirection(d) {
+  const key = navCurrentKey();
+  const active = navActiveDirection();
+  if (d.key === active) return;
+  const first = d.items[0];
+  if (d.key === 'shop') { location.href = navHref(first.path, null, first.extra); return; }
+  localSet('mode', d.key);
+  const here = d.items.some((s) => s.key === key || s.title === key);
+  const common = navData.common.some((s) => s.title === key);
+  if ((here || common) && active !== 'shop' && navState.onChange) {
+    navState.mode = d.key;
+    navState.onChange(d.key);
+    drawNavRows();
+    return;
+  }
+  if (common) { navState.mode = d.key; drawNavRows(); return; }
+  location.href = navHref(first.path, d.key, first.extra);
+}
+
+// Верхняя строка не влезла — хвост под «Ещё ▾»; текущий раздел всегда на виду
+function fitNav(nav, links) {
+  nav.replaceChildren(...links);
+  const fits = () => nav.scrollWidth <= nav.clientWidth + 1;
+  if (fits()) return;
+  const menu = h('div', {class: 'nav-menu', hidden: true, role: 'menu'});
+  const button = h('button', {type: 'button', class: 'nav-more-btn', 'aria-haspopup': 'menu',
+    onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; }}, 'Ещё ▾');
+  nav.append(h('div', {class: 'nav-more'}, button, menu));
+  const moved = [];
+  for (let i = links.length - 1; i >= 0 && !fits(); i--) {
+    if (links[i].classList.contains('on')) continue;
+    moved.unshift(links[i]);
+    links[i].remove();
+  }
+  menu.replaceChildren(...moved);
+  if (moved.some((a) => a.classList.contains('on'))) button.classList.add('on');
+}
+document.addEventListener('click', () => { for (const m of document.querySelectorAll('.nav-menu')) m.hidden = true; });
+
+// Вопрос «да / нет» в своём окне (вместо системного confirm)
+function confirmModal(title, text, okText, danger) {
+  return new Promise((resolve) => {
+    let done = false;
+    let watch = null;
+    const finish = (value) => { if (!done) { done = true; clearInterval(watch); closeModal(); resolve(value); } };
+    openModal(title, [h('p', {style: 'margin:0 0 6px'}, text),
+      h('div', {class: 'acts2'},
+        h('button', {type: 'button', class: 'btn lg', onclick: () => finish(false)}, 'Нет'),
+        h('button', {type: 'button', class: 'btn lg ' + (danger ? 'danger' : 'accent'), onclick: () => finish(true)}, okText))]);
+    // Закрыли крестиком или Esc — значит «нет»
+    watch = setInterval(() => { if ($('modal').hidden) finish(false); }, 200);
+  });
+}
+const DAY_NAMES = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];

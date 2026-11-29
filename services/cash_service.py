@@ -144,7 +144,14 @@ class CashService:
         for o in self.paid_orders(shift):
             cash = o.cash_part
             plate = o.car.license_plate if o.car else ''
-            if not cash:
+            if o.deposit_part:
+                text = f'с депозита {money(o.deposit_part)}'
+                if cash:
+                    text += f' + наличными {money(cash)}'
+                if o.card_part:
+                    text += f' + картой {money(o.card_part)}'
+                text += ' — в кассу только наличные' if cash else ' — в кассу не идёт'
+            elif not cash:
                 text = 'оплата картой — в кассу не идёт'
             elif o.card_part:
                 text = f'наличными {money(cash)} + картой {money(o.card_part)} — в кассу только наличные'
@@ -242,6 +249,10 @@ class CashService:
         """Отменить ошибочный ордер: проводим обратный, оба остаются."""
         if row.reverses_id:
             raise CashError('Это уже отмена — отменять её нельзя')
+        from services.deposit_service import DepositService
+        if DepositService(self.db).cash_order_locked(row):
+            raise CashError('Это ордер депозита заказчика — из кассы его не отменить. '
+                            'Ошиблись с пополнением — «Вернуть с депозита» в «Депозитах»')
         if self.db.query(CashOrder).filter(CashOrder.reverses_id == row.id).first():
             raise CashError(f'Ордер №{row.number} уже отменён')
         shift = self.current_shift()

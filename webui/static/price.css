@@ -1,0 +1,136 @@
+/* Раздел «Прайс»: вход по PIN, сверху кнопки раздела, ряд типа машины и
+   действий, цены хранения, таблица цен. Мойка — своя таблица по классам. */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.pr-grow{flex:1 1 auto}
+
+/* Вход */
+.pr-login{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:20px}
+.pr-login-card{width:min(380px,100%);padding:28px 28px 24px;display:flex;flex-direction:column;align-items:stretch;gap:12px;text-align:center}
+.pr-login-card h1{margin:0;font-size:22px;font-weight:800}
+.pr-login-card p{margin:0 0 6px}
+.pr-pin{height:var(--h-lg);font-size:22px;text-align:center;letter-spacing:.3em}
+
+/* Раздел */
+.pr-main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:14px 20px 16px}
+.pr-head{flex:none;display:flex;align-items:center;gap:12px;min-width:0}
+.pr-head h1{margin:0;font-size:20px;font-weight:800;white-space:nowrap}
+.pr-head-acts{margin-left:auto;display:flex;gap:var(--gap);flex:none}
+.pr-main > .banner{flex:none}
+.pr-page{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.pr-bar{flex:none;display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap}
+.pr-search{width:240px}
+
+/* Цены хранения */
+.pr-storage{flex:none;padding:12px 16px 14px}
+.pr-storage h2{margin:0 0 10px;font-size:15px;font-weight:800}
+.pr-storage-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 18px}
+.pr-st{display:flex;align-items:center;gap:8px;min-width:0}
+.pr-st label{width:34px;flex:none;font-weight:600;color:var(--ink2)}
+.pr-st .field{flex:0 1 110px;min-width:0;width:110px}
+@media (min-width:1800px){.pr-storage-grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:8px 14px}.pr-st .field{flex-basis:96px}}
+.pr-num{text-align:right;font-variant-numeric:tabular-nums}
+.field.pr-mod,.pr-cell.pr-mod{background:var(--accent-bg);color:var(--accent-text);font-weight:700}
+.field.pr-mod{border-color:var(--accent-line)}
+
+/* Таблицы */
+.pr-tablebox{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.pr-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.pr-table{font-variant-numeric:tabular-nums}
+.pr-table th:first-child,.pr-table td:first-child{padding-left:16px}
+.pr-table .pr-name{width:30%;min-width:220px;white-space:normal}
+.pr-wash .pr-name{width:34%}
+.pr-props .pr-name,.pr-audit .pr-name{width:auto}
+.pr-table td.pr-name{font-weight:600}
+.pr-nm{overflow-wrap:anywhere}
+.pr-table .num{min-width:64px}
+.pr-cell{cursor:text}
+.pr-cell:hover{box-shadow:inset 0 0 0 1px var(--accent-line)}
+.pr-flat{text-align:center}
+.pr-cell{position:relative}
+.pr-cell.pr-editing{color:transparent}
+.pr-cell-input{position:absolute;inset:4px 3px;width:calc(100% - 6px);min-width:0;border:1px solid var(--accent);border-radius:6px;background:var(--card);
+  color:var(--ink);padding:0 6px;text-align:right;font:inherit;font-weight:700;outline:none}
+.pr-tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;background:var(--track);color:var(--muted);
+  font-size:11px;font-weight:600;white-space:nowrap;vertical-align:1px}
+.pr-more-col{width:44px;padding:4px 8px !important;text-align:center}
+.pr-more{width:28px;height:28px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.pr-more:hover,.pr-more:focus-visible{background:var(--hover);color:var(--ink)}
+.pr-empty{margin:0;padding:28px 16px;text-align:center;color:var(--muted)}
+.pr-foot{flex:none;margin:0;padding:8px 16px;border-top:1px solid var(--line2);font-size:12px}
+.pr-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0;box-shadow:0 0 0 1px var(--line)}
+.pr-dot-goods{background:transparent;border:1.5px solid var(--muted)}
+.pr-wash .num{min-width:150px}
+.pr-wash td.num b{font-weight:700}
+
+/* Меню строки */
+.pr-menu{position:fixed;z-index:12;min-width:240px;background:var(--card);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 12px 30px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column}
+.pr-menu button{height:var(--h);border:0;background:none;color:var(--ink);text-align:left;padding:0 12px;border-radius:8px;cursor:pointer;font-weight:500}
+.pr-menu button:hover,.pr-menu button:focus-visible{background:var(--hover);outline:none}
+.pr-menu button[data-act="delete"]{color:var(--bad-text)}
+.pr-menu hr{border:0;border-top:1px solid var(--line2);margin:4px 2px}
+
+/* Окна */
+.modal.pr-md{width:min(760px,100%)}
+.modal.pr-lg{width:min(1180px,100%);max-height:min(860px,92vh)}
+.pr-modal2{z-index:15}
+.pr-text{margin:0;font-size:13px;line-height:1.45}
+.pr-note{margin:0;font-size:12px;color:var(--muted);line-height:1.4}
+.pr-acts{margin-top:6px}
+.form > .seg{justify-self:start}
+.form > label.pr-check{color:var(--ink);font-size:14px;white-space:normal}
+.pr-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap;color:var(--ink)}
+.pr-check input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.pr-inline{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+.pr-inline .field{width:96px}
+.pr-inline .pr-short{width:72px}
+.pr-inline .pr-check{margin-right:8px}
+.pr-box{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--sub)}
+.pr-box.pr-inline{flex-direction:row}
+.pr-radii{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 10px;width:100%}
+.pr-radius{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pr-radius span{font-size:12px;color:var(--muted);font-weight:600}
+.pr-radius .field{width:100%;min-width:0}
+.pr-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:46vh}
+.pr-list-row{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line2)}
+.pr-list-row:last-child{border-bottom:0}
+.pr-list-row span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+.pr-props-box{border:1px solid var(--line);border-radius:12px;min-height:160px}
+.pr-props .pr-c{text-align:center}
+.pr-props td.pr-name{min-width:200px}
+.pr-edit{cursor:pointer}
+.pr-edit:hover{box-shadow:inset 0 0 0 1px var(--accent-line)}
+.pr-edit:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pr-diff{color:var(--warn-text);font-style:italic}
+.pr-audit td.pr-wrap{white-space:normal;min-width:320px;overflow-wrap:anywhere}
+.pr-audit td:first-child{width:130px}
+.pr-audit td:nth-child(2){width:190px;white-space:normal}
+.pr-pin-sm{letter-spacing:.2em}
+
+/* Окно услуги мойки: цена и минуты по классу, цвет */
+.pr-wform{display:flex;flex-direction:column;gap:12px}
+.pr-wgrid{display:grid;grid-template-columns:minmax(0,1fr) 130px 110px;gap:8px 12px;align-items:center}
+.pr-wh{font-size:12px;font-weight:600;color:var(--muted)}
+.pr-wgrid > span:not(.pr-wh){font-weight:600}
+.pr-colors{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pr-swatches{display:flex;gap:8px;flex-wrap:wrap}
+.pr-sw{width:30px;height:30px;border-radius:8px;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0}
+.pr-sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--ink)}
+.pr-sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Ноутбук 1366×768: плотнее, ничего не обрезается */
+@media (max-width:1400px){
+  .pr-main{padding:10px 14px 12px;gap:10px}
+  .pr-page{gap:10px}
+  .pr-search{width:190px}
+  .pr-storage{padding:10px 14px 12px}
+  .pr-storage h2{margin-bottom:8px}
+  .pr-table .num{min-width:54px}
+  .pr-table th,.pr-table td{padding-left:8px;padding-right:8px}
+  .pr-wash .num{min-width:130px}
+}
+@media (max-height:800px){
+  .pr-table td{padding-top:7px;padding-bottom:7px}
+  .pr-storage-grid{gap:6px 16px}
+}

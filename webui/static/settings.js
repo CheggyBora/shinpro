@@ -1,0 +1,1325 @@
+// Раздел «Настройки» в новом виде. Раскладка — как в старом окне: вход по
+// ПИН, слева разделы двумя группами («Эта точка», «Программа и связь»),
+// справа выбранный раздел; снизу «Сохранить» для полей, которые в старом окне
+// ждали этой кнопки. Галочки и списки сохраняются сразу. Выключено — не видно.
+'use strict';
+
+const NEED_PIN = 'Введите ПИН администратора';
+const FORM_PAGES = ['company', 'shift', 'print', 'sync', 'verify', 'tire_queue', 'tire_orders', 'tire_storage'];
+const st = {key: null, d: null, page: PARAMS.get('page') || localGet('settings.page') || 'company', form: {}, saved: {},
+  secrets: {}, bad: new Set(), party: {dir: 'tire', uid: null, q: '', data: null, list: null}, roleId: null,
+  role: null, sel: {}, searchQ: ''};
+
+// --- Ключ входа: живёт, пока открыта вкладка ------------------------------------------
+function sessionGet(k) { try { return sessionStorage.getItem('rif.' + k); } catch (e) { return null; } }
+function sessionSet(k, v) { try { if (v === null) sessionStorage.removeItem('rif.' + k); else sessionStorage.setItem('rif.' + k, v); } catch (e) { /* спросим ПИН снова */ } }
+function setKey(key) { st.key = key; sessionSet('settings.key', key); }
+
+async function sapi(method, path, body) {
+  try {
+    if (method === 'GET') return await api('GET', path + (path.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(st.key || ''));
+    return await api(method, path, Object.assign({key: st.key}, body || {}));
+  } catch (e) {
+    if (e.message === NEED_PIN) { setKey(null); showLogin(); }
+    throw e;
+  }
+}
+const enc = encodeURIComponent;
+function debounce(fn, ms) { let t = null; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+// --- Окна: размер под содержимое, второе окно поверх первого ------------------------
+function sized(size) {
+  const m = $('modal').querySelector('.modal');
+  m.classList.remove('st-md', 'st-lg');
+  if (size) m.classList.add(size);
+}
+function openSt(title, body, size) { sized(size); openModal(title, body); }
+function openModal2(title, body) {
+  $('modal2Title').textContent = title;
+  $('modal2Body').replaceChildren(...[body].flat(Infinity).filter(Boolean));
+  $('modal2').hidden = false;
+  const first = $('modal2Body').querySelector('input, select, button');
+  if (first) { first.focus(); if (first.select) first.select(); }
+}
+function closeModal2() { $('modal2').hidden = true; }
+$('modal2Close').addEventListener('click', closeModal2);
+$('modal2').addEventListener('click', (e) => { if (e.target === $('modal2')) closeModal2(); });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('modal2').hidden) { e.stopImmediatePropagation(); closeModal2(); }
+}, true);
+
+// «Да / нет»: поверх окна — во втором окне, иначе в обычном
+function ask(title, text, okText, danger) {
+  if ($('modal').hidden) { sized(null); return confirmModal(title, text, okText, danger); }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; closeModal2(); resolve(v); } };
+    openModal2(title, [h('p', {class: 'st-text'}, text), h('div', {class: 'acts2'},
+      h('button', {type: 'button', class: 'btn lg', onclick: () => finish(false)}, 'Нет'),
+      h('button', {type: 'button', class: 'btn lg ' + (danger ? 'danger' : 'accent'), onclick: () => finish(true)}, okText))]);
+    const watch = setInterval(() => { if ($('modal2').hidden) { clearInterval(watch); finish(false); } }, 200);
+  });
+}
+// Название одной строкой (вместо системного окна ввода)
+function askText(title, label, value, okText, note) {
+  const second = !$('modal').hidden;
+  return new Promise((resolve) => {
+    let done = false;
+    const close = second ? closeModal2 : closeModal;
+    const finish = (v) => { if (!done) { done = true; close(); resolve(v); } };
+    const input = h('input', {class: 'field', value: value || '', maxlength: 200, autocomplete: 'off', 'aria-label': label});
+    const body = h('form', {class: 'form', onsubmit: (e) => { e.preventDefault(); finish(input.value); }},
+      h('label', {}, label), input, note ? h('span', {class: 'hint'}, note) : null,
+      h('div', {class: 'acts2 full st-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: () => finish(null)}, 'Отмена'),
+        h('button', {type: 'submit', class: 'btn lg accent'}, okText || 'Сохранить')));
+    if (second) openModal2(title, body); else { sized(null); openModal(title, body); }
+    input.focus(); input.select();
+    const box = second ? $('modal2') : $('modal');
+    const watch = setInterval(() => { if (box.hidden) { clearInterval(watch); finish(null); } }, 200);
+  });
+}
+function info(title, lines) {
+  openSt(title, [h('div', {class: 'st-lines'}, [lines].flat().map((t) => h('p', {class: 'st-text'}, t))),
+    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Понятно'))]);
+}
+
+// --- Мелкие элементы ----------------------------------------------------------------
+const hint = (text) => text ? h('p', {class: 'st-hint'}, text) : null;
+function card(block, title, ...kids) {
+  return h('section', {class: 'card st-card', id: `b-${st.page}-${block}`}, h('h2', {}, title), ...kids);
+}
+function check(label, checked, onchange, attrs) {
+  const box = h('input', Object.assign({type: 'checkbox', checked: checked || null, onchange: (e) => onchange(e.target.checked, e.target)}, attrs || {}));
+  return h('label', {class: 'st-check' + (attrs && attrs.disabled ? ' off' : '')}, box, h('span', {}, label));
+}
+function seg(options, value, onPick, label) {
+  return h('div', {class: 'seg st-seg', role: 'group', 'aria-label': label || null}, options.map(([k, t]) =>
+    h('button', {type: 'button', 'aria-pressed': String(k === value), onclick: () => { if (k !== value) onPick(k); }}, t)));
+}
+function line(label, ...kids) { return h('div', {class: 'st-line'}, h('span', {class: 'st-label'}, label), ...kids); }
+const btn = (text, onclick, cls, attrs) => h('button', Object.assign({type: 'button', class: 'btn' + (cls ? ' ' + cls : ''), onclick}, attrs || {}), text);
+const btns = (...kids) => h('div', {class: 'st-btns'}, ...kids);
+
+// Поля под «Сохранить»: значение живёт в st.form, страница перерисовывается без потерь
+function fieldOf(key, attrs) {
+  const el = h('input', Object.assign({class: 'field' + (st.bad.has(key) ? ' st-bad' : ''), id: 'f-' + key,
+    value: st.form[key] ?? '', autocomplete: 'off', 'aria-label': (st.d.labels[key] || [])[1] || null,
+    oninput: (e) => { st.form[key] = e.target.value; st.bad.delete(key); e.target.classList.remove('st-bad'); markDirty(); }}, attrs || {}));
+  return el;
+}
+const numOf = (key) => fieldOf(key, {class: 'field st-num' + (st.bad.has(key) ? ' st-bad' : ''), inputmode: 'numeric'});
+const timeOf = (key) => fieldOf(key, {class: 'field st-num' + (st.bad.has(key) ? ' st-bad' : ''), placeholder: 'ЧЧ:ММ'});
+function flagOf(key, label) {
+  return check(label, !!st.form[key], (v) => { st.form[key] = v; markDirty(); });
+}
+function selectOf(key, values) {
+  const list = values.includes(st.form[key]) || !st.form[key] ? values : [st.form[key], ...values];
+  return h('select', {class: 'field st-select', id: 'f-' + key, 'aria-label': (st.d.labels[key] || [])[1] || null,
+    onchange: (e) => { st.form[key] = e.target.value; markDirty(); }},
+  list.map((v) => h('option', {value: v, selected: v === st.form[key] || null}, v)));
+}
+// Сетка «подпись — короткое поле»
+function grid(rows) {
+  return h('div', {class: 'st-grid'}, rows.map(([key, el, label]) =>
+    [h('label', {for: 'f-' + key}, label || (st.d.labels[key] || [])[1] || key), el]));
+}
+
+// Список с выбором одной строки
+function listBox(items, selected, onSelect, opts) {
+  opts = opts || {};
+  const box = h('div', {class: 'st-list' + (opts.cls ? ' ' + opts.cls : ''), role: 'listbox', 'aria-label': opts.label || null});
+  if (!items.length) box.append(h('p', {class: 'st-empty'}, opts.empty || 'Пусто'));
+  for (const raw of items) {
+    const it = typeof raw === 'string' ? {value: raw, text: raw} : raw;
+    const value = it.value, text = it.text;
+    box.append(h('button', {type: 'button', class: 'st-item', role: 'option', 'aria-selected': String(value === selected),
+      onclick: () => onSelect(value), ondblclick: opts.dbl ? () => opts.dbl(value) : null},
+    h('span', {class: 'st-item-t'}, text), it.sub ? h('span', {class: 'st-item-s'}, it.sub) : null));
+  }
+  return box;
+}
+
+// --- Изменения и «Сохранить» --------------------------------------------------------
+function dirty() {
+  if (Object.values(st.secrets).some((s) => s.touched)) return true;
+  return Object.keys(st.form).some((k) => String(st.form[k]) !== String(st.saved[k]));
+}
+function markDirty() {
+  const d = dirty();
+  $('saveBtn').classList.toggle('accent', d);
+  $('saveBtn').textContent = d ? 'Сохранить изменения' : 'Сохранить';
+}
+function barNote() {
+  $('barNote').textContent = FORM_PAGES.includes(st.page)
+    ? 'Поля — кнопкой «Сохранить». Галочки и списки сохраняются сразу.'
+    : 'Правки в этом разделе сохраняются сразу.';
+}
+
+async function saveAll(createFolder) {
+  const secrets = {};
+  for (const [name, s] of Object.entries(st.secrets)) if (s.touched) secrets[name] = s.value;
+  const res = await act(() => sapi('POST', '/api/settings/save',
+    {values: st.form, secrets, create_folder: createFolder === undefined ? null : createFolder}));
+  if (!res) return;
+  if (res.ask_folder) {
+    const yes = await ask('Папка не найдена', `Папки «${res.ask_folder}» нет. Создать её?`, 'Создать');
+    return saveAll(yes);
+  }
+  const problems = res.problems || [];
+  const keep = {};
+  st.bad = new Set();
+  for (const p of problems) {
+    for (const k of [p.key, ...p.also]) { st.bad.add(k); keep[k] = st.form[k]; }
+  }
+  st.secrets = {};
+  await reload(false, true);
+  Object.assign(st.form, keep);
+  if (!problems.length) {
+    st.bad = new Set();
+    drawPage();
+    toast(res.message);
+    return;
+  }
+  const first = problems[0];
+  st.page = first.page || st.page;
+  drawSide();
+  drawPage();
+  const el = $('f-' + first.key);
+  if (el) { el.scrollIntoView({block: 'center'}); el.focus(); }
+  info('Сохранено не всё', [res.message, ...problems.map((p) => `• ${p.page_title ? p.page_title + ' → ' : ''}${p.title}: ${p.text}`),
+    'Поправьте поля, подсвеченные красным, и нажмите «Сохранить» ещё раз.']);
+}
+$('saveBtn').addEventListener('click', () => saveAll());
+
+// --- Загрузка ----------------------------------------------------------------------
+// fresh — взять поля с сервера целиком (после «Сохранить»); иначе несохранённые правки остаются
+async function reload(redraw = true, fresh = false) {
+  const d = await act(() => sapi('GET', '/api/settings/state'));
+  if (!d) return false;
+  const old = st.form;
+  st.d = d;
+  const next = Object.assign({}, d.form);
+  if (!fresh) for (const k of Object.keys(old)) if (String(old[k]) !== String(st.saved[k])) next[k] = old[k];
+  st.saved = Object.assign({}, d.form);
+  st.form = next;
+  st.page = resolvePage(st.page);
+  if (redraw) { drawSide(); drawPage(); }
+  markDirty();
+  return true;
+}
+// Действие, после которого страница перечитывает себя
+async function run(method, path, body, okText) {
+  const res = await act(() => sapi(method, path, body));
+  if (!res) { await reload(); return null; }
+  if (okText || res.message) toast(okText || res.message);
+  await reload();
+  return res;
+}
+
+function drawHeader() {
+  drawMode([], 'tire', () => {});
+  drawNav('Настройки', localGet('mode') || 'tire');
+}
+
+function drawSide() {
+  const box = $('pages');
+  if (st.searchQ) return drawHits();
+  box.replaceChildren(...st.d.groups.map((g) => h('div', {class: 'st-group'},
+    h('div', {class: 'st-group-t'}, g.title),
+    g.pages.map((p) => h('button', {type: 'button', class: 'st-page', 'aria-current': p.key === st.page ? 'page' : null,
+      onclick: () => go(p.key)}, p.title)))));
+}
+let hits = [];
+function drawHits() {
+  const box = $('pages');
+  if (!hits.length) { box.replaceChildren(h('p', {class: 'st-empty'}, 'Ничего не нашлось — попробуйте по-другому')); return; }
+  box.replaceChildren(h('div', {class: 'st-group'}, h('div', {class: 'st-group-t'}, 'Найдено'),
+    hits.map((r) => h('button', {type: 'button', class: 'st-page st-hitrow', onclick: () => go(r.page, r.block)},
+      h('span', {}, r.title), h('span', {class: 'st-item-s'}, r.page_title)))));
+}
+$('search').addEventListener('input', debounce(async () => {
+  st.searchQ = $('search').value.trim();
+  if (!st.searchQ) { drawSide(); return; }
+  const res = await act(() => sapi('GET', '/api/settings/search?q=' + enc(st.searchQ)));
+  hits = res ? res.rows : [];
+  drawSide();
+}, 200));
+
+// Прежние адреса разделов (page=intake и т. п.) — на новые места; раздел скрыт — первый видимый
+function movedPage(page, block) {
+  const moved = (st.d && st.d.moved) || {};
+  const to = moved[page];
+  return to ? (to[block || ''] || to[''] || page) : page;
+}
+function resolvePage(page, block) {
+  const pages = st.d.groups.flatMap((g) => g.pages);
+  const has = (key) => pages.some((p) => p.key === key);
+  // Куда переехало: одно место или несколько (контрагенты — первый видимый из направлений)
+  const target = [movedPage(page, block)].flat().find(has);
+  return target || pages[0].key;
+}
+function go(page, block) {
+  st.page = resolvePage(page, block);
+  localSet('settings.page', st.page);
+  drawSide();
+  drawPage();
+  if (block) {
+    const el = $(`b-${st.page}-${block}`);
+    if (el) {
+      el.scrollIntoView({block: 'start'});
+      el.classList.add('st-hit');
+      setTimeout(() => el.classList.remove('st-hit'), 1600);
+    }
+  } else $('scroll').scrollTop = 0;
+}
+
+function drawPage() {
+  const page = st.d.groups.flatMap((g) => g.pages).find((p) => p.key === st.page);
+  const draw = PAGES[st.page];
+  $('content').replaceChildren(h('div', {class: 'st-title'}, h('h1', {}, page.title), h('p', {class: 'muted'}, page.about)),
+    ...[draw()].flat(Infinity).filter(Boolean));
+  barNote();
+}
+const shown = (block) => (st.d.visible[st.page] || []).includes(block);
+
+// --- Что работает ------------------------------------------------------------------
+function pageWhat() {
+  const w = st.d.what;
+  const setDir = (tire, wash) => run('POST', '/api/settings/directions', {tire, wash});
+  const sw = (name, value) => run('POST', '/api/settings/switch', {name, value});
+  return [
+    card('directions', 'Что работает на этом объекте',
+      hint('Шиномонтаж, мойка или оба. Когда работают оба, сверху в программе появляется переключатель «Шиномонтаж | Мойка». Сохраняется сразу.'),
+      h('div', {class: 'st-checks'},
+        check('Шиномонтаж', w.tire, (v) => setDir(v, w.wash)),
+        check('Мойка', w.wash, (v) => setDir(w.tire, v)),
+        check('Магазин — продажа товаров (аксессуары и т. п.)', w.shop, (v) => sw('shop', v))),
+      hint('Включено — сверху появляется «Магазин»: карточки товаров с фото, продажа без машины, а в любом наряде — «+ Товар из магазина». Остатки магазина ведутся всегда. Кому с продаж — в «Магазин → Продажи и зарплата».')),
+    card('stock', 'Склад',
+      check('Вести склад: остатки товаров и материалов', w.stock, (v) => sw('stock', v)),
+      hint('Включено — появляется раздел «Склад». При оплате наряда списываются проданные товары и материалы по услугам, при полном возврате — возвращаются. Остаток может уйти в минус: главному придёт сообщение в Telegram.'),
+      line('Если товара нет на складе:', seg([['warn', 'продавать с предупреждением'], ['block', 'не давать продать']],
+        w.stock_negative, (v) => sw('stock_negative', v), 'Если товара нет на складе'))),
+    card('photo', 'Наряд по фото машины',
+      h('div', {class: 'st-checks'}, [['tire', 'Шиномонтаж'], ['wash', 'Мойка']].filter(([d]) => w[d]).map(([d, t]) =>
+        check(`${t}: QR, номер по фото и обложка наряда`, w.photo[d], (v) => sw('photo_' + d, v)))),
+      hint('Включено — рядом с «Создать наряд» кнопка «QR»: телефон снимает машину, номер читается сам, наряд получает обложку. Выключено — кнопки нет, телефон это направление не предлагает, обложка не видна.')),
+  ];
+}
+
+// --- Приём машин -------------------------------------------------------------------
+// Поле, которое сохраняется само, когда из него ушли (Enter или Tab)
+function liveField(value, save, attrs) {
+  let last = String(value ?? '');
+  const el = h('input', Object.assign({class: 'field st-num', value: last, autocomplete: 'off'}, attrs || {}));
+  const commit = async () => {
+    if (el.value.trim() === last) return;
+    const res = await act(() => save(el.value.trim()));
+    if (!res) { el.classList.add('st-bad'); return; }
+    el.classList.remove('st-bad');
+    if (res.value !== undefined && res.value !== '') el.value = res.value;
+    last = el.value.trim();
+    reload(false).then(() => { const n = $('queueNote'); if (n && st.d.queue) n.textContent = st.d.queue.note; });
+  };
+  el.addEventListener('change', commit);
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
+  return el;
+}
+function kitBox(assembled, title) {
+  const names = st.d.queue.kits[assembled ? 'assembled' : 'tires'];
+  const sk = 'kit' + (assembled ? 1 : 0);
+  return h('div', {class: 'st-col'}, h('div', {class: 'st-col-t'}, `${title} — услуги в наряд`),
+    listBox(names, st.sel[sk], (v) => { st.sel[sk] = v; drawPage(); }, {label: title, empty: 'Ничего не ставится'}),
+    btns(btn('Добавить из прайса', () => pickFromPrice(`/api/settings/queue/names?assembled=${assembled ? 1 : 0}`,
+      (add) => run('POST', '/api/settings/queue/kit', {assembled, add}))),
+    btn('Убрать', () => {
+      if (!st.sel[sk] || !names.includes(st.sel[sk])) { toast('Выберите услугу в списке'); return; }
+      run('POST', '/api/settings/queue/kit', {assembled, remove: st.sel[sk]});
+    })));
+}
+async function pickFromPrice(path, onAdd) {
+  const res = await act(() => sapi('GET', path));
+  if (!res) return;
+  if (!res.names.length) { toast('Все услуги прайса уже в списке'); return; }
+  const picked = new Set();
+  const search = h('input', {class: 'field', type: 'search', placeholder: 'Поиск услуги', autocomplete: 'off', 'aria-label': 'Поиск услуги'});
+  const list = h('div', {class: 'st-list st-picks'});
+  const draw = (names) => {
+    list.replaceChildren(...(names.length ? names.map((n) =>
+      check(n, picked.has(n), (v) => { if (v) picked.add(n); else picked.delete(n); }))
+      : [h('p', {class: 'st-empty'}, 'Ничего не нашлось — попробуйте по-другому')]));
+  };
+  // Поиск умный — как везде в программе: опечатки, раскладка (services/search_service)
+  search.addEventListener('input', debounce(async () => {
+    const r = await act(() => sapi('GET', path + (path.includes('?') ? '&' : '?') + 'q=' + enc(search.value.trim())));
+    if (r) draw(r.names);
+  }, 200));
+  draw(res.names);
+  openSt('Добавить из прайса', [h('p', {class: 'st-text muted'}, 'Отметьте услуги (можно несколько):'), search, list,
+    h('div', {class: 'acts2 st-acts'}, btn('Отмена', closeModal, 'lg'),
+      btn('Добавить', async () => { closeModal(); if (picked.size) await onAdd([...picked]); }, 'lg accent'))]);
+}
+function hoursTable(rows, save, takes) {
+  return h('table', {class: 'table st-table st-hours'},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Пост'), h('th', {}, 'Работает с'), h('th', {}, 'до'), takes ? h('th', {}, 'Принимает запись') : null)),
+    h('tbody', {}, rows.map((r) => {
+      const mk = (v, label) => h('input', {class: 'field st-num', value: v, autocomplete: 'off', placeholder: 'ЧЧ:ММ', 'aria-label': label});
+      const opens = mk(r.opens, `Пост ${r.post}: работает с`), closes = mk(r.closes, `Пост ${r.post}: до`);
+      let last = [r.opens, r.closes];
+      // Часы поста сохраняются парой «с» и «до», когда ушли из поля
+      const pair = async () => {
+        if (opens.value.trim() === last[0] && closes.value.trim() === last[1]) return;
+        const res = await act(() => sapi('POST', save, {post: r.post, opens: opens.value, closes: closes.value}));
+        for (const x of [opens, closes]) x.classList.toggle('st-bad', !res);
+        if (!res) return;
+        if (res.saved) { opens.value = res.saved[0]; closes.value = res.saved[1]; }
+        last = [opens.value.trim(), closes.value.trim()];
+      };
+      for (const el of [opens, closes]) {
+        el.addEventListener('change', pair);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pair(); } });
+      }
+      return h('tr', {class: 'st-static'}, h('td', {}, h('b', {}, `Пост ${r.post}`)), h('td', {}, opens), h('td', {}, closes),
+        takes ? h('td', {}, h('input', {type: 'checkbox', class: 'st-box', checked: r.takes || null, 'aria-label': `Пост ${r.post} принимает запись`,
+          onchange: (e) => run('POST', '/api/settings/wash/takes', {post: r.post, yes: e.target.checked})})) : null);
+    })));
+}
+
+// --- Шиномонтаж: посты и очередь ------------------------------------------------
+function pageTireQueue() {
+  const out = [];
+  const q = st.d.queue;
+  if (shown('queue') && q) {
+    const day = (name, value) => liveField(value, (v) => sapi('POST', '/api/settings/queue/day', {name, value: v}), {'aria-label': name, placeholder: 'дд.мм'});
+    const number = (name, value, label) => liveField(value, (v) => sapi('POST', '/api/settings/queue/number', {name, value: v}), {'aria-label': label, inputmode: 'numeric'});
+    out.push(card('queue', 'Живая очередь',
+      hint('Освободившийся пост сначала идёт записанным. Машину из очереди программа зовёт, только если ближайшая запись останется обеспечена постами: её работа вместе с запасом на допы закончится раньше, чем пост понадобится. Чем больше запас, тем реже записанные ждут, но тем чаще посты простаивают перед часом записи.'),
+      hint('Наряд из очереди открывается сразу с услугами за комплект — по тому, что клиент выбрал: колёса в сборе или только шины. Время пакетов (на дисках — 30 минут, только шины — час) общее с записью и задаётся в разделе «Запись». Правки здесь сохраняются сразу.'),
+      line('Как принимаем машины:', seg([['off', 'Без постов — только запись'], ['season', 'Посты и очередь по сезону'], ['on', 'Посты и очередь всегда']],
+        q.mode, (m) => run('POST', '/api/settings/queue/mode', {mode: m}), 'Как принимаем машины')),
+      h('div', {class: 'st-inline'}, h('span', {}, 'Осенью с'), day('live_queue_autumn_from', q.autumn), h('span', {}, 'весной с'),
+        day('live_queue_spring_from', q.spring), h('span', {}, 'длится'), number('live_queue_season_days', q.days, 'Сколько дней длится сезон'), h('span', {}, 'дней')),
+      h('p', {class: 'st-note', id: 'queueNote'}, q.note),
+      h('div', {class: 'st-grid'}, h('label', {}, 'Запас на допы, мин'), number('live_queue_buffer_minutes', q.buffer, 'Запас на допы, мин'),
+        h('label', {}, 'Позвали — ждём машину, мин'), number('live_queue_call_wait_minutes', q.call_wait, 'Позвали — ждём машину, мин')),
+      check('Звать на освободившийся пост автоматически', q.auto, (v) => run('POST', '/api/settings/switch', {name: 'live_queue_auto_call', value: v})),
+      h('div', {class: 'st-cols'}, kitBox(true, 'Колёса в сборе'), kitBox(false, 'Только шины'))));
+  }
+  if (shown('tirehours') && st.d.tire_hours) {
+    out.push(card('tirehours', 'Шиномонтаж — посты', hoursTable(st.d.tire_hours, '/api/settings/tire/hours', false),
+      hint('Не задано — общие часы записи. Время на посту идёт только в часы поста: ночью пауза.')));
+  }
+  const noPosts = st.d.no_posts;
+  out.push(card('booking', 'Запись через интернет',
+    flagOf('booking_enabled', 'Принимать запись через интернет'),
+    hint('Выключите, если точка закрыта, работает только по звонку или вы ещё не готовы пускать клиентов. Выключение доходит до приложения при ближайшем обмене, в течение десяти минут.\nУже записанные при этом никуда не денутся — они останутся в ленте, и их надо либо принять, либо обзвонить.'),
+    grid([['booking_opens_at', timeOf('booking_opens_at')], ['booking_closes_at', timeOf('booking_closes_at')],
+      ['booking_posts', numOf('booking_posts'), noPosts ? 'Машин в час под запись' : 'Постов под запись'],
+      ['booking_slot_step', numOf('booking_slot_step')], ['booking_minutes_assembled', numOf('booking_minutes_assembled')],
+      ['booking_minutes_tires', numOf('booking_minutes_tires')], ['booking_minutes_unknown', numOf('booking_minutes_unknown')]]),
+    hint('Это общие настройки — по ним считаются все дни. Отдельный день правится в разделе «Запись», прямо в ленте: настроенный день главнее общего числа, потому что приёмщик знает, кто в тот день работает.\nПриём записи, посты и часы владелец может поменять и из дашборда. Если поменяли с двух сторон, останется то, что поставили позже.')));
+  return out;
+}
+
+// --- Мойка: посты и запись ---------------------------------------------------------
+function pageWash() {
+  const out = [];
+  const w = st.d.wash;
+  if (shown('wash') && w) {
+    const posts = h('input', {class: 'field st-num', type: 'number', min: 1, max: 20, value: w.posts, 'aria-label': 'Постов мойки',
+      onchange: (e) => run('POST', '/api/settings/wash/posts', {count: e.target.value})});
+    out.push(card('wash', 'Мойка', line('Постов мойки:', posts),
+      hint('Прайс мойки — в разделе «Прайс», кнопка «Мойка». Ставки мойки — в «Сотрудниках», «Изменить ставку».')));
+    out.push(card('washhours', 'Мойка — посты', hoursTable(w.hours, '/api/settings/wash/hours', true),
+      hint('Это постоянные часы. Заболел или выходной — пост закрывают на весь день в «Сотрудниках» → «Посты мойки…» или над графиком на «Нарядах».\nПост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
+    const wf = (name, label, ph) => [h('label', {}, label), liveField(w.fields[name], (v) => sapi('POST', '/api/settings/wash/booking', {name, value: v}), {'aria-label': label, placeholder: ph || null})];
+    out.push(card('washbooking', 'Запись на мойку',
+      check('Принимать запись на мойку через личный кабинет', w.booking, (v) => run('POST', '/api/settings/switch', {name: 'wash_booking_enabled', value: v})),
+      h('div', {class: 'st-grid'}, wf('wash_booking_opens_at', 'Запись с', 'ЧЧ:ММ'), wf('wash_booking_closes_at', 'Запись до', 'ЧЧ:ММ'),
+        wf('wash_booking_slot_step', 'Шаг окон, мин'), wf('wash_booking_minutes', 'Сколько занимает мойка, мин')),
+      hint('Живой очереди у мойки нет: клиент записывается на время, «Я на месте» у мойки не показывается. Поля сохраняются сразу.')));
+  }
+  return out;
+}
+
+// --- Наряды ------------------------------------------------------------------------
+function pageTireOrders() {
+  const wh = st.d.wheels;
+  return [
+    card('main', 'Наряды и очередь', grid([['order_base_minutes', numOf('order_base_minutes')],
+      ['queue_buffer_percent', numOf('queue_buffer_percent')], ['order_autosave_minutes', numOf('order_autosave_minutes')]])),
+    card('buttons', 'Кнопки услуг в наряде',
+      hint('Кнопки берутся из прайс-листа: новая услуга получает кнопку сама. Здесь задаётся только порядок — что в какой колонке и на каком месте.'),
+      btns(btn('Настроить порядок кнопок', openLayout))),
+    card('wheels', 'Выбор колеса',
+      hint('Когда в наряд пробивают услугу из списка, открывается схема машины сверху: приёмщик отмечает колёса, на которых делали работу. Количество в наряде встаёт по числу колёс, а сами колёса видны в строке наряда, в чеке и в истории машины — «Ремонт жгутом (ПЛ, ЗП)». Не знают, какое колесо, — «Пропустить». Правки здесь сохраняются сразу.'),
+      check('Спрашивать колесо при ремонте и правке', wh.enabled, (v) => run('POST', '/api/settings/switch', {name: 'wheels', value: v})),
+      h('div', {class: 'st-col-t'}, 'Услуги, у которых открывается схема:'),
+      h('div', {class: 'st-split'}, listBox(wh.names, st.sel.wheel, (v) => { st.sel.wheel = v; drawPage(); }, {label: 'Услуги со схемой', empty: 'Ни у какой услуги'}),
+        h('div', {class: 'st-vbtns'},
+          btn('Добавить из прайса', () => pickFromPrice('/api/settings/wheels/names', (add) => run('POST', '/api/settings/wheels', {add}))),
+          btn('Убрать', () => {
+            if (!st.sel.wheel || !wh.names.includes(st.sel.wheel)) { toast('Выберите услугу в списке'); return; }
+            run('POST', '/api/settings/wheels', {remove: st.sel.wheel});
+          }),
+          btn('Посмотреть схему', () => wheelScheme(st.sel.wheel || 'Ремонт жгутом'))))),
+  ];
+}
+
+async function openLayout() {
+  const res = await act(() => sapi('GET', '/api/settings/layout'));
+  if (!res) return;
+  const cols = res.columns.map((c) => [...c]);
+  let pick = null; // [колонка, строка]
+  const box = h('div', {class: 'st-layout'});
+  const draw = () => {
+    box.replaceChildren(...cols.map((names, ci) => h('div', {class: 'st-col'}, h('div', {class: 'st-col-t'}, `Колонка ${ci + 1}`),
+      h('div', {class: 'st-list st-lcol', role: 'listbox', 'aria-label': `Колонка ${ci + 1}`}, names.map((n, ri) =>
+        h('button', {type: 'button', class: 'st-item', role: 'option', 'aria-selected': String(!!pick && pick[0] === ci && pick[1] === ri),
+          onclick: () => { pick = [ci, ri]; draw(); }}, h('span', {class: 'st-item-t'}, n)))))));
+    const sel = box.querySelector('[aria-selected="true"]');
+    if (sel) sel.scrollIntoView({block: 'nearest'});
+  };
+  const need = () => { if (!pick) { toast('Сначала выберите услугу'); return false; } return true; };
+  const inside = (step) => {
+    if (!need()) return;
+    const [ci, ri] = pick, t = ri + step;
+    if (t < 0 || t >= cols[ci].length) return;
+    [cols[ci][ri], cols[ci][t]] = [cols[ci][t], cols[ci][ri]];
+    pick = [ci, t]; draw();
+  };
+  const between = (step) => {
+    if (!need()) return;
+    const [ci, ri] = pick, t = ci + step;
+    if (t < 0 || t >= cols.length) return;
+    const [name] = cols[ci].splice(ri, 1);
+    cols[t].push(name);
+    pick = [t, cols[t].length - 1]; draw();
+  };
+  draw();
+  openSt('Порядок кнопок услуг', [
+    h('p', {class: 'st-text muted'}, 'Выберите услугу и переставьте её стрелками или перенесите в другую колонку. Услуги из прайс-листа, которых нет в раскладке, добавятся в конец сами.'),
+    box,
+    h('div', {class: 'st-btns'}, btn('◀ Влево', () => between(-1)), btn('Вправо ▶', () => between(1)),
+      btn('▲ Выше', () => inside(-1)), btn('▼ Ниже', () => inside(1)), h('span', {class: 'st-grow'}),
+      btn('Вернуть порядок по умолчанию', async () => {
+        if (!await ask('Кнопки услуг', 'Вернуть порядок по умолчанию? Ваша раскладка будет забыта.', 'Вернуть', true)) return;
+        const r = await act(() => sapi('POST', '/api/settings/layout/reset', {}));
+        if (!r) return;
+        cols.splice(0, cols.length, ...r.columns.map((c) => [...c]));
+        pick = null; draw();
+      })),
+    h('div', {class: 'acts2 st-acts'}, btn('Закрыть', closeModal, 'lg'),
+      btn('Сохранить', async () => {
+        const r = await act(() => sapi('POST', '/api/settings/layout', {columns: cols}));
+        if (!r) return;
+        closeModal(); toast(r.message);
+      }, 'lg accent'))], 'st-lg');
+}
+
+async function wheelScheme(name) {
+  const res = await act(() => sapi('GET', '/api/settings/wheels/scheme'));
+  if (!res) return;
+  let kind = 'car';
+  const marks = [];
+  const body = h('div', {class: 'st-scheme-box'});
+  const draw = () => {
+    const wheels = res[kind];
+    const spot = (code, title) => h('button', {type: 'button', class: 'st-wheel', 'aria-pressed': String(marks.includes(code)),
+      title, onclick: () => { const i = marks.indexOf(code); if (i >= 0) marks.splice(i, 1); else marks.push(code); draw(); }}, code);
+    const get = (code) => { const w = wheels.find((x) => x[0] === code); return w ? spot(w[0], w[1]) : null; };
+    const truck = kind === 'truck';
+    body.replaceChildren(
+      seg([['car', 'Легковая'], ['truck', 'Грузовая']], kind, (k) => { kind = k; marks.length = 0; draw(); }, 'Тип машины'),
+      h('div', {class: 'st-scheme' + (truck ? ' truck' : '')},
+        h('div', {class: 'st-axle'}, get('ПЛ'), h('div', {class: 'st-body-top'}, 'перед'), get('ПП')),
+        h('div', {class: 'st-axle'}, truck ? h('span', {class: 'st-pair'}, get('ЗЛн'), get('ЗЛв')) : get('ЗЛ'),
+          h('div', {class: 'st-body-bot'}, 'зад'), truck ? h('span', {class: 'st-pair'}, get('ЗПв'), get('ЗПн')) : get('ЗП')),
+        h('div', {class: 'st-spare'}, get('Зап'))),
+      h('p', {class: 'st-note'}, marks.length ? `${name} (${marks.join(', ')})` : 'Нажмите на колёса — так их отмечает приёмщик. Здесь ничего не сохраняется.'));
+  };
+  draw();
+  openSt(`${name} — пример`, [body, h('div', {class: 'acts2 st-acts'}, h('span'), btn('Закрыть', closeModal, 'lg'))]);
+}
+
+// --- Магазин: продажи и зарплата ---------------------------------------------------
+function pageShop() {
+  const m = st.d.masters;
+  const sw = (name, value) => run('POST', '/api/settings/switch', {name, value});
+  if (!m.shop) return [];
+  return [card('shop', 'Процент с продаж магазина',
+    check('Процент с продаж сотрудникам (тому, кто продал)', m.shop.pay, (v) => sw('shop_pay', v)),
+    check('Администратору — его процент и с продаж магазина (продал сам — процент продавца второй раз не получает)', m.shop.admin, (v) => sw('admin_shop', v)),
+    h('div', {class: 'st-grid'}, h('span', {class: 'st-glabel'}, 'От чего'), seg([['sale', 'от суммы продажи'], ['margin', 'от наценки (продажа − закупка)']],
+      m.shop.base, (v) => sw('shop_salary_base', v), 'Магазин: от чего')),
+    hint('Включено — при продаже выбирают одного продавца (кто на смене), ему процент по его «ставке магазина» («Сотрудники» → «Изменить ставку»). Администратор: с галочкой выше — свой процент со всех продаж магазина, без неё — только если продал сам. У карточки указан бонус, ₽ — по этому товару бонус вместо процента. Выключено — продажа просто пробивается, продавца не спрашиваем.'),
+    hint('От чего считается зарплата мастеров и администратора — в «Общие → Мастера и зарплата».'))];
+}
+// --- Мастера и зарплата ----------------------------------------------------------------
+function pageMasters() {
+  const m = st.d.masters;
+  const sw = (name, value) => run('POST', '/api/settings/switch', {name, value});
+  const out = [];
+  if (shown('tire')) {
+    out.push(card('tire', 'Мастера шиномонтажа',
+      check('Выбирать мастеров на каждый наряд', m.tire_assign, (v) => sw('tire_assign', v), {disabled: m.assign_locked || null}),
+      m.assign_locked ? hint('Мойка включена — мастеров шиномонтажа всегда выбирают в наряде: иначе мойщики со смены делили бы шиномонтаж.') : null,
+      hint('Выключено — как всегда: шиномонтаж делят все, кто был на смене при создании наряда. Включено — наряд ставят на пост, а в наряд кнопкой «Мастера наряда» добавляют тех, кто на нём работает: делят только они. Мойка всегда назначается на сотрудника в строке.')));
+  }
+  const base = [['revenue', 'от выручки'], ['minus', 'от выручки минус расходники']];
+  out.push(card('salary', 'От чего считается зарплата',
+    h('div', {class: 'st-grid'}, m.bases.map((b) => [h('span', {class: 'st-glabel'}, b.title), seg(base, b.value, (v) => sw('salary_base_' + b.direction, v), b.title)])),
+    hint('Выручка — сумма услуги после всех скидок. Минус расходники — то же, но без стоимости материалов услуги. Товары наряда (вентиль, ароматизатор): при «от выручки» процент идёт и с них, при «минус расходники» — нет.'),
+    h('div', {class: 'st-grid'}, h('span', {class: 'st-glabel'}, 'Администратор'), seg([['revenue', 'от всей суммы наряда'], ['minus', 'от суммы за вычетом расходников']], m.admin_base,
+      (v) => sw('salary_base_admin', v), 'Администратор')),
+    hint(m.admin_hint)));
+  out.push(card('roles', 'Категории мастеров',
+    hint('Отмеченные услуги этой категории не начисляются. Их доля делится только между теми в наряде, кому начисляется: правку делал мастер — мастер и получает за неё полный процент. Категорию сотруднику ставят на вкладке «Сотрудники», кнопкой «Категория».'),
+    hint('Правки сохраняются сразу и действуют на следующие оплаты. Уже начисленное не пересчитывается.'),
+    rolesEditor()));
+  return out;
+}
+
+function rolesEditor() {
+  const roles = st.d.roles;
+  if (!roles.some((r) => r.id === st.roleId)) st.roleId = roles.length ? roles[0].id : null;
+  const right = h('div', {class: 'st-role'});
+  const role = st.role && st.role.id === st.roleId ? st.role : null;
+  if (!role && st.roleId) loadRole(st.roleId);
+  if (role) {
+    const groups = role.groups;
+    const names = new Set(role.excluded);
+    const save = () => run('POST', `/api/settings/role/${role.id}/excluded`, {names: [...names]}).then(() => loadRole(role.id));
+    right.append(...[h('div', {class: 'st-role-t'}, `«${role.title}»: отметьте услуги, с которых НЕ начислять`),
+      check('Может стоять на смене один (без мастера)', role.alone, (v) => run('POST', `/api/settings/role/${role.id}/flag`, {name: 'alone', value: v})),
+      check('Администратор: свой процент с выручки, работу не делит', role.admin, (v) =>
+        run('POST', `/api/settings/role/${role.id}/flag`, {name: 'admin', value: v}).then(() => loadRole(role.id))),
+      role.note ? hint(role.note) : null,
+      groups.map((g) => [g.title ? h('div', {class: 'st-col-t'}, g.title) : null,
+        h('div', {class: 'st-svc'}, g.names.map((n) => check(n, names.has(n), (v) => { if (v) names.add(n); else names.delete(n); save(); })))]),
+      role.admin_note ? hint(role.admin_note) : null,
+      role.gone.length ? hint('Нет в прайсе, но исключены: ' + role.gone.join(', ')) : null].flat(Infinity).filter(Boolean));
+  } else if (!roles.length) right.append(h('p', {class: 'st-empty'}, 'Добавьте категорию слева'));
+  const left = h('div', {class: 'st-col st-role-list'},
+    listBox(roles.map((r) => ({value: r.id, text: r.title, sub: r.excluded ? `без ${r.excluded}` : ''})), st.roleId,
+      (id) => { st.roleId = id; loadRole(id); }, {label: 'Категории'}),
+    h('div', {class: 'st-vbtns'},
+      btn('Добавить', async () => {
+        const title = await askText('Новая категория', 'Название категории', '', 'Добавить');
+        if (!title) return;
+        const res = await run('POST', '/api/settings/role', {title});
+        if (res && res.id) { st.roleId = res.id; loadRole(res.id); }
+      }),
+      btn('Переименовать', async () => {
+        if (!role) return;
+        const title = await askText('Категория', 'Новое название', role.title, 'Переименовать');
+        if (!title) return;
+        await run('POST', `/api/settings/role/${role.id}/rename`, {title});
+        loadRole(role.id);
+      }),
+      btn('Удалить', async () => {
+        if (!role) return;
+        let q = `Удалить категорию «${role.title}»?`;
+        if (role.employees) q += ` Сотрудников в ней: ${role.employees}. Им станет начисляться со всех услуг, как мастеру.`;
+        if (!await ask('Удалить категорию', q, 'Удалить', true)) return;
+        st.roleId = null; st.role = null;
+        run('POST', `/api/settings/role/${role.id}/delete`, {});
+      })));
+  return h('div', {class: 'st-split st-roles'}, left, right);
+}
+async function loadRole(id) {
+  const res = await act(() => sapi('GET', `/api/settings/role/${id}`));
+  if (!res || st.roleId !== id) return;
+  st.role = res;
+  if (st.page === 'masters') {
+    const keep = $('scroll').scrollTop;
+    drawPage();
+    $('scroll').scrollTop = keep;
+  }
+}
+
+// --- Смена и касса -----------------------------------------------------------------
+function pageShift() {
+  const time = h('input', {class: 'field st-num' + (st.bad.has('shift_autoclose_time') ? ' st-bad' : ''), id: 'f-shift_autoclose_time',
+    list: 'closeTimes', value: st.form.shift_autoclose_time || '', autocomplete: 'off', 'aria-label': 'Время закрытия',
+    oninput: (e) => { st.form.shift_autoclose_time = e.target.value; markDirty(); }});
+  return [
+    card('autoclose', 'Автоматическое закрытие смены',
+      flagOf('shift_autoclose_enabled', 'Закрывать забытую смену автоматически'),
+      grid([['shift_autoclose_time', time, 'Время закрытия']]),
+      h('datalist', {id: 'closeTimes'}, st.d.autoclose_times.map((t) => h('option', {value: t}))),
+      flagOf('shift_report_to_telegram', 'Отправлять сводку по смене в Telegram')),
+    card('posts', 'Посты при открытии смены', grid([['default_posts', numOf('default_posts')]])),
+    card('cash', 'Статьи кассовых ордеров',
+      hint('Из этих списков выбирают статью в приходном и расходном ордере. Убранная статья остаётся у уже проведённых ордеров. Выдача зарплаты всегда идёт статьёй «Зарплата».'),
+      h('div', {class: 'st-cols'}, cashBox('out', 'Статьи расхода'), cashBox('in', 'Статьи прихода')),
+      hint('При открытии смены вводят, сколько наличных в кассе, при закрытии — пересчитывают. Без пересчёта смену из программы не закрыть.')),
+  ];
+}
+function cashBox(kind, title) {
+  const names = st.d.cash[kind];
+  const sk = 'cash' + kind;
+  return h('div', {class: 'st-col'}, h('div', {class: 'st-col-t'}, title),
+    listBox(names, st.sel[sk], (v) => { st.sel[sk] = v; drawPage(); }, {label: title}),
+    btns(btn('+ Статья', async () => {
+      const name = ((await askText('Касса', 'Название статьи', '', 'Добавить')) || '').trim();
+      if (!name || names.includes(name)) return;
+      run('POST', '/api/settings/cash', {kind, names: [...names, name]});
+    }), btn('Убрать', () => {
+      if (!st.sel[sk] || !names.includes(st.sel[sk])) return;
+      if (names.length === 1) { toast('Нужна хотя бы одна статья', true); return; }
+      run('POST', '/api/settings/cash', {kind, names: names.filter((n) => n !== st.sel[sk])});
+    })));
+}
+
+// --- Клиенты и календарь -----------------------------------------------------------------
+function pageClients() {
+  const groups = st.d.groups_list;
+  const sel = groups.find((g) => g.id === st.sel.group) || null;
+  const need = () => { if (!sel) toast('Выберите группу в списке'); return sel; };
+  return [
+    card('groups', 'Группы клиентов',
+      hint('Кому предлагать допы, а кому — только то, за чем приехал. Группу ставят в наряде или в карточке клиента кнопкой «⋯» рядом с именем: на экране видно только значок, код и название — лишь когда нажмёшь. Группы не уходят с этого компьютера: их нет ни на сервере, ни в личном кабинете, ни на чеке. Правки здесь сохраняются сразу.'),
+      h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
+        h('thead', {}, h('tr', {}, h('th', {class: 'st-code'}, 'Код'), h('th', {}, 'Группа'), h('th', {}, 'Как говорить'))),
+        h('tbody', {}, groups.map((g) => h('tr', {'aria-selected': String(g.id === st.sel.group),
+          onclick: () => { st.sel.group = g.id; drawPage(); }, ondblclick: () => groupForm(g)},
+        h('td', {class: 'st-code'}, h('b', {}, g.code)), h('td', {}, g.title), h('td', {class: 'st-wrap'}, g.hint)))))),
+      btns(btn('Добавить', () => groupForm(null)), btn('Изменить', () => { if (need()) groupForm(sel); }),
+        btn('Удалить', async () => {
+          if (!need()) return;
+          const res = await act(() => sapi('GET', `/api/settings/group/${sel.id}`));
+          if (!res) return;
+          let q = `Удалить группу ${sel.code} «${sel.title}»?`;
+          if (res.clients) q += ` В ней клиентов: ${res.clients}. Они останутся без группы.`;
+          if (!await ask('Удалить группу', q, 'Удалить', true)) return;
+          st.sel.group = null;
+          run('POST', `/api/settings/group/${sel.id}/delete`, {}, 'Группа удалена');
+        }))),
+    pageCalendar(),
+  ];
+}
+
+// --- Шиномонтаж: хранение шин -------------------------------------------------------
+function pageTireStorage() {
+  return [
+    card('storage', 'Хранение и сезон',
+      hint('По этим числам приложение само пишет владельцам: что заканчивается хранение и что пора переобуваться. Пишет только тем, кто подключил напоминания в кабинете.\nСрок выдачи со склада — за сколько дней клиент должен записаться, если просит привезти свой комплект. Ближайшие дни в приложении при этом закрыты. 0 — выдавать в любой день.'),
+      grid([['storage_months', numOf('storage_months')], ['storage_warn_days', numOf('storage_warn_days')],
+        ['storage_lead_days', numOf('storage_lead_days')]]),
+      hint('Вызов со склада — отсчёт со следующего дня: 13-го при 2 — запись с 16-го.'),
+      flagOf('season_reminders_enabled', 'Звать на сезонную перекидку'),
+      grid([['season_autumn_at', fieldOf('season_autumn_at', {class: 'field st-num' + (st.bad.has('season_autumn_at') ? ' st-bad' : ''), placeholder: 'дд.мм'})],
+        ['season_spring_at', fieldOf('season_spring_at', {class: 'field st-num' + (st.bad.has('season_spring_at') ? ' st-bad' : ''), placeholder: 'дд.мм'})]])),
+  ];
+}
+function groupForm(group) {
+  const code = h('input', {class: 'field st-short', value: group ? group.code : '', maxlength: 10, 'aria-label': 'Код'});
+  const title = h('input', {class: 'field', value: group ? group.title : '', maxlength: 100, 'aria-label': 'Название'});
+  const how = h('input', {class: 'field', value: group ? group.hint : '', maxlength: 300, 'aria-label': 'Как говорить'});
+  openSt('Группа клиентов', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => sapi('POST', group ? `/api/settings/group/${group.id}` : '/api/settings/group',
+      {code: code.value, title: title.value, hint: how.value}));
+    if (!res) return;
+    closeModal();
+    run('GET', '/api/settings/state', undefined, 'Группа сохранена');
+  }}, h('label', {}, 'Код'), code, h('span', {class: 'hint'}, 'Например, 11'), h('label', {}, 'Название'), title,
+  h('label', {}, 'Как говорить'), how,
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Сохранить'))));
+  code.focus();
+}
+
+// Разделы задач — на странице «Клиенты и календарь»
+function pageCalendar() {
+  const rows = st.d.sections;
+  const sel = rows.find((r) => r.key === st.sel.section) || null;
+  const need = () => { if (!sel) toast('Выберите раздел в списке'); return sel; };
+  let where = st.sel.where || 'Шиномонтаж';
+  return [card('sections', 'Разделы задач',
+    hint('Встроенные разделы можно переименовать и скрыть, свои — добавить («От контрагента», «Закупка») и перекрасить. Удалить нельзя: у старых задач раздел остаётся, а в новых скрытый не предлагается. «Рабочую» не скрыть — в неё попадают задачи без раздела.\nКому уходят задачи каждого раздела — в «Telegram». Правки сохраняются сразу и доходят до дашборда при обмене.'),
+    h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Раздел'), h('th', {}, 'Где'), h('th', {}, 'В новых задачах'))),
+      h('tbody', {}, rows.map((r) => h('tr', {'aria-selected': String(r.key === st.sel.section),
+        onclick: () => { st.sel.section = r.key; drawPage(); }, ondblclick: () => { st.sel.section = r.key; rename(r); }},
+      h('td', {}, h('span', {class: 'st-tag', style: `color:${r.fg};background:${r.bg}`}, r.title)),
+      h('td', {}, r.where), h('td', {class: r.hidden ? 'tone-muted' : ''}, r.state)))))),
+    btns(btn('+ Раздел', async () => {
+      const title = await askText('Новый раздел', 'Название', '', 'Добавить', 'Например, «От контрагента» или «Закупка»');
+      if (title === null) return;
+      const res = await run('POST', '/api/settings/section', {title, where: st.d.section_where ? where : null});
+      if (res && res.key) { st.sel.section = res.key; drawPage(); }
+    }), btn('Переименовать', () => { if (need()) rename(sel); }),
+    btn('Другой цвет', () => { if (need()) run('POST', '/api/settings/section/color', {section: sel.key}); }),
+    btn('Скрыть / показать', () => { if (need()) run('POST', '/api/settings/section/hidden', {section: sel.key}); }),
+    st.d.section_where ? h('span', {class: 'st-inline'}, h('span', {class: 'muted'}, 'новый — для'),
+      h('select', {class: 'field st-select', 'aria-label': 'Новый раздел — для', onchange: (e) => { where = e.target.value; st.sel.where = where; }},
+        st.d.section_where.map((v) => h('option', {value: v, selected: v === where || null}, v)))) : null))];
+
+  async function rename(row) {
+    const title = await askText('Переименовать', 'Новое название', row.title, 'Переименовать');
+    if (title === null) return;
+    run('POST', '/api/settings/section/rename', {section: row.key, title});
+  }
+}
+
+// --- Контрагенты --------------------------------------------------------------------
+async function loadParties() {
+  const p = st.party;
+  const res = await act(() => sapi('GET', `/api/settings/parties?direction=${p.dir}&q=${enc(p.q)}`));
+  if (!res) return;
+  p.list = res;
+  p.dir = res.direction;
+  if (p.uid && !res.rows.some((r) => r.uid === p.uid) && !p.q) { p.uid = null; p.data = null; }
+  if (st.page.startsWith('parties_')) drawPartyList();
+}
+async function loadParty(uid) {
+  const p = st.party;
+  p.uid = uid;
+  p.data = null;
+  if (uid) {
+    const res = await act(() => sapi('GET', `/api/settings/party?uid=${enc(uid)}`));
+    if (!res || p.uid !== uid) return;
+    p.data = res;
+  }
+  p.form = Object.fromEntries((p.list ? p.list.fields : []).map(([k]) => [k, p.data ? p.data.values[k] : '']));
+  partyRoles(p);
+  if (st.page.startsWith('parties_')) { drawPartyList(); drawPartyForm(); }
+}
+const PARTY_TITLES = {tire: 'Контрагенты шиномонтажа', wash: 'Контрагенты мойки', shop: 'Контрагенты магазина'};
+const PARTY_HINTS = {tire: 'Поставщики шин и расходников, правка дисков, партнёры шиномонтажа.',
+  wash: 'Поставщики химии и расходников мойки.', shop: 'Поставщики товаров магазина.'};
+// Контрагенты — у каждого направления свои: направление задаёт сама страница
+function pageParties(dir) {
+  if (st.party.dir !== dir) st.party = {dir, uid: null, q: '', data: null, list: null, form: null};
+  const p = st.party;
+  if (!p.list) { loadParties().then(() => loadParty(p.uid)); }
+  // Вернулись в раздел или страница перерисовалась — список и карточка рисуются заново
+  else queueMicrotask(() => { drawPartyList(); drawPartyForm(); });
+  const search = h('input', {class: 'field', type: 'search', placeholder: 'Поиск контрагента', value: p.q, autocomplete: 'off', 'aria-label': 'Поиск контрагента',
+    oninput: debounce((e) => { p.q = e.target.value.trim(); loadParties(); }, 200)});
+  return [card('main', PARTY_TITLES[dir],
+    hint(PARTY_HINTS[dir] + ' В задаче календаря контрагент выбирается из этого списка. Правки здесь сохраняются сразу.'),
+    h('div', {class: 'st-parties'},
+      h('div', {class: 'st-col st-party-list'}, search, h('div', {id: 'partyList'}), btn('+ Добавить', () => { loadParty(null).then(() => { const f = $('pf-name'); if (f) f.focus(); }); }, 'wide')),
+      h('div', {class: 'st-party', id: 'partyForm'})))];
+}
+// Кто он: исполнитель (отдаём ему работу), заказчик (его машины, депозит) или оба
+function partyRoles(p) {
+  const d = p.data;
+  Object.assign(p.form, {is_executor: d ? d.is_executor : true, is_customer: d ? d.is_customer : false,
+    discount_percent: d ? String(d.discount || 0) : '0'});
+}
+function drawPartyList() {
+  const p = st.party, box = $('partyList');
+  if (!box || !p.list) return;
+  box.replaceChildren(listBox(p.list.rows.map((r) => ({value: r.uid, text: r.name, sub: r.sub || r.kind})), p.uid, (uid) => loadParty(uid),
+    {label: 'Контрагенты', cls: 'st-plist', empty: p.q ? 'Ничего не нашлось' : 'Контрагентов пока нет'}));
+}
+function drawPartyForm() {
+  const p = st.party, box = $('partyForm');
+  if (!box || !p.list) return;
+  if (!p.form) { p.form = Object.fromEntries(p.list.fields.map(([k]) => [k, ''])); partyRoles(p); }
+  if (p.form.is_executor === undefined) partyRoles(p);
+  const hintEl = h('p', {class: 'st-hint st-tghint'}, p.data ? p.data.hint : 'Ник в Telegram, например @ivan_shiny. Задача с этим контрагентом придёт ему лично — если он нажал «Старт» у бота.');
+  const form = h('div', {class: 'st-grid st-pform'});
+  for (const [k, title] of p.list.fields) {
+    const el = h('input', {class: 'field', id: 'pf-' + k, value: p.form[k] || '', autocomplete: 'off', 'aria-label': title, maxlength: k === 'note' ? 500 : 200,
+      oninput: (e) => { p.form[k] = e.target.value; }});
+    if (k === 'telegram') el.addEventListener('change', async () => {
+      const r = await act(() => sapi('GET', '/api/settings/party/hint?nick=' + enc(el.value)));
+      if (r) hintEl.textContent = r.hint;
+    });
+    form.append(h('label', {for: 'pf-' + k}, title), el);
+    if (k === 'telegram') form.append(hintEl);
+    if (k === 'name') {
+      form.append(h('span', {class: 'st-label'}, 'Кто он'), h('div', {class: 'st-checks st-row-checks'},
+        check('Исполнитель — отдаём ему работу', p.form.is_executor, (v) => { p.form.is_executor = v; drawPartyForm(); }),
+        check('Заказчик — привозит машины, платит с депозита', p.form.is_customer, (v) => { p.form.is_customer = v; drawPartyForm(); })));
+      if (p.form.is_customer) form.append(h('label', {for: 'pf-discount'}, 'Скидка заказчику, %'),
+        h('div', {class: 'st-inline'}, h('input', {class: 'field st-num', id: 'pf-discount', value: p.form.discount_percent, inputmode: 'numeric',
+          'aria-label': 'Скидка заказчику, %', oninput: (e) => { p.form.discount_percent = e.target.value; }}),
+        h('span', {class: 'muted'}, 'сама встанет в наряд, где выбран этот заказчик')));
+    }
+  }
+  const d = p.data;
+  // Депозит — у заказчика, когда карточка сохранена
+  const deposit = p.form.is_customer ? [h('div', {class: 'st-col-t st-gap'}, 'Депозит заказчика'),
+    d && d.is_customer ? depositBlock(d.uid) : h('p', {class: 'st-hint'}, 'Сохраните карточку — появится депозит: пополнить, вернуть, акт.')] : [];
+  const executor = p.form.is_executor || (d && d.offerings.length);
+  const need = () => { if (!d) toast('Сначала выберите или сохраните контрагента'); return d; };
+  box.replaceChildren(form,
+    btns(btn(d ? 'Сохранить карточку' : 'Сохранить нового', async () => {
+      const res = await act(() => sapi('POST', '/api/settings/party', {uid: d ? d.uid : null, values: p.form, direction: p.dir}));
+      if (!res) return;
+      toast(res.message);
+      await loadParties();
+      await loadParty(res.uid);
+      reload(false);
+    }, d ? '' : 'accent'), btn('+ Задача с ним', () => { if (need()) taskForm(d); }),
+    d ? btn('Удалить', async () => {
+      if (!await ask('Контрагенты', `Удалить «${d.values.name}»?`, 'Удалить', true)) return;
+      const res = await act(() => sapi('POST', '/api/settings/party/delete', {uid: d.uid}));
+      if (!res) return;
+      toast(res.message);
+      await loadParties();
+      await loadParty(null);
+      reload(false);
+    }) : null),
+    ...deposit,
+    executor ? h('div', {class: 'st-col-t st-gap'}, 'Его услуги (работы у партнёра)') : '',
+    executor ? h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Услуга'), h('th', {class: 'num'}, 'Наша'), h('th', {class: 'num'}, 'Его'), h('th', {}, 'Зарплата'))),
+      h('tbody', {}, (d ? d.offerings : []).map((o) => h('tr', {'aria-selected': String(o.uid === st.sel.offer),
+        onclick: () => { st.sel.offer = o.uid; drawPartyForm(); }, ondblclick: () => offeringForm(d, o.uid)},
+      h('td', {class: 'st-wrap'}, o.name), h('td', {class: 'num'}, o.our), h('td', {class: 'num'}, o.theirs), h('td', {class: 'st-wrap'}, o.salary))))),
+      d && d.offerings.length ? null : h('p', {class: 'st-empty'}, d ? 'Постоянных услуг нет' : 'Выберите контрагента')) : '',
+    executor ? btns(btn('+ Услуга', () => { if (need()) offeringForm(d, null); }),
+      btn('Изменить', () => { if (need() && st.sel.offer && d.offerings.some((o) => o.uid === st.sel.offer)) offeringForm(d, st.sel.offer); }),
+      btn('Убрать', async () => {
+        const o = d && d.offerings.find((x) => x.uid === st.sel.offer);
+        if (!o) return;
+        if (!await ask('Услуги партнёра', `Убрать «${o.name}»?`, 'Убрать', true)) return;
+        const res = await act(() => sapi('POST', '/api/settings/offering/delete', {uid: o.uid}));
+        if (res) loadParty(d.uid);
+      }), btn('+ Работа у партнёра', () => { if (need()) jobForm(d); })) : '',
+    h('div', {class: 'st-col-t st-gap'}, 'Задачи и поставки'),
+    h('div', {class: 'st-list st-tasks'}, (d && d.tasks.length ? d.tasks : []).map((t) => h('div', {class: 'st-item st-static'}, h('span', {class: 'st-item-t'}, t))),
+      d && d.tasks.length ? null : h('p', {class: 'st-empty'}, d ? 'Задач с ним нет' : '—')));
+}
+
+// Блок «Зарплата с этой работы» (как SalaryBlock старого окна)
+function salaryBlock(f, rule) {
+  rule = Object.assign({to: f.sal_none, mode: f.default_mode, value: '', people: []}, rule || {});
+  const box = h('div', {class: 'st-salary'});
+  const value = h('input', {class: 'field st-num', value: rule.value || '', 'aria-label': 'Сколько', inputmode: 'decimal'});
+  const mode = h('select', {class: 'field st-select', 'aria-label': 'Как'}, f.modes.map(([k, t]) => h('option', {value: k, selected: k === rule.mode || null}, t)));
+  const people = new Set(rule.people || []);
+  const draw = () => {
+    box.replaceChildren(...[h('div', {class: 'st-col-t'}, 'Зарплата с этой работы'),
+      line('Кому:', seg(f.salary_to, rule.to, (k) => { rule.to = k; draw(); }, 'Кому')),
+      rule.to === f.sal_people ? h('div', {class: 'st-checks st-row-checks'}, f.people.map((p) =>
+        check(p.name, people.has(p.id), (v) => { if (v) people.add(p.id); else people.delete(p.id); }))) : null,
+      rule.to !== f.sal_none ? h('div', {class: 'st-inline'}, h('span', {}, 'Как:'), mode, h('span', {}, 'Сколько:'), value,
+        h('span', {class: 'muted'}, '% или ₽; «вся маржа» — не нужно')) : null].filter(Boolean));
+  };
+  draw();
+  box.rule = () => ({to: rule.to, mode: mode.value, value: value.value.trim(), people: [...people]});
+  return box;
+}
+
+async function offeringForm(party, uid) {
+  const f = await act(() => sapi('GET', `/api/settings/partner/form?party=${enc(party.uid)}`));
+  if (!f) return;
+  const o = uid ? f.offerings.find((x) => x.uid === uid) : null;
+  let kind = o ? o.kind : 'work';
+  const name = h('input', {class: 'field', value: o ? o.name : '', maxlength: 200, 'aria-label': 'Название'});
+  const our = h('input', {class: 'field st-num', value: o ? o.our : '', inputmode: 'decimal', 'aria-label': 'Наша цена'});
+  const theirs = h('input', {class: 'field st-num', value: o ? o.theirs : '', inputmode: 'decimal', 'aria-label': 'Цена партнёра'});
+  const kindBox = h('div');
+  const drawKind = () => kindBox.replaceChildren(seg(f.kinds, kind, (k) => { kind = k; drawKind(); }, 'Вид'));
+  drawKind();
+  const salary = salaryBlock(f, o ? o.salary : null);
+  openSt('Услуга партнёра', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => sapi('POST', '/api/settings/offering', {party: party.uid, uid: o ? o.uid : null, name: name.value,
+      kind, our: our.value, theirs: theirs.value, salary: salary.rule()}));
+    if (!res) return;
+    closeModal(); toast('Услуга сохранена'); loadParty(party.uid);
+  }}, h('label', {}, 'Название'), name, h('label', {}, 'Вид'), kindBox,
+  h('label', {}, 'Наша цена'), h('div', {class: 'st-inline'}, our, h('span', {class: 'st-label'}, 'Цена партнёра'), theirs),
+  h('div', {class: 'full'}, salary),
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Сохранить'))), 'st-md');
+  name.focus();
+}
+
+async function jobForm(party) {
+  const f = await act(() => sapi('GET', `/api/settings/partner/form?party=${enc(party.uid)}`));
+  if (!f) return;
+  let kind = 'work';
+  const needs = h('input', {type: 'checkbox'});
+  const kindBox = h('div');
+  const drawKind = () => { kindBox.replaceChildren(seg(f.kinds, kind, (k) => { kind = k; needs.checked = f.needs_client.includes(k); drawKind(); }, 'Вид')); };
+  drawKind();
+  const partySel = h('select', {class: 'field', 'aria-label': 'Партнёр'}, f.parties.map((p) => h('option', {value: p.uid, selected: p.uid === party.uid || null}, p.title)));
+  partySel.disabled = true;     // из карточки контрагента — он и партнёр
+  const offer = h('input', {class: 'field', list: 'offerList', maxlength: 200, autocomplete: 'off', 'aria-label': 'Услуга'});
+  const offers = h('datalist', {id: 'offerList'}, f.offerings.map((o) => h('option', {value: o.name})));
+  const plate = h('input', {class: 'field st-num', maxlength: 12, 'aria-label': 'Номер машины'});
+  const client = h('input', {class: 'field', maxlength: 100, 'aria-label': 'Клиент'});
+  const phone = h('input', {class: 'field st-mid', maxlength: 30, 'aria-label': 'Телефон', inputmode: 'tel'});
+  const our = h('input', {class: 'field st-num', inputmode: 'decimal', 'aria-label': 'Цена клиенту'});
+  const theirs = h('input', {class: 'field st-num', inputmode: 'decimal', 'aria-label': 'Цена партнёра'});
+  const creator = h('select', {class: 'field', 'aria-label': 'Оформил'}, h('option', {value: ''}, '—'),
+    f.people.map((p) => h('option', {value: p.id, selected: p.id === f.creator || null}, p.title)));
+  const salaryHolder = h('div', {class: 'full'});
+  let salary = salaryBlock(f, null);
+  salaryHolder.append(salary);
+  offer.addEventListener('change', () => {
+    const o = f.offerings.find((x) => x.name === offer.value);
+    if (!o) return;
+    kind = o.kind; needs.checked = f.needs_client.includes(kind); drawKind();
+    our.value = o.our; theirs.value = o.theirs;
+    salary = salaryBlock(f, o.salary); salaryHolder.replaceChildren(salary);
+  });
+  openSt('Работа у партнёра', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => sapi('POST', '/api/settings/job', {party: party.uid, kind, name: offer.value, plate: plate.value,
+      client: client.value, phone: phone.value, our: our.value, theirs: theirs.value, needs_client: needs.checked,
+      creator_id: creator.value || null, salary: salary.rule()}));
+    if (!res) return;
+    closeModal(); toast(res.message); loadParty(party.uid);
+  }}, h('label', {}, 'Вид'), kindBox, h('label', {}, 'Партнёр'), partySel,
+  h('label', {}, 'Услуга'), offer, offers, h('span', {class: 'hint'}, 'Из списка партнёра — цены и зарплата подставятся; или напишите свою. Название — как в наряде и чеке.'),
+  h('label', {}, 'Номер машины'), h('div', {class: 'st-inline'}, plate, h('span', {class: 'st-label'}, 'Клиент'), client),
+  h('label', {}, 'Телефон'), phone,
+  h('label', {}, 'Цена клиенту'), h('div', {class: 'st-inline'}, our, h('span', {class: 'st-label'}, 'Цена партнёра'), theirs, h('span', {class: 'muted'}, 'пусто — согласуем с партнёром')),
+  h('span'), h('label', {class: 'st-check'}, needs, h('span', {}, 'Цену согласовать с клиентом, когда партнёр назовёт свою')),
+  h('label', {}, 'Оформил'), creator, salaryHolder,
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Оформить'))), 'st-md');
+  offer.focus();
+}
+
+async function taskForm(party) {
+  const f = await act(() => sapi('GET', `/api/settings/task/form?party=${enc(party.uid)}`));
+  if (!f) return;
+  const title = h('input', {class: 'field', maxlength: 200, 'aria-label': 'Что сделать'});
+  const section = h('select', {class: 'field', 'aria-label': 'Раздел'}, f.sections.map(([k, t]) => h('option', {value: k, selected: k === f.section || null}, t)));
+  const day = h('input', {class: 'field st-num', value: f.today, 'aria-label': 'День', placeholder: 'дд.мм.гггг'});
+  const time = h('input', {class: 'field st-num', 'aria-label': 'Время с', placeholder: 'ЧЧ:ММ'});
+  const end = h('input', {class: 'field st-num', 'aria-label': 'Время до', placeholder: 'ЧЧ:ММ'});
+  const note = h('textarea', {class: 'field st-area', rows: 3, maxlength: 1000, 'aria-label': 'Подробности'});
+  const personal = h('input', {type: 'checkbox', checked: true});
+  openSt('Задача с контрагентом', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => sapi('POST', '/api/settings/task', {party: party.uid, title: title.value, section: section.value,
+      day: day.value, time: time.value, end: end.value, note: note.value, personal: personal.checked}));
+    if (!res) return;
+    closeModal(); toast(res.message); loadParty(party.uid);
+  }}, h('label', {}, 'Контрагент'), h('b', {}, party.values.name), h('label', {}, 'Что сделать'), title, h('label', {}, 'Раздел'), section,
+  h('label', {}, 'День'), day, h('label', {}, 'Время'), h('div', {class: 'st-inline'}, h('span', {}, 'с'), time, h('span', {}, 'до'), end),
+  h('label', {}, 'Подробности'), note,
+  f.personal ? h('span') : null, f.personal ? h('label', {class: 'st-check'}, personal, h('span', {}, f.personal)) : null,
+  h('span', {class: 'hint'}, 'Новая задача сразу уходит в Telegram — тем, кто отмечен у её раздела. Остальное — в «Календаре».'),
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Сохранить'))));
+  title.focus();
+}
+
+// --- Реквизиты и печать -----------------------------------------------------------
+// «Название и реквизиты»: название и короткое имя для шапки, ниже — реквизиты
+function pageCompany() {
+  const rest = st.d.company_fields.filter(([k]) => k !== 'company_name');
+  const brand = fieldOf('brand_name', {maxlength: 30, placeholder: st.form.company_name || 'РИФ'});
+  return [
+    card('details', 'Название и реквизиты',
+      grid([['company_name', fieldOf('company_name', {maxlength: 200}), 'Название'], ['brand_name', brand, 'Коротко — для шапки']]),
+      h('p', {class: 'st-hint st-ghint'}, 'Пишется слева вверху вместо «РИФ», в заголовке окна и на чеке. До 30 знаков; пусто — берётся «Название».'),
+      hint('Ниже — реквизиты. Печатаются в шапке чека и акта хранения. Переехали или сменили телефон — поправьте здесь, программу пересобирать не нужно. Пустое поле просто не печатается.'),
+      grid(rest.map(([k, t]) => [k, fieldOf(k, {maxlength: 200}), t]))),
+  ];
+}
+// «Печать и отчёты»: печать и папка отчётов
+function printCards() {
+  return [
+    card('print', 'Печать',
+      flagOf('label_printing_enabled', 'Печатать наклейки на комплекты шин'),
+      grid([['label_size', selectOf('label_size', st.d.label_sizes)]]),
+      flagOf('thermal_receipt_enabled', 'Печатать чек на термопринтер вместо листа A4'),
+      grid([['thermal_receipt_width', selectOf('thermal_receipt_width', ['58', '80'])]]),
+      hint('Печать идёт на принтер, назначенный в Windows основным. Если принтеров два, выбор конкретного добавим, когда будет известна модель.')),
+    card('folder', 'Папка для сохранения отчётов',
+      fieldOf('export_folder', {class: 'field st-wide' + (st.bad.has('export_folder') ? ' st-bad' : ''), placeholder: st.d.default_export, maxlength: 400}),
+      hint('Путь к папке, например D:\\Отчёты. Если не заполнено, отчёты сохраняются в папку рядом с программой:\n' + st.d.default_export)),
+  ];
+}
+// --- Связь с сервером ---------------------------------------------------------------
+function syncBody() {
+  return {url: st.form.sync_server_url, key: st.form.sync_server_key, enabled: !!st.form.sync_enabled};
+}
+function syncStatus(text, ok) {
+  const el = $('syncStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'st-status' + (ok === true ? ' ok' : ok === false ? ' bad' : '');
+}
+async function syncAction(path, wait) {
+  syncStatus(wait);
+  const res = await act(() => sapi('POST', path, syncBody()));
+  if (!res) { syncStatus(''); return; }
+  syncStatus(res.message, res.ok);
+  // Проверка и обмен идут по сохранённым адресу и ключу — эти поля теперь сохранены
+  for (const k of ['sync_server_url', 'sync_server_key', 'sync_enabled']) st.saved[k] = st.form[k];
+  markDirty();
+}
+function pageSync() {
+  return [card('main', 'Приложение для клиентов',
+    hint('Пока выключено, программа работает сама по себе — как и раньше, интернет ей не нужен.\nПосле включения записи переезжают на сервер: их меняют и приёмщик, и клиент из приложения, поэтому храниться они должны в одном месте. Без интернета записать будет нельзя — только посмотреть уже записанных. Наряды, оплата, зарплата и печать чеков интернета не касаются никогда.'),
+    flagOf('sync_enabled', 'Обмениваться с сервером приложения'),
+    grid([['sync_server_url', fieldOf('sync_server_url', {class: 'field st-wide', maxlength: 300})],
+      ['sync_server_key', fieldOf('sync_server_key', {class: 'field st-wide', maxlength: 300})]]),
+    btns(btn('Подключить по коду…', connectByCode), btn('Проверить связь', () => {
+      if (!String(st.form.sync_server_url || '').trim() || !String(st.form.sync_server_key || '').trim()) { syncStatus('Заполните адрес и ключ', false); return; }
+      syncAction('/api/settings/sync/test', 'Проверяем связь…');
+    }), btn('Обменяться сейчас', () => syncAction('/api/settings/sync/run', 'Обмениваемся…')),
+    btn('Восстановить с сервера…', () => restoreFromServer(false))),
+    h('p', {class: 'st-status', id: 'syncStatus'}, st.d.sync_last))];
+}
+function connectByCode() {
+  const code = h('input', {class: 'field st-pin-sm', inputmode: 'numeric', maxlength: 12, autocomplete: 'off', 'aria-label': 'Код подключения'});
+  openSt('Подключить по коду', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    closeModal();
+    syncStatus('Подключаемся…');
+    const res = await act(() => sapi('POST', '/api/settings/sync/connect', {code: code.value, url: st.form.sync_server_url}));
+    if (!res) { syncStatus(''); return; }
+    await reload();
+    syncStatus(res.status, true);
+    info('Подключено', res.lines);
+    if (res.fresh) setTimeout(() => restoreFromServer(true), 400);
+  }}, h('p', {class: 'st-text full'}, 'Код подключения — 8 цифр. Его выдают в дашборде: «Точки» → «Переподключить» или «Заказчики» → «Код».'),
+  h('label', {}, 'Код'), code,
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Подключить'))));
+  code.focus();
+}
+async function restoreFromServer(fresh) {
+  const res = await act(() => sapi('GET', '/api/settings/sync/backup' + (fresh ? '?fresh=1' : '')));
+  if (!res) return;
+  if (!await ask('Восстановить с сервера', res.question, 'Восстановить', !fresh)) return;
+  const done = await act(() => sapi('POST', '/api/settings/sync/restore', {}));
+  if (done) info('Восстановить с сервера', done.message);
+}
+
+// --- Telegram ---------------------------------------------------------------------
+function pageTelegram() {
+  const t = st.d.telegram;
+  const people = t.people;
+  const sel = people.find((p) => p.index === st.sel.person) || null;
+  const need = () => { if (!sel) toast('Сначала выберите получателя в списке'); return sel; };
+  const out = [];
+  out.push(card('bot', '1. Бот',
+    hint('Бот живёт на сервере: подключают его в дашборде → «Оформление» → «Бот в Telegram» (токен от @BotFather). Сюда он приходит при обмене, вместе с теми, кто нажал «Старт».'),
+    btns(btn(t.bot ? 'Проверить связь' : 'Обменяться сейчас', async () => {
+      const el = $('tgStatus');
+      el.textContent = 'Проверяем связь…'; el.className = 'st-status';
+      const res = await act(() => sapi('POST', '/api/settings/tg/test', {}));
+      if (!res) { el.textContent = ''; return; }
+      el.textContent = res.message; el.className = 'st-status ' + (res.ok ? 'ok' : 'bad');
+    })),
+    h('p', {class: 'st-status' + (t.bot ? ' ok' : ''), id: 'tgStatus'}, t.bot ? `✓ Бот @${t.bot} работает на сервере.` : 'Бот ещё не подключён в дашборде.')));
+  out.push(card('people', '2. Люди — кто нажал «Старт» у бота',
+    hint('Дайте человеку «Ссылку на бота», он нажмёт «Старт» — и появится здесь после «Обновить список». Номера чатов вводить не нужно.'),
+    h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Кто'), h('th', {}, 'Ник'), h('th', {}, 'Что получает'))),
+      h('tbody', {}, people.map((p) => h('tr', {'aria-selected': String(p.index === st.sel.person),
+        onclick: () => { st.sel.person = p.index; drawPage(); }, ondblclick: () => { st.sel.person = p.index; recipientForm(p); }},
+      h('td', {}, p.name), h('td', {}, p.nick), h('td', {class: 'st-wrap'}, p.gets))))),
+      people.length ? null : h('p', {class: 'st-empty'}, 'Пока никого')),
+    btns(btn('Обновить список', () => run('POST', '/api/settings/tg/fetch', {})),
+      btn('Ссылка на бота', showBotLink), btn('Добавить вручную', () => recipientForm(null)),
+      btn('Переименовать', () => { if (need()) recipientForm(sel); }),
+      btn('Убрать', async () => {
+        if (!need()) return;
+        if (!await ask('Получатели', `Убрать получателя «${sel.title}»?`, 'Убрать', true)) return;
+        st.sel.person = null;
+        run('POST', '/api/settings/tg/remove', {index: sel.index});
+      }))));
+  const cols = t.columns;
+  const matrix = cols.length ? h('div', {class: 'st-tablebox st-matrix'}, h('table', {class: 'table st-table'},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Сообщение'), cols.map((c) => h('th', {class: 'st-c'}, c.title)))),
+    h('tbody', {}, t.rows.map((r) => h('tr', {class: 'st-static'}, h('td', {}, r.title), cols.map((c) =>
+      h('td', {class: 'st-c'}, h('input', {type: 'checkbox', class: 'st-box', checked: t.chosen[r.kind].includes(c.chat) || null,
+        'aria-label': `${r.title} — ${c.title}`, onchange: (e) => {
+          const row = e.target.closest('tr');
+          const chats = cols.filter((x, i) => row.querySelectorAll('input')[i].checked).map((x) => x.chat);
+          run('POST', '/api/settings/tg/route', {kind: r.kind, chats});
+        }})))))))) : hint('Сначала добавьте людей выше: «Ссылка на бота» → «Старт» → «Обновить список».');
+  const digestTime = (name, value) => liveField(value, (v) => sapi('POST', '/api/settings/tg/digest', {name, value: v}), {'aria-label': name, placeholder: 'ЧЧ:ММ'});
+  out.push(card('routes', '3. Что кому отправлять',
+    hint('Галочка — человек получает это сообщение. Сохраняется сразу.\nЗадачи из календаря уходят по разделу: задача «Покраска» — тем, кто отмечен у «Задачи: Покраска». В самой задаче людей можно поменять — блок «Уведомить». Разделы — в «Клиенты и календарь».\nЛюдям, заведённым в дашборде («Доступ»), отчёты отмечают там же — по нику; придут вдобавок к этим.'),
+    matrix,
+    h('div', {class: 'st-inline'}, check('Сводка задач: утром в', t.digest.on, (v) => run('POST', '/api/settings/switch', {name: 'task_digest_enabled', value: v})),
+      digestTime('task_digest_morning', t.digest.morning), h('span', {}, 'и вечером в'), digestTime('task_digest_evening', t.digest.evening),
+      h('span', {class: 'muted'}, '— кому, отмечено строкой «Сводка задач»'))));
+  out.push(card('parties', '4. Контрагенты в Telegram',
+    hint('Задача с контрагентом приходит ему лично. Ник вписывается в «Контрагентах»; сам контрагент один раз нажимает «Старт» у бота.'),
+    h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Контрагент'), h('th', {}, 'Ник'), h('th', {}, 'Связь'))),
+      h('tbody', {}, t.parties.map((p) => h('tr', {class: 'st-static'}, h('td', {}, p.name), h('td', {}, p.nick),
+        h('td', {class: 'st-wrap ' + (p.ok ? 'tone-free' : 'tone-wait')}, p.state))))),
+      t.parties.length ? null : h('p', {class: 'st-empty'}, 'Ни у кого из контрагентов не вписан ник')),
+    btns(btn('Открыть «Контрагенты»', () => go('parties')))));
+  return out;
+}
+function recipientForm(person) {
+  const name = h('input', {class: 'field', value: person ? person.raw_name || '' : '', maxlength: 100, 'aria-label': 'Имя (для себя)'});
+  const chat = h('input', {class: 'field', value: person ? person.chat : '', maxlength: 40, 'aria-label': 'Номер чата'});
+  openSt('Получатель отчётов', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => sapi('POST', '/api/settings/tg/recipient', {index: person ? person.index : null, name: name.value, chat_id: chat.value}));
+    if (!res) return;
+    closeModal(); reload();
+  }}, h('label', {}, 'Имя (для себя)'), name, h('label', {}, 'Номер чата'), chat,
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Сохранить'))));
+  name.focus();
+}
+async function showBotLink() {
+  const res = await act(() => sapi('GET', '/api/settings/tg/link'));
+  if (!res) return;
+  let copied = '';
+  try { await navigator.clipboard.writeText(res.link); copied = 'Ссылка скопирована — можно вставить в переписку.'; } catch (e) { /* без буфера — просто покажем */ }
+  info('Ссылка на бота', [res.link, 'Откройте её и нажмите «Старт», потом вернитесь сюда и нажмите «Обновить список».', copied].filter(Boolean));
+}
+
+// --- Вход по звонку ---------------------------------------------------------------
+function secretRow(name, label) {
+  const s = st.secrets[name] || (st.secrets[name] = {value: '', touched: false, shown: false, loaded: false});
+  const saved = st.d.secrets[name];
+  const input = h('input', {class: 'field st-wide', id: 'f-' + name, type: s.shown ? 'text' : 'password', value: s.value, autocomplete: 'off',
+    placeholder: saved && !s.touched && !s.loaded ? 'Ключ сохранён — вставьте новый, чтобы заменить' : 'Не задан',
+    'aria-label': label, oninput: (e) => { s.value = e.target.value; s.touched = true; markDirty(); }});
+  const flip = btn(s.shown ? 'Скрыть' : 'Показать', async () => {
+    if (!s.shown && saved && !s.touched && !s.loaded) {
+      const res = await act(() => sapi('GET', '/api/settings/secret?name=' + name));
+      if (!res) return;
+      s.value = res.value; s.loaded = true;
+      input.value = s.value;
+      input.placeholder = 'Не задан';
+    }
+    s.shown = !s.shown;
+    input.type = s.shown ? 'text' : 'password';
+    flip.textContent = s.shown ? 'Скрыть' : 'Показать';
+  });
+  return h('div', {class: 'st-grid st-secret'}, h('label', {for: 'f-' + name}, label), h('div', {class: 'st-inline st-fill'}, input, flip));
+}
+function pageVerify() {
+  return [
+    card('call', 'Подтверждение номера звонком',
+      hint('Человек видит номер и кнопку «Позвонить». Вызов сбрасывается до соединения, номер подтверждается сам — вводить нечего, и для клиента звонок бесплатный.\nКлюч берётся в личном кабинете flashcall.ru.\nSMS мы не используем: пока ключ sms.ru ниже пуст, номер подтверждается только звонком — в дашборде, на сайте записи и при «Забыли ПИН». Без ключа flashcall.ru войти будет нельзя.'),
+      secretRow('call_token', 'Ключ flashcall.ru'),
+      btns(btn('Проверить ключ пробным звонком', callCheck))),
+    card('sms', 'Код в SMS — запасной путь',
+      hint('Нужен тем, кто не может позвонить: скрытый номер, корпоративный тариф с запретом исходящих, роуминг.\nКлюч берётся в личном кабинете sms.ru, раздел «API». Имя отправителя необязательно и согласовывается у провайдера; пусто — придёт с его общего номера.'),
+      secretRow('sms_key', 'Ключ sms.ru'),
+      grid([['sms_sender', fieldOf('sms_sender', {maxlength: 20, class: 'field st-mid'})]]),
+      hint('Ключи уезжают на сервер при ближайшем обмене. Поменяли — через несколько секунд работает новый.')),
+  ];
+}
+
+// Окно «Пробный звонок» (как ui/call_key_check.py)
+async function callCheck() {
+  const s = st.secrets.call_token || {};
+  const token = s.touched ? (s.value || '').trim() : null;
+  if (s.touched && !token) { toast('Сначала вставьте ключ flashcall.ru', true); return; }
+  if (!s.touched && !st.d.secrets.call_token) { info('Вход по звонку', 'Сначала вставьте ключ flashcall.ru'); return; }
+  const ph = await act(() => sapi('GET', '/api/settings/call/phone'));
+  let check = null, timer = null, closed = false;
+  const phone = h('input', {class: 'field st-mid', value: ph ? ph.phone : '', inputmode: 'tel', 'aria-label': 'С какого номера позвоните'});
+  const dial = h('div', {class: 'st-dial'});
+  const state = h('p', {class: 'st-status'});
+  const say = (text, tone) => { state.textContent = text; state.className = 'st-status' + (tone ? ' ' + tone : ''); };
+  const start = btn('Получить номер для звонка', async () => {
+    start.disabled = true; dial.textContent = ''; say('Спрашиваем flashcall.ru…');
+    try {
+      const res = await sapi('POST', '/api/settings/call/start', {token, phone: phone.value});
+      check = res.check; dial.textContent = res.dial; say(res.message);
+      timer = setTimeout(poll, 2000);
+    } catch (e) { start.disabled = false; say(e.message, 'bad'); }
+  }, 'accent lg wide');
+  const finish = (text, tone) => { check = null; start.disabled = false; start.textContent = 'Проверить ещё раз'; say(text, tone); };
+  async function poll() {
+    if (closed || check === null) return;
+    let res;
+    try { res = await sapi('POST', '/api/settings/call/poll', {check}); } catch (e) { finish(e.message, 'bad'); return; }
+    if (closed) return;
+    if (res.state === 'wait') { say(res.message); timer = setTimeout(poll, 2000); return; }
+    finish(res.message, res.state);
+    if (res.state === 'ok') { st.secrets.call_token = {value: '', touched: false, shown: false, loaded: false}; reload(); }
+  }
+  openSt('Проверка ключа flashcall.ru', [
+    h('p', {class: 'st-text muted'}, 'Программа попросит у flashcall.ru номер, вы позвоните на него со своего телефона. Отвечать не надо — вызов сбросится сам. Звонок стоит 0,20 ₽, если не позвоните — бесплатно.'),
+    h('div', {class: 'form'}, h('label', {}, 'С какого номера позвоните'), phone),
+    start, dial, state,
+    h('div', {class: 'acts2 st-acts'}, h('span'), btn('Закрыть', closeModal, 'lg'))]);
+  const watch = setInterval(() => { if ($('modal').hidden) { closed = true; clearTimeout(timer); clearInterval(watch); } }, 300);
+}
+
+const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, masters: pageMasters, clients: pageClients,
+  print: printCards, sync: pageSync, telegram: pageTelegram, verify: pageVerify,
+  tire_queue: pageTireQueue, tire_orders: pageTireOrders, tire_storage: pageTireStorage, wash: pageWash, shop: pageShop,
+  parties_tire: () => pageParties('tire'), parties_wash: () => pageParties('wash'), parties_shop: () => pageParties('shop')};
+
+// --- Вход ---------------------------------------------------------------------------
+function showLogin() {
+  $('mainPage').hidden = true;
+  $('loginPage').hidden = false;
+  drawHeader();
+  $('pin').focus();
+}
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await act(() => api('POST', '/api/settings/login', {pin: $('pin').value}));
+  $('pin').value = '';
+  if (!res) { $('pin').focus(); return; }
+  setKey(res.key);
+  await enter();
+});
+$('lockBtn').addEventListener('click', async () => {
+  if (dirty() && !await ask('Закрыть доступ', 'Есть несохранённые поля. Закрыть доступ и забыть их?', 'Закрыть доступ', true)) return;
+  await act(() => api('POST', '/api/settings/logout', {key: st.key}));
+  setKey(null);
+  st.form = {}; st.saved = {}; st.secrets = {}; st.bad = new Set();
+  markDirty();
+  showLogin();
+});
+
+async function enter() {
+  st.form = {}; st.saved = {};
+  if (!await reload(false, true)) return;
+  $('loginPage').hidden = true;
+  $('mainPage').hidden = false;
+  drawHeader();
+  drawSide();
+  drawPage();
+}
+
+window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+async function openFromAddress() {
+  // Для проверки вида: окно сразу открыто (&open=layout, scheme, role, group, recipient, call, connect, offering, job, task, pick, problems, search=…)
+  const what = PARAMS.get('open');
+  const q = PARAMS.get('search');
+  if (PARAMS.get('block')) go(PARAMS.get('page') || st.page, PARAMS.get('block'));
+  if (q) { $('search').value = q; $('search').dispatchEvent(new Event('input')); }
+  if (!what) return;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (what === 'layout') openLayout();
+  else if (what === 'scheme') wheelScheme('Ремонт жгутом');
+  else if (what === 'pick') pickFromPrice('/api/settings/wheels/names', async () => {});
+  else if (what === 'group') groupForm(st.d.groups_list[0] || null);
+  else if (what === 'recipient') recipientForm(st.d.telegram.people[0] || null);
+  else if (what === 'call') callCheck();
+  else if (what === 'connect') connectByCode();
+  else if (what === 'askname') askText('Новый раздел', 'Название', '', 'Добавить', 'Например, «От контрагента» или «Закупка»');
+  else if (what === 'confirm') ask('Удалить группу', 'Удалить группу 11 «Постоянные»? В ней клиентов: 3. Они останутся без группы.', 'Удалить', true);
+  else if (what === 'problems') {
+    st.form.booking_opens_at = '25:00'; st.form.storage_months = 'шесть'; markDirty(); saveAll();
+  } else if (['offering', 'job', 'task'].includes(what)) {
+    for (let i = 0; i < 30 && !(st.party.data); i++) await wait(100);
+    if (!st.party.data) return;
+    if (what === 'offering') offeringForm(st.party.data, st.party.data.offerings[0] ? st.party.data.offerings[0].uid : null);
+    else if (what === 'job') jobForm(st.party.data);
+    else taskForm(st.party.data);
+  }
+}
+
+(async function start() {
+  setupModal();
+  if (!TOKEN) { toast('Откройте новый вид из программы', true); return; }
+  st.key = PARAMS.get('skey') || sessionGet('settings.key');
+  if (PARAMS.get('skey')) sessionSet('settings.key', st.key);
+  if (PARAMS.get('party')) st.party.uid = PARAMS.get('party');
+  if (!st.key) { showLogin(); return; }
+  await enter();
+  if (!$('mainPage').hidden) openFromAddress();
+})();
+window.addEventListener('resize', () => { clearTimeout(st.resize); st.resize = setTimeout(drawHeader, 150); });

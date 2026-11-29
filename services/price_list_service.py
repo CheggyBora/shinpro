@@ -7,8 +7,8 @@
 и править их по трём строкам было мучением (решение владельца 28.10.2026).
 
 Здесь всё, что делается с позицией как с целым: добавить, переименовать,
-скрыть, вернуть, поменять свойство сразу у всех типов машин. Удаления
-нет: позиция стоит в старых нарядах, и история должна остаться целой.
+скрыть, вернуть, поменять свойство сразу у всех типов машин. Удалить —
+services/catalog.py: позиция, по которой были наряды, в них остаётся.
 """
 from models import Service
 from services import directions
@@ -45,7 +45,7 @@ class PriceListService:
     # ------------------------------------------------------------------
 
     def rows(self, name, direction=None, active=True):
-        query = self.db.query(Service).filter(Service.name == name)
+        query = self.db.query(Service).filter(Service.name == name, Service.is_deleted.isnot(True))
         if direction:
             query = query.filter(Service.direction == direction)
         if active is not None:
@@ -70,7 +70,8 @@ class PriceListService:
         # Работы у партнёров — свои строки, в скрытых прайса им не место
         names = {name for (name,) in self.db.query(Service.name).filter(
             Service.direction == direction, Service.is_active.is_(False),
-            Service.is_partner.isnot(True)).distinct()}
+            Service.is_deleted.isnot(True), Service.is_partner.isnot(True),
+            Service.is_custom.isnot(True)).distinct()}
         return sorted(names - visible)
 
     def exists(self, name, direction):

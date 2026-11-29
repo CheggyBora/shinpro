@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Отчёты — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="reports.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <!-- Период: дни — это смены, открытые в эти дни -->
+  <div class="rp-top">
+    <div class="card rp-bar">
+      <form class="row" id="periodForm" autocomplete="off">
+        <label for="dateFrom">С</label>
+        <input class="field rp-date" type="date" id="dateFrom" required>
+        <label for="dateTo">По</label>
+        <input class="field rp-date" type="date" id="dateTo" required>
+        <button class="btn" type="submit" id="showBtn">Показать</button>
+        <span class="rp-sep" aria-hidden="true"></span>
+        <button class="btn" type="button" id="excelBtn">Сохранить в Excel</button>
+        <button class="btn" type="button" id="tgBtn">Отправить в Telegram</button>
+        <span class="rp-status" id="sendStatus" role="status"></span>
+      </form>
+      <p class="rp-hint">День — это смены, открытые в этот день: что пробили после полуночи в открытую смену,
+        считается в ней. «По» — сегодняшняя смена.</p>
+    </div>
+
+    <div class="seg rp-tabs" id="tabs" role="group" aria-label="Какой отчёт">
+      <button type="button" data-tab="summary" aria-pressed="true">Сводка</button>
+      <button type="button" data-tab="orders" aria-pressed="false">По нарядам</button>
+      <button type="button" data-tab="masters" aria-pressed="false">По мастерам</button>
+      <button type="button" data-tab="control" aria-pressed="false">Контроль</button>
+      <button type="button" data-tab="norms" aria-pressed="false">Нормативы времени</button>
+    </div>
+  </div>
+
+  <main class="rp-main">
+    <!-- Сводка: итоги и детализация по услугам -->
+    <section class="rp-page" id="page-summary">
+      <div class="rp-stats">
+        <div class="card rp-stat"><span>Обслужено машин</span><b id="stCars">0</b></div>
+        <div class="card rp-stat"><span>Всего услуг</span><b id="stServices">0</b></div>
+        <div class="card rp-stat"><span>Средний чек</span><b id="stAvg">0 ₽</b></div>
+        <div class="card rp-stat"><span>Выручка</span><b id="stRevenue">0 ₽</b></div>
+        <div class="card rp-stat"><span>Маржа</span><b id="stMargin">0 ₽</b><small id="stMarginDetail"></small></div>
+      </div>
+      <div class="card rp-card">
+        <div class="rp-head"><h2>Детализация по услугам</h2></div>
+        <div class="rp-scroll">
+          <table class="table rp-table">
+            <thead><tr><th>Услуга</th><th class="num">Количество</th><th class="num">Выручка</th>
+              <th class="num">Расходники</th><th class="num">Маржа</th></tr></thead>
+            <tbody id="servicesRows"></tbody>
+          </table>
+          <p class="rp-empty" id="servicesEmpty" hidden>За период оплаченных нарядов нет</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- По нарядам -->
+    <section class="rp-page" id="page-orders" hidden>
+      <div class="card rp-card">
+        <div class="rp-head"><h2>Наряды за период</h2><span class="muted" id="ordersTotal"></span></div>
+        <div class="rp-scroll">
+          <table class="table rp-table rp-orders">
+            <thead><tr><th>Создан</th><th>Пробит</th><th>Наряд</th><th>Автомобиль</th><th>Клиент</th>
+              <th class="num">Услуг</th><th class="num">Сумма</th><th class="num">Скидка</th><th class="num">Расходники</th>
+              <th class="num">Зарплата</th><th class="num">Маржа</th><th>Оплата</th></tr></thead>
+            <tbody id="ordersRows"></tbody>
+          </table>
+          <p class="rp-empty" id="ordersEmpty" hidden>За период оплаченных нарядов нет</p>
+        </div>
+        <p class="rp-foot">Нажмите на наряд — состав и разбивка зарплаты</p>
+      </div>
+    </section>
+
+    <!-- По мастерам -->
+    <section class="rp-page" id="page-masters" hidden>
+      <div class="card rp-card">
+        <div class="rp-head"><h2>Выработка мастеров за период</h2></div>
+        <div class="rp-scroll">
+          <table class="table rp-table">
+            <thead><tr><th>Мастер</th><th class="num">Машин</th><th class="num">Выручка по нарядам</th>
+              <th class="num">Средний чек</th><th class="num">Начислено</th><th class="num">Гарантийных переделок</th></tr></thead>
+            <tbody id="mastersRows"></tbody>
+          </table>
+          <p class="rp-empty" id="mastersEmpty" hidden>За период начислений мастерам нет</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Контроль: что требует внимания -->
+    <section class="rp-page" id="page-control" hidden>
+      <div class="card rp-card">
+        <div class="rp-head"><h2 id="controlTitle">Контроль за период</h2></div>
+        <div class="rp-scroll">
+          <table class="table rp-table rp-control">
+            <thead><tr><th>Что</th><th>Наряд / смена</th><th class="num">Сумма</th><th>Подробно</th></tr></thead>
+            <tbody id="controlRows"></tbody>
+          </table>
+          <p class="rp-empty" id="controlEmpty" hidden>Замечаний нет: крупных скидок, удалённых нарядов, возвратов и
+            расхождений кассы за период не было</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Нормативы времени -->
+    <section class="rp-page" id="page-norms" hidden>
+      <div class="card rp-card">
+        <div class="rp-head"><h2>Норматив времени против фактического</h2></div>
+        <p class="rp-note">Считается по нарядам из одной услуги — так видно чистое время работы. Показаны услуги,
+          по которым накопилось хотя бы 5 замеров. Период на этот отчёт не влияет — берутся все наряды.</p>
+        <div class="rp-scroll">
+          <table class="table rp-table">
+            <thead><tr><th>Услуга</th><th class="num">Норматив, мин</th><th class="num">Фактически, мин</th>
+              <th class="num">Расхождение</th><th class="num">Замеров</th></tr></thead>
+            <tbody id="normsRows"></tbody>
+          </table>
+          <p class="rp-empty" id="normsEmpty" hidden>Пока мало замеров: нужно хотя бы 5 нарядов из одной услуги</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="reports.js"></script>
+</body>
+</html>

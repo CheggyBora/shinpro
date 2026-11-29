@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Клиенты — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="clients.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <div class="cl-tabs">
+    <div class="seg" id="pages" role="group" aria-label="Что показать">
+      <button type="button" data-page="clients" aria-pressed="true">Клиенты</button>
+      <button type="button" data-page="history" aria-pressed="false">История нарядов</button>
+    </div>
+  </div>
+
+  <!-- Клиенты: поиск и список -->
+  <section class="cl-page" id="clientsPage">
+    <div class="card cl-search">
+      <form class="row" id="clientForm" autocomplete="off">
+        <label class="cl-label" for="clientQuery">Клиент или номер авто</label>
+        <input class="field cl-query" id="clientQuery" placeholder="Имя, телефон или госномер">
+        <button class="btn accent" type="submit">Найти</button>
+        <button class="btn" type="button" id="clientAll">Показать всех</button>
+      </form>
+      <p class="cl-hint">Ищите по имени, телефону (хватит последних цифр) или по госномеру любой машины клиента.</p>
+    </div>
+
+    <div class="card cl-list">
+      <div class="cl-list-head">
+        <h2>Найденные клиенты</h2>
+        <span class="muted" id="clientStatus"></span>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="clientOpen">Открыть карточку</button>
+      </div>
+      <div class="cl-scroll">
+        <table class="table cl-table">
+          <thead><tr><th>Имя</th><th>Телефон</th><th>Автомобили</th><th class="num">Визитов</th><th class="num">На сумму</th></tr></thead>
+          <tbody id="clientRows"></tbody>
+        </table>
+        <p class="cl-empty" id="clientEmpty" hidden></p>
+      </div>
+      <p class="cl-foot">Двойной щелчок по клиенту — открыть карточку</p>
+    </div>
+  </section>
+
+  <!-- История нарядов -->
+  <section class="cl-page" id="historyPage" hidden>
+    <div class="card cl-search">
+      <form class="row" id="historyForm" autocomplete="off">
+        <label class="cl-label" for="historyQuery">Что помните</label>
+        <input class="field cl-query" id="historyQuery" placeholder="Часть номера, телефон, имя или № наряда">
+        <button class="btn accent" type="submit">Найти</button>
+        <button class="btn" type="button" id="historyAll">Показать все</button>
+      </form>
+      <p class="cl-hint ok" id="historyFilter" hidden></p>
+    </div>
+
+    <div class="card cl-list">
+      <div class="cl-list-head">
+        <h2>История нарядов</h2>
+        <span class="muted" id="historyInfo"></span>
+      </div>
+      <div class="cl-scroll">
+        <table class="table cl-table">
+          <thead><tr><th class="cl-ic" aria-label="Отметка"></th><th>Создан</th><th>Пробит</th><th class="num">Наряд №</th>
+            <th>Автомобиль</th><th>Услуг</th><th class="num">Сумма</th><th>Оплата</th></tr></thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+        <p class="cl-empty" id="historyEmpty" hidden>Нарядов нет</p>
+      </div>
+      <div class="cl-bar">
+        <div class="cl-pager">
+          <button class="btn" type="button" id="prevPage">‹ Назад</button>
+          <span class="cl-pagetext" id="pageText">Страница 1 из 1</span>
+          <button class="btn" type="button" id="nextPage">Вперёд ›</button>
+        </div>
+        <span class="cl-foot cl-dbl">Двойной щелчок — подробности наряда</span>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="hRefund">Возврат / сторно</button>
+        <button class="btn" type="button" id="hWarranty">Гарантия</button>
+        <button class="btn" type="button" id="hReceipt">Перепечатать чек</button>
+        <button class="btn danger" type="button" id="hDelete">Удалить</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Карточка клиента — окно поверх списка, как в старом экране -->
+<div class="cl-sheet-back" id="cardBack" hidden>
+  <div class="cl-sheet card" role="dialog" aria-modal="true" aria-labelledby="cardTitle">
+    <div class="cl-sheet-head">
+      <h2 id="cardTitle">Карточка клиента</h2>
+      <button class="icon" type="button" id="cardClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="cl-sheet-body">
+      <form class="cl-fields" id="cardForm" autocomplete="off">
+        <label for="cName">Имя</label>
+        <input class="field" id="cName" maxlength="100">
+        <label for="cPhone">Телефон</label>
+        <input class="field" id="cPhone" inputmode="tel" maxlength="30">
+        <label for="cLicense">Вод. удостоверение</label>
+        <input class="field" id="cLicense" maxlength="50">
+        <div class="cl-save">
+          <button class="btn accent" type="submit">Сохранить</button>
+          <span class="cl-badge"><b id="cGroup"></b><button class="btn cl-dots" type="button" id="cGroupBtn" aria-label="Группа клиента">⋯</button></span>
+        </div>
+      </form>
+      <p class="cl-summary" id="cSummary"></p>
+
+      <div class="cl-sec-head">
+        <h3>Автомобили</h3>
+        <span class="cl-foot">двойной щелчок — изменить</span>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="carAdd">Добавить машину</button>
+        <button class="btn" type="button" id="carDetach">Открепить</button>
+        <button class="btn danger" type="button" id="carDelete">Удалить</button>
+      </div>
+      <div class="cl-box cl-cars">
+        <table class="table cl-table">
+          <thead><tr><th>Госномер</th><th>Тип транспорта</th><th>Диаметр</th><th>Колёса</th></tr></thead>
+          <tbody id="carRows"></tbody>
+        </table>
+        <p class="cl-empty" id="carEmpty" hidden>Машин нет — «Добавить машину»</p>
+      </div>
+
+      <h3 class="cl-h3">Рекомендации мастера</h3>
+      <div class="cl-recs" id="cRecs"></div>
+
+      <h3 class="cl-h3">История визитов</h3>
+      <div class="cl-box cl-visits">
+        <table class="table cl-table cl-static">
+          <thead><tr><th>Дата</th><th class="num">Наряд №</th><th>Автомобиль</th><th class="num">Услуг</th><th class="num">Сумма</th></tr></thead>
+          <tbody id="visitRows"></tbody>
+        </table>
+        <p class="cl-empty" id="visitEmpty" hidden>Оплаченных визитов пока нет</p>
+      </div>
+    </div>
+    <div class="cl-sheet-foot">
+      <button class="btn" type="button" id="cardDone">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="clients.js"></script>
+</body>
+</html>

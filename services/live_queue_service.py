@@ -137,6 +137,9 @@ class LiveQueueService:
         rows = self.db.query(WorkOrder).filter(
             WorkOrder.post_number.isnot(None),
             WorkOrder.status != 'paid',
+            # «Готово» (или мастер с телефона: сделано) — пост свободен,
+            # машина ждёт оплаты не на посту (решение владельца 27.11.2026)
+            WorkOrder.finished_at.is_(None),
             WorkOrder.is_deleted.isnot(True),
             WorkOrder.created_at >= since).all()
         busy = {}
@@ -741,8 +744,12 @@ class LiveQueueService:
         free = [s['post'] for s in self.posts() if s['state'] == 'free']
         return free[0] if free else None
 
-    def set_order_post(self, order_id, post):
-        """Переставить наряд на другой пост — только на свободный."""
+    def set_order_post(self, order_id, post, queue_behind=False):
+        """
+        Переставить наряд на другой пост — на свободный. queue_behind — и на
+        занятый: машина встаёт за той, что на посту, отсчёт пойдёт, когда та
+        «Готово» (решение владельца 27.11.2026).
+        """
         order = self.db.query(WorkOrder).filter(WorkOrder.id == order_id).first()
         if order is None:
             raise QueueError('Наряд не найден')
@@ -750,7 +757,10 @@ class LiveQueueService:
             state = next((s for s in self.posts() if s['post'] == post), None)
             if state is None:
                 raise QueueError(f'Поста {post} нет — работает {self.posts_total()}')
-            if state['state'] != 'free' and not (
+            if order.started_at is not None and order.finished_at is None \
+                    and order.post_number and post != order.post_number:
+                raise QueueError('Машину уже делают — пост не поменять. Сначала «Готово»')
+            if state['state'] != 'free' and not queue_behind and not (
                     state['state'] == 'busy' and state['order'].id == order.id):
                 raise QueueError(f'Пост {post} занят')
         order.post_number = post

@@ -1,0 +1,140 @@
+/* Раздел «Сотрудники»: слева смена, кто на смене, новый сотрудник, список;
+   справа зарплата. Окна — смена, касса, выдача, категории. Цвета — только
+   переменные темы (app.css). */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.st-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;padding:12px 20px 16px}
+.st-left{min-height:0;display:flex;flex-direction:column;gap:12px}
+.st-card{min-width:0;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.st-grow{flex:1;min-height:180px}
+.st-right{min-height:0}
+
+.st-head{flex:none;display:flex;align-items:center;gap:var(--gap);min-height:var(--h)}
+.st-head h2{margin:0 auto 0 0;font-size:16px;font-weight:800;white-space:nowrap}
+.st-tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+
+/* Смена */
+.st-shift{flex-direction:row;align-items:center;gap:12px}
+.st-shift h1{margin:0;font-size:18px;font-weight:800;white-space:nowrap}
+.st-status{min-width:0;padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px;border:1px solid transparent;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-status.on{background:var(--ok-bg);color:var(--ok-text);border-color:var(--ok-bg)}
+.st-status.off{background:var(--bad-bg);color:var(--bad-text);border-color:var(--bad-line)}
+.st-shift-btn{margin-left:auto;min-width:150px}
+
+/* Кто на смене */
+.st-work{flex-wrap:nowrap}
+.st-work label,.st-new-row > label:not(.st-check),.st-admin label,.st-dates label{font-size:13px;color:var(--muted);white-space:nowrap}
+.st-num{width:96px}
+.st-main .field:disabled{opacity:.55;cursor:default}
+.st-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:var(--h-sm)}
+.st-label{font-size:13px;color:var(--muted);margin-right:2px}
+
+/* Новый сотрудник */
+.st-new{display:flex;flex-direction:column;gap:10px}
+.st-new-row{flex-wrap:nowrap}
+.st-name{min-width:120px}
+.st-role{width:190px;min-width:0}
+.st-pct{width:76px}
+.st-admin{flex:1 1 auto;min-width:0;flex-wrap:nowrap}
+.st-hint{font-size:12px;color:var(--muted);min-width:0;line-height:1.25}
+.st-push{margin-left:auto}
+.st-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;color:var(--ink);white-space:nowrap}
+.st-check input{width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none}
+
+/* Список и таблицы */
+.st-visible{flex:none;white-space:normal}
+.st-scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:12px;scrollbar-width:thin}
+.st-table{font-variant-numeric:tabular-nums}
+.st-table th:first-child,.st-table td:first-child{padding-left:14px}
+.st-table th:last-child,.st-table td:last-child{padding-right:14px}
+.st-table td{padding-top:7px;padding-bottom:7px}
+.st-table td.st-wrap{white-space:normal;overflow-wrap:break-word}
+.st-c-id{width:70px}
+.st-c-date{width:140px}
+.st-strong{font-weight:700}
+.st-none{margin:0;padding:18px 14px;color:var(--muted);text-align:center}
+
+/* Зарплата */
+.st-salary{flex:none;display:flex;flex-direction:column;gap:10px}
+.st-salary .form{grid-template-columns:auto minmax(0,1fr)}
+.st-dates{flex-wrap:nowrap}
+.st-date{flex:1;min-width:0;width:150px}
+.st-acts3{display:grid;grid-template-columns:repeat(3,minmax(max-content,1fr));gap:var(--gap)}
+.st-acts3 .btn{padding:0 12px}
+.st-small{flex:none;margin:0;font-size:12px;color:var(--muted)}
+.st-total{flex:none;display:flex;align-items:baseline;gap:12px}
+.st-total span{color:var(--muted);font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-total b{margin-left:auto;font-size:18px;font-weight:800;white-space:nowrap}
+
+/* Окна */
+.modal.st-mid{width:min(600px,100%);max-height:min(820px,92vh)}
+.modal.st-wide{width:min(900px,100%);max-height:min(760px,92vh)}
+.modal.st-posts-win{width:min(700px,100%);max-height:min(820px,92vh)}
+.st-acts{margin-top:6px}
+.st-col{display:flex;flex-direction:column;gap:10px;min-height:0}
+.st-info{margin:0;overflow-wrap:anywhere}
+.st-lead{margin:0;font-weight:700;font-size:15px}
+.st-lines p{margin:0 0 4px}
+.st-big{font-size:18px;font-weight:800}
+.st-amount{width:160px;font-weight:700}
+.st-pin{width:160px}
+.st-diff{min-height:20px}
+.st-path{margin:0;padding:10px 12px;border-radius:var(--r);background:var(--sub);border:1px solid var(--line2);
+  font-size:13px;overflow-wrap:anywhere}
+.st-sep{font-weight:800;font-size:13px;padding-top:10px;border-top:1px solid var(--line2)}
+.st-sum{margin:0;padding-top:10px;border-top:1px solid var(--line2);font-size:16px;font-weight:800;text-align:right}
+
+/* Начисления по людям: человек, под ним наряды */
+.st-earn{display:flex;flex-direction:column;gap:10px}
+.st-earn-head{display:flex;align-items:baseline;gap:12px}
+.st-earn-head b:first-child{min-width:0;overflow-wrap:anywhere}
+.st-r{margin-left:auto;white-space:nowrap}
+.st-earn-line{display:grid;grid-template-columns:56px 100px 84px minmax(0,1fr);column-gap:12px;align-items:baseline;
+  padding:2px 0 2px 14px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.st-earn-sum{text-align:right;white-space:nowrap}
+.st-earn-skip{min-width:0;overflow-wrap:anywhere}
+
+/* Выбор одного из списка (категория, какая ставка) */
+.st-options{display:flex;flex-direction:column;gap:6px}
+.st-options .opt{align-items:flex-start}
+.st-opt-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.st-opt-text small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.st-radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:2px}
+.st-radio.on{border:5px solid var(--accent)}
+
+/* Посты мойки */
+.st-posts{display:flex;flex-direction:column;gap:6px}
+.st-post{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:var(--r);padding:8px 10px 8px 12px}
+.st-post-no{width:60px;flex:none;white-space:nowrap}
+.st-post-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.st-post-acts{display:flex;align-items:center;gap:6px;flex:none}
+.st-reason{width:120px}
+
+/* Выдача и история */
+.st-pay-list{flex:0 1 auto;min-height:120px;max-height:300px}
+.st-pay-form{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:10px 14px;align-items:center}
+.st-pay-form > label{font-size:13px;color:var(--muted);white-space:nowrap}
+.st-pay-form .seg{justify-self:start}
+.st-pay-form .field{min-width:0}
+.st-pay-acts{display:flex;align-items:center;gap:var(--gap);flex-wrap:wrap;margin-top:6px;padding-top:12px;border-top:1px solid var(--line2)}
+
+/* Категории мастеров */
+.st-roles{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;min-height:0}
+.st-roles-left{display:flex;flex-direction:column;gap:6px}
+.st-roles-list{display:flex;flex-direction:column;gap:4px;max-height:300px;overflow:auto;margin-bottom:6px;scrollbar-width:thin}
+.st-roles-list .opt{min-height:38px;padding:6px 10px}
+.st-roles-right{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-roles-cap{font-size:14px}
+.st-roles-right > .st-check{white-space:normal}
+.st-svc-box{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line2);padding-top:10px}
+.st-svc-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.st-svc{columns:2;column-gap:18px}
+.st-svc .st-check{display:flex;white-space:normal;align-items:flex-start;font-size:13px;break-inside:avoid;margin-bottom:6px}
+.st-svc .st-check input{margin-top:0}
+
+@media (max-width:1400px){
+  .st-main{padding:10px 14px 12px;gap:10px;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr)}
+  .st-left{gap:10px}
+  .st-card{padding:10px 14px;gap:8px}
+}

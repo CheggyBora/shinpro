@@ -28,6 +28,9 @@ class EmployeeService:
         09.11.2026): категория «Администратор» и его процент с выручки.
         """
         existing = self.db.query(Employee).filter(Employee.id == employee_id).first()
+        if existing and not existing.is_active:
+            raise ValueError(f"Номер {employee_id} — у убранного сотрудника {existing.title}. "
+                             f"Верните его («Убранные») или возьмите другой номер")
         if existing:
             raise ValueError(f"Сотрудник с номером {employee_id} уже существует")
 
@@ -110,6 +113,44 @@ class EmployeeService:
 
     def get_all_employees(self):
         return self.db.query(Employee).filter(Employee.is_active == True).all()
+
+    def removed_employees(self):
+        return self.db.query(Employee).filter(Employee.is_active.isnot(True)).order_by(Employee.id).all()
+
+    def set_active(self, employee_id: int, active: bool, pin: str) -> Employee:
+        """
+        Убрать сотрудника или вернуть (решение владельца 29.11.2026: «просто
+        можно убирать»). Ничего не удаляется: наряды, зарплата и выплаты по
+        нему остаются в отчётах; из списков и со смены он пропадает. По
+        админскому PIN — как смена категории и ставки.
+        """
+        from services.auth_service import AuthService
+        from services.audit_service import AuditService
+
+        auth = AuthService(self.db)
+        audit = AuditService(self.db)
+        employee = self.db.query(Employee).filter(Employee.id == employee_id).first()
+        if employee is None:
+            raise ValueError("Сотрудник не найден")
+        if not auth.verify_pin(pin):
+            audit.log(AuditService.PIN_FAILED,
+                      f"Неверный PIN при попытке {'вернуть' if active else 'убрать'} "
+                      f"сотрудника №{employee_id}")
+            raise ValueError("Неверный PIN-код")
+        if not active and self.db.query(WorkShift).filter(
+                WorkShift.employee_id == employee_id, WorkShift.end_time.is_(None)).first():
+            raise ValueError(f"{employee.title} сейчас на смене — сначала «Закончить смену»")
+        employee.is_active = bool(active)
+        self.db.commit()
+        audit.log('employee.active',
+                  f"Сотрудник №{employee_id} {employee.title}: {'возвращён' if active else 'убран'}",
+                  entity_type='employee', entity_id=employee_id)
+        try:
+            from services import sync_nudge
+            sync_nudge.request('сотрудник убран/возвращён')
+        except Exception:
+            pass
+        return employee
     
     def update_role(self, employee_id: int, role_id, pin: str) -> Employee:
         """
@@ -193,6 +234,8 @@ class EmployeeService:
         employee = self.db.query(Employee).filter(Employee.id == employee_id).first()
         if not employee:
             raise ValueError("Сотрудник не найден")
+        if not employee.is_active:
+            raise ValueError(f"{employee.title} убран из сотрудников — сначала верните его")
         
         active_shift = self.db.query(WorkShift).filter(
             WorkShift.employee_id == employee_id,

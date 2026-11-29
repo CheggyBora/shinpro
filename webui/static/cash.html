@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Касса — РИФ</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="cash.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">РИФ</span>
+    <div class="seg" id="mode" role="group" aria-label="Направление" hidden></div>
+    <nav class="nav" aria-label="Разделы" id="nav"></nav>
+    <div class="right">
+      <button class="btn" type="button" id="themeBtn">День</button>
+    </div>
+  </header>
+
+  <main class="cs-main">
+    <section class="card cs-card">
+      <div class="cs-bar">
+        <h1>Касса</h1>
+        <label class="sr" for="shift">Смена</label>
+        <select class="field cs-shift" id="shift"></select>
+        <button class="btn" type="button" id="partnersBtn">Оплата партнёрам…</button>
+        <button class="btn" type="button" id="depositsBtn" title="Заказчики-юрлица: пополнить, вернуть, акт">Депозиты…</button>
+        <button class="btn accent" type="button" id="inBtn">+ Приходный</button>
+        <button class="btn" type="button" id="outBtn">− Расходный</button>
+      </div>
+      <div class="cs-tiles" id="tiles"></div>
+      <p class="cs-empty" id="empty" hidden></p>
+      <div class="cs-list" id="list">
+        <table class="table">
+          <thead><tr><th class="cs-time">Время</th><th class="cs-what">Что</th><th>Статья / кто</th><th class="num cs-sum">Сумма</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="cs-none" id="none" hidden>За эту смену в кассе ничего не было</p>
+      </div>
+      <p class="cs-hint">Двойной щелчок по ордеру — отменить ошибочный. Серые строки — карта и безнал: наличные в кассе не меняют.</p>
+    </section>
+  </main>
+</div>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js"></script>
+<script src="deposit.js"></script>
+<script src="cash.js"></script>
+</body>
+</html>

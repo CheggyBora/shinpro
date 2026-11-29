@@ -1,0 +1,415 @@
+// Раздел «Хранение шин» в новом виде. Раскладка — как в старом экране:
+// подвкладки «Приём на хранение» (форма, цена, «Оплатить» → чек и акт) и
+// «Выдача с хранения» (поиск «что помню», список комплектов, выдача с актом,
+// наклейка, «Истекает хранение», «Заказать со склада», «Едут со склада»,
+// «Надо отвезти на склад»).
+'use strict';
+
+// Хранение — только в шиномонтаже: направление в шапке всегда «Шиномонтаж»
+const sg = {mode: 'tire', enabled: ['tire'],
+  page: PARAMS.get('tab') || localGet('sg.page') || 'accept',
+  form: null, clientId: null, orderId: null,
+  rows: [], selected: null, applied: '', expiring: false, counts: {transit: 0, to_warehouse: 0}, labelOn: false};
+
+// --- Окна ------------------------------------------------------------------------
+function box(title, body, size) {
+  const m = document.querySelector('#modal .modal');
+  m.classList.toggle('sg-mid', size === 'mid');
+  m.classList.toggle('sg-wide', size === 'wide');
+  openModal(title, body);
+  // Фокус на поле — да; на кнопке — нет: обводка выглядит как «выделенная»
+  if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
+}
+function ask(title, text, okText) {
+  document.querySelector('#modal .modal').classList.remove('sg-mid', 'sg-wide');
+  return confirmModal(title, text, okText);
+}
+function info(title, text) {
+  box(title, [h('p', {class: 'sg-note'}, text),
+    h('div', {class: 'sg-mfoot'}, h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Понятно'))]);
+}
+const kv = (rows) => h('dl', {class: 'kv sg-kv'}, rows.filter(Boolean).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+
+// --- Шапка и подвкладки ----------------------------------------------------------
+function drawHeader() {
+  drawMode(sg.enabled, sg.mode, (d) => {
+    sg.mode = d;
+    // Хранение — дело шиномонтажа: в мойке раздела нет
+    if (d !== 'tire') { location.href = `/orders#token=${encodeURIComponent(TOKEN)}`; return; }
+    drawHeader();
+  });
+  drawNav('Хранение шин', 'tire');
+}
+
+function showPage(page) {
+  if (page !== 'accept') page = 'release';
+  sg.page = page;
+  localSet('sg.page', page);
+  for (const b of $('pages').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.page === page));
+  $('acceptPage').hidden = page !== 'accept';
+  $('releasePage').hidden = page !== 'release';
+  if (page === 'accept') $('fPlate').focus();
+}
+$('pages').addEventListener('click', (e) => { if (e.target.dataset.page) showPage(e.target.dataset.page); });
+
+// --- Приём на хранение -------------------------------------------------------------
+function options(select, list, value) {
+  select.replaceChildren(...list.map((x) => {
+    const [k, t] = Array.isArray(x) ? x : [x, x];
+    return h('option', {value: k, selected: k === value}, t);
+  }));
+}
+
+async function loadForm(orderId) {
+  const f = await act(() => api('GET', '/api/storage/form' + (orderId ? `?order=${orderId}` : '')));
+  if (!f) return null;
+  sg.form = f;
+  options($('fVehicle'), f.vehicle_types, 'car');
+  options($('fType'), f.storage_types, 'Шины');
+  options($('fWheel'), f.wheel_types, 'Литые');
+  options($('fDiameter'), f.diameters, 'R16');
+  clearForm();
+  if (f.prefill) prefill(f.prefill);
+  return f;
+}
+
+function clearForm() {
+  for (const id of ['fPlate', 'fLicense', 'fName', 'fPhone', 'fBrand', 'fDamage', 'fWear', 'fComments']) $(id).value = '';
+  sg.clientId = null;
+  sg.orderId = null;
+  $('fromOrder').hidden = true;
+  $('fWarehouse').value = sg.form ? sg.form.warehouse_day : '';
+  drawWheel();
+  drawPrice();
+}
+
+// Из наряда: номер, клиент, телефон, водительское, транспорт, диаметр (как старый экран)
+function prefill(p) {
+  $('fPlate').value = p.plate || '';
+  $('fLicense').value = p.license || '';
+  $('fName').value = p.name || '';
+  $('fPhone').value = p.phone || '';
+  $('fVehicle').value = p.vehicle || 'car';
+  if (p.diameter) $('fDiameter').value = p.diameter;
+  sg.clientId = p.client_id || null;
+  sg.orderId = p.order_id || null;
+  $('fromOrder').textContent = `Из наряда №${p.order_id} — данные клиента подставлены`;
+  $('fromOrder').hidden = !p.order_id;
+  drawPrice();
+}
+
+function drawWheel() {
+  const on = $('fType').value === 'Шины с дисками';
+  for (const el of document.querySelectorAll('.sg-wheel')) el.classList.toggle('sg-off', !on);
+  $('fWheel').disabled = !on;
+}
+function drawPrice() {
+  const price = sg.form ? sg.form.prices[$('fDiameter').value] : null;
+  $('fPrice').textContent = price ? money(price) : '—';
+}
+$('fType').addEventListener('change', drawWheel);
+$('fDiameter').addEventListener('change', drawPrice);
+
+function formBody() {
+  return {plate: $('fPlate').value, license: $('fLicense').value, name: $('fName').value, phone: $('fPhone').value,
+    vehicle: $('fVehicle').value, storage_type: $('fType').value, wheel_type: $('fWheel').value,
+    diameter: $('fDiameter').value, brand: $('fBrand').value, damage: $('fDamage').value, wear: $('fWear').value,
+    comments: $('fComments').value, warehouse_day: $('fWarehouse').value, client_id: sg.clientId};
+}
+
+$('acceptForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!$('fPlate').value.trim()) { toast('Введите номер автомобиля', true); $('fPlate').focus(); return; }
+  const check = await act(() => api('POST', '/api/storage/check', formBody()));
+  if (check) payWindow(check);
+});
+
+// Оплата: сумма, наличные или безнал — как окно старого экрана
+function payWindow(check) {
+  let method = 'cash';
+  const list = h('div', {class: 'sg-methods'});
+  const draw = () => list.replaceChildren(...check.methods.map(([k, t]) => h('button', {type: 'button',
+    class: 'opt' + (k === method ? ' on' : ''), 'aria-pressed': String(k === method),
+    onclick: () => { method = k; draw(); }}, h('span', {class: 'sg-radio'}), t)));
+  draw();
+  const pay = h('button', {type: 'button', class: 'btn accent lg', onclick: async () => {
+    pay.disabled = true;
+    const res = await act(() => api('POST', '/api/storage/accept', Object.assign(formBody(), {method})));
+    pay.disabled = false;
+    if (!res) return;
+    clearForm();
+    loadSets();
+    docsWindow(res.id, res);
+  }}, 'Оплатить');
+  box('Оплата хранения', [
+    h('p', {class: 'sg-sum'}, h('span', {}, 'Сумма к оплате'), h('b', {}, check.price_text)),
+    h('p', {class: 'sg-note'}, `${check.plate} · ${$('fType').value} · ${$('fDiameter').value}`),
+    list,
+    h('div', {class: 'acts2 sg-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'), pay)]);
+}
+
+// «Документы готовы»: чек и акт приёма, наклейка — если печать наклеек включена
+async function docsWindow(id, done) {
+  const d = await act(() => api('GET', `/api/storage/${id}`));
+  if (!d) return;
+  const printBtn = h('button', {type: 'button', class: 'btn accent lg wide', onclick: async () => {
+    printBtn.disabled = true;
+    const res = await act(() => api('POST', `/api/storage/${id}/documents`, {}));
+    printBtn.disabled = false;
+    if (res) { closeModal(); toast(res.message); }
+  }}, 'Печать документов');
+  box(`Комплект №${d.id} принят`, [
+    done ? h('p', {class: 'banner ok'}, `${done.message}. Оплата прошла.`) : null,
+    kv([['Комплект', d.title], ['Автомобиль', d.plate + (d.who ? ' · ' + d.who : '')],
+      ['Оплата', d.method_title ? `${d.method_title} · ${d.price_text}` : d.price_text],
+      d.order_id ? ['Наряд', `№${d.order_id}`] : null,
+      done && done.warehouse ? ['Отвезти на склад', `к ${done.warehouse} — в «Надо отвезти на склад»`] : null]),
+    h('p', {class: 'sg-note'}, 'На печать: чек оплаты (1 экз.) и акт приёма (2 экз.).'),
+    h('div', {class: 'sg-stack'}, printBtn,
+      d.label_enabled ? h('button', {type: 'button', class: 'btn lg wide', onclick: () => printLabel(id)}, 'Печать наклейки') : null,
+      h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))], 'mid');
+}
+
+async function printLabel(id) {
+  const res = await act(() => api('POST', `/api/storage/${id}/label`, {}));
+  if (!res) return;
+  if (res.off) { info('Печать наклеек выключена', res.off); return; }
+  toast(res.message, !res.printed && !res.path);
+}
+
+// --- Выдача с хранения ---------------------------------------------------------------
+async function loadSets(query, expiring) {
+  if (query !== undefined) sg.applied = query;
+  if (expiring !== undefined) sg.expiring = expiring;
+  const path = sg.expiring ? '/api/storage?expiring=1' : '/api/storage?q=' + encodeURIComponent(sg.applied);
+  const data = await act(() => api('GET', path));
+  if (!data) return null;
+  sg.rows = data.sets;
+  sg.counts = data.counts;
+  sg.labelOn = data.label_enabled;
+  if (data.enabled && data.enabled.length) sg.enabled = data.enabled;
+  if (!sg.rows.some((r) => r.id === sg.selected)) sg.selected = null;
+  $('status').textContent = data.status;
+  $('status').className = 'sg-status ' + (data.found ? 'muted' : 'tone-late');
+  $('allBtn').hidden = !(data.expiring || data.query);
+  drawSets();
+  drawCounts();
+  return data;
+}
+
+function drawSets() {
+  $('rows').replaceChildren(...sg.rows.map((r) => h('tr', {class: r.tone || null, 'aria-selected': String(r.id === sg.selected),
+    title: r.who || null, onclick: () => { sg.selected = r.id; drawSets(); }},
+  h('td', {class: 'num'}, String(r.id)), h('td', {}, h('b', {}, r.plate)), h('td', {}, r.type), h('td', {}, r.diameter),
+  h('td', {class: 'sg-brand'}, r.brand), h('td', {class: 'num'}, r.price), h('td', {}, r.accepted),
+  h('td', {class: 'sg-until'}, r.until), h('td', {class: 'sg-state'}, r.status), h('td', {}, r.released))));
+  $('empty').hidden = sg.rows.length > 0;
+  $('empty').textContent = $('status').textContent;
+}
+
+function drawCounts() {
+  $('transitBtn').textContent = 'Едут со склада' + (sg.counts.transit ? ` (${sg.counts.transit})` : '');
+  $('sendBtn').textContent = 'Надо отвезти на склад' + (sg.counts.to_warehouse ? ` (${sg.counts.to_warehouse})` : '');
+}
+
+$('searchForm').addEventListener('submit', (e) => { e.preventDefault(); loadSets($('query').value.trim(), false); });
+$('allBtn').addEventListener('click', () => { $('query').value = ''; loadSets('', false); });
+$('expiringBtn').addEventListener('click', async () => {
+  $('query').value = '';
+  const data = await loadSets('', true);
+  if (data && !data.found) info('Хранение', data.status);
+});
+
+function selectedSet(need) {
+  const row = sg.rows.find((r) => r.id === sg.selected);
+  if (!row) { toast(need || 'Выберите комплект в списке', true); return null; }
+  return row;
+}
+
+$('labelBtn').addEventListener('click', () => {
+  const row = selectedSet();
+  if (row) printLabel(row.id);
+});
+
+$('releaseBtn').addEventListener('click', async () => {
+  const row = selectedSet('Выберите комплект для выдачи');
+  if (!row) return;
+  if (!row.stored) { info('Комплект выдан', 'Этот комплект уже был выдан.'); return; }
+  if (!await ask('Выдать комплект', `Выдать комплект №${row.id} — ${row.plate}, ${row.title}?`, 'Выдать')) return;
+  const res = await act(() => api('POST', `/api/storage/${row.id}/release`, {}));
+  if (!res) return;
+  loadSets();
+  releasedWindow(row.id, res);
+});
+
+// «Акт выдачи создан» → «Печать документов», как старый экран
+function releasedWindow(id, res) {
+  const printBtn = h('button', {type: 'button', class: 'btn accent lg wide', onclick: async () => {
+    printBtn.disabled = true;
+    const done = await act(() => api('POST', `/api/storage/${id}/release-act`, {}));
+    printBtn.disabled = false;
+    if (done) { closeModal(); toast(done.message); }
+  }}, 'Печать документов');
+  box(`Комплект №${id} выдан`, [
+    h('p', {class: 'banner ' + (res.act === false ? 'warn' : 'ok')}, res.act === false ? res.message : `Акт выдачи №${id} создан`),
+    h('p', {class: 'sg-note'}, 'На печать: акт выдачи (2 экз.).'),
+    h('div', {class: 'sg-stack'}, printBtn, h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))], 'mid');
+}
+
+// «Заказать со склада»: к дню и часу, зачем; складу — Telegram
+async function callWindow(id) {
+  const d = await act(() => api('GET', `/api/storage/${id}`));
+  if (!d) return;
+  if (!d.stored) { info('Склад', 'Этот комплект уже выдан.'); return; }
+  const day = h('input', {class: 'field', type: 'date', value: d.call_day, 'aria-label': 'День'});
+  const time = h('input', {class: 'field sg-time', type: 'time', value: d.call_time, 'aria-label': 'Время'});
+  const why = h('input', {class: 'field', value: d.call_why, maxlength: 200, 'aria-label': 'Зачем'});
+  box('Заказать со склада', h('form', {class: 'sg-form', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => api('POST', `/api/storage/${id}/call`, {day: day.value, time: time.value, why: why.value}));
+    if (!res) return;
+    closeModal();
+    toast(res.message);
+    loadSets();
+  }},
+  h('p', {class: 'sg-lead full'}, h('b', {}, `№${d.id} · ${d.title}`), h('span', {}, d.plate + (d.who ? ' · ' + d.who : ''))),
+  h('label', {}, 'Нужен в цеху'), h('div', {class: 'sg-when'}, day, time),
+  h('label', {}, 'Зачем'), why,
+  h('div', {class: 'acts2 full sg-acts'},
+    h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'),
+    h('button', {type: 'submit', class: 'btn accent lg'}, 'Заказать'))), 'mid');
+}
+$('callBtn').addEventListener('click', () => {
+  const row = selectedSet();
+  if (!row) return;
+  if (!row.stored) { info('Склад', 'Этот комплект уже выдан.'); return; }
+  callWindow(row.id);
+});
+
+// «Продлить хранение» (владелец 29.11.2026): на месяцы или до даты, с оплатой или без
+async function extendWindow(id) {
+  const d = await act(() => api('GET', `/api/storage/${id}/extend`));
+  if (!d) return;
+  let months = 0;
+  let paid = true;
+  let method = 'cash';
+  const until = h('input', {class: 'field', type: 'date', 'aria-label': 'До какого числа'});
+  const amount = h('input', {class: 'field', inputmode: 'decimal', value: String(Math.round(d.price)), 'aria-label': 'Сумма'});
+  const seg = (items, value, onPick) => {
+    const box = h('div', {class: 'seg'});
+    const draw = (v) => box.replaceChildren(...items.map(([key, title]) => h('button', {type: 'button',
+      'aria-pressed': String(key === v), onclick: () => { draw(key); onPick(key); }}, title)));
+    draw(value);
+    return box;
+  };
+  const term = seg([[1, '1 мес.'], [3, '3 мес.'], [6, '6 мес.'], [0, 'до даты']], months, (k) => {
+    months = k; until.hidden = k !== 0; if (k === 0) until.focus();
+  });
+  term.querySelectorAll('button')[2].click();
+  const payBox = h('div', {class: 'form full'},
+    h('label', {}, 'Сумма, ₽'), amount,
+    h('span', {class: 'hint'}, `Цена хранения размера — ${Math.round(d.price).toLocaleString('ru-RU')} ₽ за ${d.price_months} мес.`),
+    h('label', {}, 'Чем'), seg([['cash', 'Наличные'], ['card', 'Безнал']], method, (k) => { method = k; }));
+  const payToggle = seg([[true, 'С оплатой'], [false, 'Без оплаты']], paid, (k) => { paid = k; payBox.hidden = !k; });
+  const go = h('button', {type: 'submit', class: 'btn accent lg'}, 'Продлить');
+  box('Продлить хранение', h('form', {class: 'sg-form', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    const res = await act(() => api('POST', `/api/storage/${id}/extend`, {months: months || null,
+      until: months ? null : until.value, paid, amount: amount.value, method}));
+    go.disabled = false;
+    if (!res) return;
+    closeModal();
+    toast(res.message);
+    loadSets();
+  }},
+  h('p', {class: 'sg-lead full'}, h('b', {}, `№${d.id} · ${d.plate}`), h('span', {}, `сейчас до ${d.until}` + (d.who ? ' · ' + d.who : ''))),
+  h('label', {}, 'Продлить на'), h('div', {class: 'row'}, term, until),
+  h('label', {}, 'Оплата'), payToggle,
+  payBox,
+  h('div', {class: 'acts2 full sg-acts'},
+    h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'), go)), 'mid');
+  until.hidden = true;
+}
+$('extendBtn').addEventListener('click', () => {
+  const row = selectedSet();
+  if (!row) return;
+  if (!row.stored) { info('Хранение', 'Этот комплект уже выдан.'); return; }
+  extendWindow(row.id);
+});
+
+// «Едут со склада» → «Приехало»; «Надо отвезти на склад» → «Отвезли»
+async function transitWindow(mode) {
+  const d = await act(() => api('GET', '/api/storage/transit?mode=' + mode));
+  if (!d) return;
+  const sending = mode === 'to_warehouse';
+  const chosen = new Set();
+  const body = h('tbody');
+  const draw = () => body.replaceChildren(...(d.rows.length ? d.rows.map((r) => h('tr', {class: r.late ? 'late' : null,
+    'aria-selected': String(chosen.has(r.id)),
+    onclick: () => { if (chosen.has(r.id)) chosen.delete(r.id); else chosen.add(r.id); draw(); }},
+  h('td', {class: 'num'}, String(r.id)), h('td', {class: 'sg-when-cell'}, r.when), h('td', {}, h('b', {}, r.plate)),
+  h('td', {class: 'wrap'}, r.title), h('td', {class: 'wrap'}, r.who)))
+    : [h('tr', {class: 'none'}, h('td', {colspan: 5}, sending ? 'Отвозить нечего' : 'Ничего не едет'))]));
+  draw();
+  const done = h('button', {type: 'button', class: 'btn accent lg', disabled: !d.rows.length, onclick: async () => {
+    if (!chosen.size) { toast('Выберите комплект в списке', true); return; }
+    done.disabled = true;
+    const res = await act(() => api('POST', '/api/storage/transit', {mode, ids: [...chosen]}));
+    done.disabled = false;
+    if (!res) return;
+    toast(res.message);
+    loadSets();
+    transitWindow(mode);
+  }}, sending ? 'Отвезли' : 'Приехало');
+  box(sending ? 'Надо отвезти на склад' : 'Едут со склада', [
+    h('p', {class: 'sg-note'}, sending
+      ? 'Приняли на хранение — отвезти на склад. Отвезли — отметьте комплекты и нажмите «Отвезли».'
+      : 'Заказаны со склада и ещё не приехали. Привезли — отметьте и нажмите «Приехало»: клиенту придёт, что колёса на месте.'),
+    h('div', {class: 'sg-mtable'}, h('table', {class: 'table sg-table'},
+      h('thead', {}, h('tr', {}, h('th', {class: 'num'}, '№'), h('th', {}, sending ? 'Отвезти до' : 'К дате'),
+        h('th', {}, 'Номер авто'), h('th', {}, 'Комплект'), h('th', {}, 'Клиент'))), body)),
+    h('p', {class: 'sg-foot'}, 'Щелчок по строке — отметить; можно несколько. Красным — дата уже прошла.'),
+    h('div', {class: 'sg-mfoot'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'), done)], 'wide');
+}
+$('transitBtn').addEventListener('click', () => transitWindow('transit'));
+$('sendBtn').addEventListener('click', () => transitWindow('to_warehouse'));
+
+// --- Запуск ----------------------------------------------------------------------
+(async function start() {
+  setupModal();
+  if (!TOKEN) { toast('Откройте новый вид из программы', true); return; }
+  const order = Number(PARAMS.get('order'));          // из наряда: принять на хранение
+  const releaseOrder = Number(PARAMS.get('release')); // из наряда: выдать комплект машины
+  if (order) sg.page = 'accept';
+  if (releaseOrder || PARAMS.get('plate') || PARAMS.get('call') || PARAMS.get('open') || PARAMS.get('extend')) sg.page = 'release';
+  await loadForm(order || null);
+  let plate = PARAMS.get('plate') || '';
+  if (releaseOrder) {
+    const p = await act(() => api('GET', `/api/storage/order/${releaseOrder}`));
+    if (p) plate = p.plate;
+  }
+  $('query').value = plate;
+  const data = await loadSets(plate, false);
+  drawHeader();
+  showPage(sg.page);
+  // Из наряда «выдать»: первый комплект машины, что ещё лежит, — выбран
+  if (releaseOrder && data) {
+    const first = sg.rows.find((r) => r.stored);
+    if (first) { sg.selected = first.id; drawSets(); }
+  }
+  // Адрес может сразу открыть окно: заказ со склада, «едут», «отвезти», документы
+  const callId = Number(PARAMS.get('call'));
+  if (callId) callWindow(callId);
+  const open = PARAMS.get('open');
+  if (open === 'transit' || open === 'to_warehouse') transitWindow(open);
+  if (open === 'expiring') $('expiringBtn').click();
+  const extendId = Number(PARAMS.get('extend'));
+  if (extendId) extendWindow(extendId);
+  const docs = Number(PARAMS.get('docs'));
+  if (docs) docsWindow(docs);
+  const released = Number(PARAMS.get('released'));
+  if (released) releasedWindow(released, {act: true});
+  if (PARAMS.get('pay') && $('fPlate').value) $('acceptForm').requestSubmit();
+})();
+window.addEventListener('resize', () => { clearTimeout(sg.resize); sg.resize = setTimeout(() => drawNav('Хранение шин', 'tire'), 150); });

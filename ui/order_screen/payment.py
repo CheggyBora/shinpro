@@ -201,6 +201,12 @@ class OrderPaymentMixin:
                     self.parent_orders_tab.employees_tab.refresh_employees()
             except Exception as e:
                 log.error(f"Не удалось обновить таблицу сотрудников: {e}")
+            # Мойка: оплата поставила «Готово» — пост на графике свободен
+            try:
+                if self.parent_orders_tab and hasattr(self.parent_orders_tab, 'refresh_wash_board'):
+                    self.parent_orders_tab.refresh_wash_board()
+            except Exception as e:
+                log.error(f"График постов мойки не обновился: {e}")
 
             # ШАГ 2. Формируем чек
             receipt_file = None
