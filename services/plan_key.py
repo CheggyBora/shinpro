@@ -6,4 +6,4 @@
 Пусто — программа не верит ни одному тарифу и работает как «Лайт».
 Сборка с пустым ключом не проходит (tire_shop.spec).
 """
-PUBLIC_KEY = ''
+PUBLIC_KEY = 'qpwSAPDWIMmYGlkMr28mZ/AX/AjXypkIL7G642t08uk='
