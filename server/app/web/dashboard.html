@@ -582,6 +582,27 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
 .z-tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #f1f0ea; color: #4b5563; }
 .z-tag.ok { background: #dcfce7; color: #166534; } .z-tag.bad { background: #fee2e2; color: #991b1b; }
 .z-tag.warn { background: #fef3c7; color: #92400e; }
+/* Строка точки в карточке клиента: название и состояние сверху, кнопки —
+   под ними, а не поверх текста; длинное — переносится */
+.zadmin .row { flex-wrap: wrap; row-gap: 8px; }
+.zadmin .row .main { flex: 1 1 220px; }
+.zadmin .row .main span { white-space: normal; }
+.zadmin .row .main b .tag { margin-left: 6px; }
+/* Широкие таблицы (уровни, лицензии) — прокрутка внутри карточки */
+.zadmin [data-zs] .card { overflow-x: auto; }
+.zadmin .line { flex-wrap: wrap; gap: 4px 12px; }
+.zadmin .line b { overflow-wrap: anywhere; }
+.z-scroll { overflow-x: auto; }
+.zadmin select { max-width: 100%; }
+.z-only-narrow { display: none; }
+.z-only-narrow .z-tag { margin-top: 5px; }
+@media (max-width: 599px) {
+  .z-t .z-narrow { display: none; }
+  .z-t .z-only-narrow { display: block; }
+  .z-t td, .z-t th { padding: 9px 4px; font-size: 13.5px; }
+  .z-h1 { font-size: 26px; }
+  .zadmin #screenMain > .wrap { padding: 18px 12px 30px; }
+}
 @media (min-width: 900px) {
   .zadmin #screenMain { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
   .z-side { position: sticky; top: 0; height: 100vh; }
@@ -2601,15 +2622,17 @@ function adminView(data) {
     if (money.state === 'active' && money.days_left !== null && money.days_left <= 3) kind = 'warn';
     var title = bill.state === 'blocked' ? bill.title
       : (money.state === 'active' && money.until ? 'Оплачено до ' + dateText(money.until) : money.state_title);
+    var tag = '<span class="z-tag ' + kind + '">' + escape(title) + '</span>';
     return '<tr data-pick="' + a.id + '"' + (a.id === adminPick ? ' class="on"' : '') + '><td><b>' + escape(a.name) + '</b>'
-      + '<small>' + escape((a.lk_url || '').replace(/^https?:\/\//, '')) + '</small></td>'
+      + '<small>' + escape((a.lk_url || '').replace(/^https?:\/\//, '')) + '</small>'
+      + '<span class="z-only-narrow">' + tag + '</span></td>'
       + '<td><b>' + escape(a.tariff.is_own ? 'Свой' : a.tariff.plan.name) + '</b></td>'
-      + '<td>' + a.shops.length + '</td>'
+      + '<td class="z-narrow">' + a.shops.length + '</td>'
       + '<td class="num">' + (a.tariff.is_own ? '—' : rub(money.balance)) + '</td>'
-      + '<td><span class="z-tag ' + kind + '">' + escape(title) + '</span></td></tr>';
+      + '<td class="z-narrow">' + tag + '</td></tr>';
   }).join('');
-  var table = '<div class="card"><table class="z-t"><tr><th>Клиент</th><th>Уровень</th><th>Точек</th>'
-    + '<th class="num">Баланс</th><th>Состояние</th></tr>'
+  var table = '<div class="card z-scroll"><table class="z-t"><tr><th>Клиент</th><th>Уровень</th><th class="z-narrow">Точек</th>'
+    + '<th class="num">Баланс</th><th class="z-narrow">Состояние</th></tr>'
     + (rows || '<tr><td colspan="5">Клиентов пока нет — заведите первого кнопкой «+ Новый клиент».</td></tr>')
     + '</table></div>';
   var head = '<div class="z-head"><div>' + top + '</div><button class="go" type="button" id="zNew">+ Новый клиент</button></div>';
@@ -2619,7 +2642,12 @@ function adminView(data) {
     if (Number(card.getAttribute('data-acc')) === adminPick) $('zCard').appendChild(card);
     else card.hidden = true;
   });
-  $('zNewCard').hidden = !shownCode && !adminNewOpen;
+  $('zNewCard').hidden = !adminNewOpen;
+  [].slice.call(view.querySelectorAll('[data-zs="clients code"]')).forEach(function (box) {
+    if (!box.textContent.trim()) return;
+    $('zCard').insertBefore(box, $('zCard').firstChild);
+    setTimeout(function () { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
+  });
   $('zNew').addEventListener('click', function () {
     adminNewOpen = true;
     $('zNewCard').hidden = false;
@@ -2758,7 +2786,7 @@ function drawCustomers(data) {
     + '(tools/release_key.py sign). Без подписи сервер версию не примет. Первая версия сразу у всех; '
     + 'следующие ждут: сначала на пробу, потом «Выпустить всем». Программа в цеху сама предложит «Обновить».</div></div></div>';
 
-  html += '<div data-zs="clients new" id="zNewCard"><div class="card"><h2>Новый заказчик</h2><div class="form">'
+  html += '<div data-zs="clients new" id="zNewCard"><div class="card"><h2>Новый клиент</h2><div class="form">'
     + '<div class="field"><label for="nName">Название</label><input id="nName" maxlength="200" placeholder="Сеть «Колесо»"></div>'
     + '<div class="field"><label for="nSlug">Короткое имя для адреса — необязательно</label>'
     + '<input id="nSlug" maxlength="48" placeholder="koleso" autocapitalize="off" spellcheck="false"></div>'
@@ -2836,6 +2864,8 @@ function drawCustomers(data) {
     $('nGo').disabled = true;
     api('/platform/accounts', { method: 'POST', body: body }).then(function (answer) {
       shownCode = { title: answer.account.shops[0].name, code: answer.code };
+      adminPick = answer.account.id;
+      adminNewOpen = false;
       loadCustomers();
     }).catch(function (e) { $('nGo').disabled = false; fail(e.message); });
   });
@@ -3011,12 +3041,12 @@ function plansCard(catalog) {
   var hidden = '<tr><td>Скрыт — не предлагать при смене</td>' + plans.map(function (p) {
     return '<td><input type="checkbox" data-phide="' + p.id + '"' + (p.is_hidden ? ' checked' : '') + '></td>';
   }).join('') + '</tr>';
-  return '<div class="card"><h2>Тарифы</h2><div class="pl-wrap"><table class="pl-table">'
+  return '<div class="card"><h2>Уровни</h2><div class="pl-wrap"><table class="pl-table">'
     + head + price + shopsRow + rows + hidden + '</table></div>'
-    + '<div class="hint">Всегда, в любом тарифе: ' + escape(catalog.always) + '. Списание — каждый день цена ÷ 30 '
+    + '<div class="hint">Есть на любом уровне, даже на «Старте»: ' + escape(catalog.always) + '. Списание — каждый день цена ÷ 30 '
     + 'за точку; деньги кончились — ' + catalog.grace_days + ' дн. отсрочки, потом как бесплатный «Старт».</div>'
     + '<div class="pl-inline"><button class="go" type="button" id="plSave" style="width:auto;padding:0 18px">'
-    + 'Сохранить тарифы</button><button class="chip" type="button" id="plAdd">+ Тариф</button></div></div>';
+    + 'Сохранить уровни</button><button class="chip" type="button" id="plAdd">+ Уровень</button></div></div>';
 }
 
 function bindPlansCard(catalog) {
@@ -3185,13 +3215,13 @@ function discountsCard(info) {
 }
 
 function topupCard(text) {
-  return '<div class="card"><h2>Как заказчику пополнить баланс</h2>'
+  return '<div class="card"><h2>Как клиенту пополнить баланс</h2>'
     + '<div class="field"><textarea id="topText" rows="3" style="width:100%;border:1px solid var(--line);'
     + 'border-radius:10px;padding:10px;font:inherit;background:var(--card);color:var(--ink)" '
     + 'placeholder="Например: перевод на карту 2200 … по номеру +7 …, в комментарии — название шиномонтажа">'
     + escape(text || '') + '</textarea></div>'
     + '<button class="chip" type="button" id="topGo">Сохранить</button>'
-    + '<div class="hint">Заказчик видит этот текст в своём дашборде, раздел «Тариф». Деньги пришли — '
+    + '<div class="hint">Клиент видит этот текст в своём дашборде, раздел «Тариф». Деньги пришли — '
     + 'нажмите у него «Начислить».</div></div>';
 }
 
