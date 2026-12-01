@@ -17,6 +17,15 @@ for _path, _hint in (('services/plan_key.py', 'tools/plan_key.py https://admin.r
     if not _re.search(r"PUBLIC_KEY = '[A-Za-z0-9+/=]{40,}'", open(_path, encoding='utf-8').read()):
         raise SystemExit(f'Нет ключа в {_path}. Сначала: python {_hint}')
 
+import os as _os
+_webui_modules = ['webui.' + _name[:-3] for _name in sorted(_os.listdir('webui'))
+                  if _name.endswith('.py') and _name != '__init__.py']
+_section_src = open('webui/server.py', encoding='utf-8').read()
+_sections = _re.search(r'SECTION_MODULES = \(([^)]*)\)', _section_src).group(1)
+for _name in _re.findall(r"'([a-z_]+)'", _sections):
+    if 'webui.' + _name not in _webui_modules:
+        raise SystemExit(f'Раздел webui/{_name}.py не найден — сборка без него ломает программу')
+
 a = Analysis(
     ['main.py'],
     pathex=[],
@@ -55,8 +64,11 @@ a = Analysis(
         'qrcode',
     ] + sqlalchemy_hiddenimports
       # Разделы нового вида подключаются по имени (webui/server.py,
-      # SECTION_MODULES) — сам PyInstaller их не видит
-      + collect_submodules('webui'),
+      # SECTION_MODULES) — сам PyInstaller их не видит. Список — по файлам
+      # папки: collect_submodules('webui') из процесса PyInstaller проекта
+      # не видит и молча отдавал пустое — в сборке 01.12.2026 не оказалось
+      # «Клиентов», «Сотрудников», «Кассы», «Отчётов» и др.
+      + _webui_modules,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
