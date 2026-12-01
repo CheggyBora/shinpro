@@ -268,7 +268,31 @@ def dashboard_page():
     """
     path = os.path.join(WEB_DIR, 'dashboard.html')
     with open(path, encoding='utf-8') as page:
-        return HTMLResponse(page.read())
+        html = page.read()
+    if _platform_admin():
+        # Админка «Заезда» (02.12.2026): тот же дашборд, режим продажи программы
+        html = html.replace('<html lang="ru">', '<html lang="ru" class="zadmin">', 1).replace(
+            '<title>Шиномонтаж — дашборд</title>',
+            '<title>Заезд — админка</title>'
+            '<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900'
+            '&family=Tektur:wght@800&display=swap" rel="stylesheet">', 1)
+    return HTMLResponse(html)
+
+
+def _platform_admin():
+    """Открыт дашборд главной организации, отдельной от шиномонтажей (SERVER_HOME_ACCOUNT)."""
+    from app.database import SessionLocal
+    from app.services import tenancy
+    from app.models.account import ROLE_ADMIN
+    if not os.environ.get('SERVER_HOME_ACCOUNT', '').strip():
+        return False
+    db = SessionLocal()
+    try:
+        home = tenancy.home_account(db)
+        target = tenancy.host_target(db, tenancy.current_host())
+        return home is not None and target == (home.id, ROLE_ADMIN)
+    finally:
+        db.close()
 
 
 @app.get('/d/plates', response_class=HTMLResponse, include_in_schema=False)

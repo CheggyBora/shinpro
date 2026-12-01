@@ -145,6 +145,12 @@ def me(staff: StaffUser = Depends(platform_owner)):
     return {'platform': True}
 
 
+@router.get('/summary', summary='Сводка админки «Заезда»: клиенты, деньги, подключения')
+def summary(days: int = 30, staff: StaffUser = Depends(platform_owner), db: Session = Depends(get_db)):
+    from app.services import platform_stats
+    return platform_stats.summary(db, days)
+
+
 @router.get('/accounts', summary='Все организации на сервере')
 def accounts(staff: StaffUser = Depends(platform_owner), db: Session = Depends(get_db)):
     rows = db.query(Account).order_by(Account.id).all()

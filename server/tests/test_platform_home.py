@@ -143,6 +143,17 @@ with TestClient(app) as client:
     answer = client.post(f'/platform/accounts/{zaezd.id}/block', headers=z_auth, json={'reason': 'x'})
     check('свою организацию закрыть нельзя', answer.status_code == 400)
 
+    print('\n=== Админка «Заезда» ===')
+    page = client.get('/d', headers=Z_ADMIN).text
+    check('на admin.ДОМЕН — админка «Заезда»', 'class="zadmin"' in page and 'Заезд — админка' in page)
+    check('у РИФа — обычный дашборд', 'class="zadmin"' not in client.get('/d', headers=RIF_ADMIN).text)
+    answer = client.get('/platform/summary?days=30', headers=z_auth)
+    body = answer.json() if answer.status_code == 200 else {}
+    check('сводка: клиенты без самого «Заезда»', body.get('clients') == 1, answer.text[:300])
+    check('сводка: уровни и подключения', 'tiers' in body and 'shops' in body and 'attention' in body)
+    check('сводку сотрудникам РИФа не видно',
+          client.get('/platform/summary', headers=rif_auth).status_code == 404)
+
     settings.HOME_HOSTS = old_hosts
     for name in ('SERVER_HOME_ACCOUNT', 'SERVER_PARKING_ACCOUNT'):
         os.environ.pop(name, None)

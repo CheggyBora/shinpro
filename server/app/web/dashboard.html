@@ -529,6 +529,77 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
   .tabs button { flex: 1 0 auto; min-width: 62px; }
 }
 
+/* --- Админка «Заезда» (02.12.2026): тот же дашборд на адресе главной
+   организации, только продажа программы, в стиле сайта zaezd.app --- */
+.zadmin { --ink: #0e1116; --ink-soft: #4b5563; --muted: #9a968a; --line: #ecebe4; --bg: #fbfaf7;
+  --brand: #0e1116; --brand-dark: #000; --y: #ffc61a; --radius: 20px; }
+.zadmin body { font-family: 'Onest', -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.zadmin .card { border: 1px solid var(--line); box-shadow: none; padding: 18px 20px; }
+.zadmin .card h2 { font-size: 17px; }
+.zadmin .go { background: var(--y); color: var(--ink); border-radius: 999px; font-weight: 700; }
+.zadmin .go:disabled { background: #e9e7e0; color: #9a968a; }
+.zadmin .chip { border-radius: 999px; }
+.zadmin .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); }
+.zadmin .link { color: var(--ink); text-decoration: underline; }
+.zadmin .login .card { border-radius: 26px; }
+.z-logo { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.z-logo b { font: 800 26px 'Tektur', 'Onest', sans-serif; }
+.z-side { background: var(--ink); color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; }
+.z-side .z-role { color: #9ca3af; font-size: 13px; margin: 0 4px 18px; }
+.zadmin .z-side .tabs { position: static; display: flex; flex-direction: column; background: none; border: 0;
+  margin: 0; padding: 0; gap: 2px; }
+.zadmin .z-side .tabs button { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 10px;
+  padding: 11px 12px; border-radius: 12px; color: #d1d5db; font-size: 15px; font-weight: 600; }
+.zadmin .z-side .tabs button[aria-pressed="true"] { background: var(--y); color: var(--ink); }
+.zadmin .z-side .who { margin: auto 4px 0; text-align: left; color: #9ca3af; padding-top: 18px; }
+.zadmin .z-side .who b { color: #fff; }
+.zadmin .z-side .who .link { color: #d1d5db; }
+.zadmin #screenMain > .wrap { max-width: 1180px; padding: 26px 22px 40px; margin: 0; width: 100%; }
+.z-h1 { font: 900 32px/1.1 'Onest', sans-serif; letter-spacing: -.02em; margin: 0 0 4px; }
+.z-sub { color: var(--ink-soft); margin: 0 0 18px; }
+.z-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.z-head .go { width: auto; padding: 12px 20px; }
+.z-kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 14px; }
+.z-k { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; }
+.z-k small { color: var(--ink-soft); font-weight: 600; font-size: 13px; }
+.z-k b { display: block; font: 900 28px/1.2 'Onest', sans-serif; margin: 6px 0 2px; }
+.z-k em { font-style: normal; font-size: 13px; font-weight: 600; color: #166534; }
+.z-k em.bad { color: #991b1b; } .z-k em.mut { color: var(--ink-soft); }
+.z-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.z-bars { display: flex; flex-direction: column; gap: 10px; }
+.z-bar { display: grid; grid-template-columns: 96px 1fr 40px 92px; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+.z-bar .b { height: 12px; background: #f1f0ea; border-radius: 99px; overflow: hidden; }
+.z-bar .b i { display: block; height: 100%; background: var(--ink); border-radius: 99px; }
+.z-bar span:last-child { color: var(--ink-soft); text-align: right; font-weight: 500; white-space: nowrap; }
+.z-cap { font-size: 12px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .06em; margin: 20px 0 10px; }
+.z-t { width: 100%; border-collapse: collapse; }
+.z-t th { text-align: left; color: var(--ink-soft); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 6px; }
+.z-t td { padding: 10px 6px; border-top: 1px solid var(--line); font-size: 14px; vertical-align: top; }
+.z-t tr[data-pick] { cursor: pointer; } .z-t tr[data-pick]:hover td { background: #faf9f5; }
+.z-t tr.on td { background: #fff7d6; }
+.z-t td small { display: block; color: var(--ink-soft); font-size: 12px; }
+.z-t .num { text-align: right; white-space: nowrap; }
+.z-tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #f1f0ea; color: #4b5563; }
+.z-tag.ok { background: #dcfce7; color: #166534; } .z-tag.bad { background: #fee2e2; color: #991b1b; }
+.z-tag.warn { background: #fef3c7; color: #92400e; }
+@media (min-width: 900px) {
+  .zadmin #screenMain { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+  .z-side { position: sticky; top: 0; height: 100vh; }
+  .z-kpis { grid-template-columns: repeat(4, 1fr); }
+  .z-grid { grid-template-columns: 1.2fr 1fr; }
+  .z-clients { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; align-items: start; }
+}
+@media (max-width: 899px) {
+  .z-side { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px 14px; }
+  .z-side .z-role { margin: 0 0 0 4px; }
+  .zadmin .z-side .tabs { flex-direction: row; overflow-x: auto; width: 100%; order: 3; margin-top: 8px; }
+  .zadmin .z-side .tabs button { white-space: nowrap; padding: 9px 12px; }
+  .zadmin .z-side .tabs svg { display: none; }
+  .zadmin .z-side .who { margin: 0 0 0 auto; padding: 0; text-align: right; }
+  .zadmin body { padding-bottom: 20px; }
+  .z-bar { grid-template-columns: 80px 1fr 32px 80px; }
+}
+
 @media (min-width: 760px) {
   body { padding-bottom: 20px; }
   .tiles { grid-template-columns: repeat(4, 1fr); }
@@ -682,6 +753,19 @@ var token = null;
 var me = null;
 // Видит ли вошедший «Заказчиков» — владелец сервера (/platform/me)
 var platformOn = false;
+// Админка «Заезда» (02.12.2026): сервер помечает страницу на адресе
+// главной организации — только продажа программы, без шиномонтажа
+var ADMIN = document.documentElement.classList.contains('zadmin');
+var adminPick = null;     // выбранный клиент в «Клиентах»
+var adminDays = 30;       // период «Сводки»
+var adminData = null;     // последний ответ /platform/accounts
+var ADMIN_TITLES = { zsum: 'Сводка', clients: 'Клиенты', tiers: 'Уровни и скидки',
+  site: 'Сайт и регистрация', program: 'Программа', licenses: 'Лицензии', staff: 'Доступ' };
+var ADMIN_SUBS = { tiers: 'Цены уровней, что в них входит, скидки на точки и оплату сразу за период.',
+  site: 'Регистрация на zaezd.app и контакты, которые видят посетители сайта.',
+  program: 'Версия программы, которую скачивают и ставят клиенты.',
+  licenses: 'Программа с сервером у клиента — разовая покупка.',
+  clients: 'Кто пользуется программой, на каком уровне и сколько у них на балансе.' };
 
 // Тариф организации (30.11.2026): что открыто, баланс. Пока не знаем —
 // показываем всё, сервер всё равно не отдаст закрытое
@@ -1082,6 +1166,12 @@ function remember() {
 // ------------------------------------------------------------------
 
 var ICONS = {
+  zsum: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
+  clients: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="18" cy="9" r="2"/>',
+  tiers: '<path d="M4 20h4V10H4zM10 20h4V4h-4zM16 20h4v-7h-4z"/>',
+  site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  program: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  licenses: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h5"/><circle cx="15" cy="16" r="2"/>',
   partners: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 20c0-3 2-5 5-5 2 0 3 1 5 2 2-1 3-2 5-2 3 0 5 2 5 5"/>',
   summary: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
   services: '<path d="M4 6h16M4 12h16M4 18h10"/>',
@@ -1122,6 +1212,13 @@ function stockOn() {
 function sections() {
   var list = [];
   var can = function (name) { return me.permissions.indexOf(name) >= 0; };
+  if (ADMIN) {
+    ['zsum', 'clients', 'tiers', 'site', 'program', 'licenses'].forEach(function (key) {
+      list.push({ key: key, title: ADMIN_TITLES[key] });
+    });
+    if (can('staff_view')) list.push({ key: 'staff', title: 'Доступ' });
+    return list;
+  }
   // Запуск — шаги подключения новой организации (30.11.2026), первым
   if (me.role === 'owner' && planInfo && !planInfo.own) list.push({ key: 'launch', title: 'Запуск' });
 
@@ -1396,6 +1493,13 @@ function load() {
   // может не быть, а у раздела — деления по направлениям
   drawDirection();
 
+  if (ADMIN) {
+    $('period').style.display = 'none';
+    $('dates').style.display = 'none';
+    if (section === 'zsum') return loadAdminSummary();
+    if (section === 'staff') return loadStaff();
+    return loadCustomers();
+  }
   if (section === 'calendar') return loadCalendar();
   if (section === 'partners') return loadPartners();
   if (section === 'stock') return loadStock();
@@ -2477,20 +2581,159 @@ function sizeText(bytes) {
   return (bytes / 1024 / 1024).toFixed(1).replace('.', ',') + ' МБ';
 }
 
+// Раздел админки из карточек «Заказчиков»: лишнее прячем, сверху — заголовок
+function adminView(data) {
+  var view = $('view');
+  [].slice.call(view.querySelectorAll('[data-zs]')).forEach(function (box) {
+    var keys = box.getAttribute('data-zs').split(' ');
+    box.hidden = keys[0] !== section;
+  });
+  var top = '<h1 class="z-h1">' + escape(ADMIN_TITLES[section] || '') + '</h1>'
+    + (ADMIN_SUBS[section] ? '<p class="z-sub">' + escape(ADMIN_SUBS[section]) + '</p>' : '');
+  if (section !== 'clients') { view.insertAdjacentHTML('afterbegin', top); return; }
+
+  var clients = data.accounts.filter(function (a) { return !a.is_home; });
+  if (!clients.some(function (a) { return a.id === adminPick; })) adminPick = clients.length ? clients[0].id : null;
+  var rows = clients.map(function (a) {
+    var money = a.tariff.money, bill = a.billing;
+    var kind = money.state === 'active' || money.state === 'free' ? 'ok' : (money.state === 'own' ? '' : (money.state === 'grace' ? 'warn' : 'bad'));
+    if (bill.state === 'blocked') kind = 'bad';
+    if (money.state === 'active' && money.days_left !== null && money.days_left <= 3) kind = 'warn';
+    var title = bill.state === 'blocked' ? bill.title
+      : (money.state === 'active' && money.until ? 'Оплачено до ' + dateText(money.until) : money.state_title);
+    return '<tr data-pick="' + a.id + '"' + (a.id === adminPick ? ' class="on"' : '') + '><td><b>' + escape(a.name) + '</b>'
+      + '<small>' + escape((a.lk_url || '').replace(/^https?:\/\//, '')) + '</small></td>'
+      + '<td><b>' + escape(a.tariff.is_own ? 'Свой' : a.tariff.plan.name) + '</b></td>'
+      + '<td>' + a.shops.length + '</td>'
+      + '<td class="num">' + (a.tariff.is_own ? '—' : rub(money.balance)) + '</td>'
+      + '<td><span class="z-tag ' + kind + '">' + escape(title) + '</span></td></tr>';
+  }).join('');
+  var table = '<div class="card"><table class="z-t"><tr><th>Клиент</th><th>Уровень</th><th>Точек</th>'
+    + '<th class="num">Баланс</th><th>Состояние</th></tr>'
+    + (rows || '<tr><td colspan="5">Клиентов пока нет — заведите первого кнопкой «+ Новый клиент».</td></tr>')
+    + '</table></div>';
+  var head = '<div class="z-head"><div>' + top + '</div><button class="go" type="button" id="zNew">+ Новый клиент</button></div>';
+  view.insertAdjacentHTML('afterbegin', head + '<div class="z-clients"><div id="zTable">' + table + '</div><div id="zCard"></div></div>');
+  // Карточка выбранного клиента — справа, остальные спрятаны
+  [].slice.call(view.querySelectorAll('[data-acc]')).forEach(function (card) {
+    if (Number(card.getAttribute('data-acc')) === adminPick) $('zCard').appendChild(card);
+    else card.hidden = true;
+  });
+  $('zNewCard').hidden = !shownCode && !adminNewOpen;
+  $('zNew').addEventListener('click', function () {
+    adminNewOpen = true;
+    $('zNewCard').hidden = false;
+    $('zNewCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if ($('nName')) $('nName').focus();
+  });
+  [].slice.call(view.querySelectorAll('tr[data-pick]')).forEach(function (row) {
+    row.addEventListener('click', function () {
+      adminPick = Number(row.getAttribute('data-pick'));
+      drawCustomers(adminData);
+    });
+  });
+}
+var adminNewOpen = false;
+
+function loadAdminSummary() {
+  api('/platform/summary?days=' + adminDays).then(drawAdminSummary).catch(function (e) { show(''); fail(e.message); });
+}
+
+function drawAdminSummary(d) {
+  var periods = [[1, 'Сегодня'], [7, 'Неделя'], [30, 'Месяц'], [365, 'Год']];
+  var word = { 1: 'за сегодня', 7: 'за неделю', 30: 'за месяц', 365: 'за год' }[d.days] || 'за период';
+  var diff = d.money - d.money_before;
+  var maxTier = Math.max.apply(null, d.tiers.map(function (t) { return t.count; }).concat([1]));
+  var maxShops = Math.max(d.shops, 1);
+  function bar(name, value, width, right, color) {
+    return '<div class="z-bar"><span>' + escape(name) + '</span><div class="b"><i style="width:' + width + '%'
+      + (color ? ';background:' + color : '') + '"></i></div><span>' + value + '</span><span>' + escape(right || '') + '</span></div>';
+  }
+  var html = '<h1 class="z-h1">Сводка</h1><p class="z-sub">Клиенты программы, деньги и подключения.</p>'
+    + '<div class="period" id="zDays" style="display:flex;padding-top:0;margin-bottom:14px">'
+    + periods.map(function (p) {
+      return '<button class="chip" type="button" data-days="' + p[0] + '" aria-pressed="' + (p[0] === d.days) + '">' + p[1] + '</button>';
+    }).join('') + '</div>'
+    + '<div class="z-kpis">'
+    + '<div class="z-k"><small>Клиентов всего</small><b>' + d.clients + '</b><em' + (d.clients_new ? '' : ' class="mut"') + '>+'
+      + d.clients_new + ' ' + word + '</em></div>'
+    + '<div class="z-k"><small>Платят сейчас</small><b>' + d.paying + '</b><em class="mut">из ' + d.clients + '</em></div>'
+    + '<div class="z-k"><small>Пришло денег ' + word + '</small><b>' + rub(d.money) + '</b><em class="'
+      + (diff < 0 ? 'bad' : (diff === 0 ? 'mut' : '')) + '">' + (diff >= 0 ? '+' : '−') + rub(Math.abs(diff)) + ' к прошлому</em></div>'
+    + '<div class="z-k"><small>Будет в месяц по уровням</small><b>' + rub(d.month) + '</b><em class="'
+      + (d.attention.length ? 'bad' : 'mut') + '">' + (d.attention.length ? 'требуют внимания: ' + d.attention.length : 'всё в порядке') + '</em></div>'
+    + '</div><div class="z-grid"><div class="card"><h2>Кто на каком уровне</h2><div class="z-bars">'
+    + (d.tiers.length ? d.tiers.map(function (t) {
+      return bar(t.name, t.count, Math.round(t.count / maxTier * 100), t.month ? rub(t.month) + '/мес' : '');
+    }).join('') : '<div class="empty">Клиентов пока нет</div>')
+    + '</div><div class="z-cap">Подключения программы</div><div class="z-bars">'
+    + bar('Точек', d.shops, 100, '', '#ffc61a')
+    + bar('Подключены', d.shops_connected, Math.round(d.shops_connected / maxShops * 100), '', '#0e1116')
+    + bar('На связи', d.shops_on_air, Math.round(d.shops_on_air / maxShops * 100), 'за сутки', '#16a34a')
+    + bar('Молчат', d.shops_silent, Math.round(d.shops_silent / maxShops * 100), '> 3 дней', '#ef4444')
+    + '</div></div><div class="card"><h2>Требуют внимания</h2>'
+    + (d.attention.length ? '<table class="z-t">' + d.attention.map(function (a) {
+      return '<tr data-goto="' + a.id + '"><td>' + escape(a.name) + '</td><td><span class="z-tag ' + a.kind + '">'
+        + escape(a.what) + '</span></td><td class="num">' + escape(a.note) + '</td></tr>';
+    }).join('') + '</table>' : '<div class="empty">Ничего не горит</div>')
+    + '<div class="z-cap">Новые ' + word + '</div>'
+    + (d.new.length ? '<table class="z-t">' + d.new.map(function (n) {
+      return '<tr data-goto="' + n.id + '"><td>' + escape(n.name) + '</td><td><span class="z-tag">' + escape(n.plan)
+        + '</span></td><td class="num">' + escape(dateText(n.at.slice(0, 10))) + ' · ' + escape(n.source) + '</td></tr>';
+    }).join('') + '</table>' : '<div class="empty">Новых нет</div>')
+    + '</div></div>';
+  show(html);
+  [].slice.call($('view').querySelectorAll('[data-days]')).forEach(function (button) {
+    button.addEventListener('click', function () { adminDays = Number(button.getAttribute('data-days')); loadAdminSummary(); });
+  });
+  [].slice.call($('view').querySelectorAll('[data-goto]')).forEach(function (row) {
+    row.style.cursor = 'pointer';
+    row.addEventListener('click', function () {
+      adminPick = Number(row.getAttribute('data-goto'));
+      section = 'clients';
+      drawTabs();
+      load();
+    });
+  });
+}
+
+// Меню сбоку и знак «Заезда» вместо шапки шиномонтажа
+function adminLayout() {
+  if ($('zSide')) return;
+  var aside = document.createElement('aside');
+  aside.className = 'z-side';
+  aside.id = 'zSide';
+  aside.innerHTML = '<div class="z-logo">' + Z_LOGO + '<b>заезд</b></div><div class="z-role">Админка</div>';
+  aside.appendChild($('tabs'));
+  var who = document.querySelector('#screenMain .who');
+  var plates = who.querySelector('a[href="/d/plates"]');
+  if (plates) plates.remove();
+  aside.appendChild(who);
+  $('screenMain').insertBefore(aside, $('screenMain').firstChild);
+  document.querySelector('#screenMain > .top').hidden = true;
+}
+var Z_LOGO = '<svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#ffc61a"/>'
+  + '<path d="M24 25 C 40 12, 80 12, 77 35 C 75 47, 60 49, 47 50 C 61 51, 80 55, 78 70 C 76 89, 40 90, 23 76" fill="none" '
+  + 'stroke="#0e1116" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 function loadCustomers() {
   api('/platform/accounts').then(drawCustomers).catch(function (e) { show(''); fail(e.message); });
 }
 
+// Карточка — в свой раздел админки; вне админки обёртка ничего не меняет
+function zs(key, html) { return '<div data-zs="' + key + '">' + html + '</div>'; }
+
 function drawCustomers(data) {
   var program = data.program || {};
-  var html = codeCard();
+  adminData = data;
+  var html = zs('clients code', codeCard());
 
   var allShops = [];
   data.accounts.forEach(function (account) {
     account.shops.forEach(function (point) { allShops.push({ id: point.id, name: account.name + ' — ' + point.name }); });
   });
   var next = program.next, pilot = program.pilot || [];
-  html += '<div class="card"><h2>Программа для точек</h2>'
+  html += '<div data-zs="program"><div class="card"><h2>Программа для точек</h2>'
     + (program.exists
       ? '<div class="line"><span>У всех</span><b>' + escape(stampText(program.uploaded_at))
         + ' · ' + sizeText(program.size) + '</b></div>'
@@ -2513,26 +2756,27 @@ function drawCustomers(data) {
     + 'Загрузить новую версию<input id="pFile" type="file" accept=".exe,.sig" multiple hidden></label>'
     + '<div class="hint" id="pState">Выберите два файла сразу: dist/TireShop.exe и его подпись TireShop.exe.sig '
     + '(tools/release_key.py sign). Без подписи сервер версию не примет. Первая версия сразу у всех; '
-    + 'следующие ждут: сначала на пробу, потом «Выпустить всем». Программа в цеху сама предложит «Обновить».</div></div>';
+    + 'следующие ждут: сначала на пробу, потом «Выпустить всем». Программа в цеху сама предложит «Обновить».</div></div></div>';
 
-  html += '<div class="card"><h2>Новый заказчик</h2><div class="form">'
+  html += '<div data-zs="clients new" id="zNewCard"><div class="card"><h2>Новый заказчик</h2><div class="form">'
     + '<div class="field"><label for="nName">Название</label><input id="nName" maxlength="200" placeholder="Сеть «Колесо»"></div>'
     + '<div class="field"><label for="nSlug">Короткое имя для адреса — необязательно</label>'
     + '<input id="nSlug" maxlength="48" placeholder="koleso" autocapitalize="off" spellcheck="false"></div>'
     + '<div class="field"><label for="nPhone">Телефон владельца — он первым войдёт в дашборд</label>'
     + '<input id="nPhone" type="tel" placeholder="+7 900 000-00-00"></div>'
     + '<button class="go" type="button" id="nGo">Завести и выдать код первой точки</button>'
-    + '</div></div>';
+    + '</div></div></div>';
 
-  html += signupCard(data.signup) + siteCard() + plansCard(data.catalog) + discountsCard(data.discounts)
-    + topupCard(data.topup) + licenseCard(data.catalog);
+  html += zs('site', signupCard(data.signup) + siteCard())
+    + zs('tiers', plansCard(data.catalog) + discountsCard(data.discounts) + topupCard(data.topup))
+    + zs('licenses', licenseCard(data.catalog));
 
   data.accounts.forEach(function (account) {
     var bill = account.billing, tariff = account.tariff, money = tariff.money;
     var kind = money.state === 'active' || money.state === 'free' || money.state === 'own' ? 'ok'
       : (money.state === 'grace' ? 'warn' : 'bad');
     if (bill.state === 'blocked') kind = 'bad';
-    html += '<div class="card"><h2>' + escape(account.name) + ' <span class="tag ' + kind + '">'
+    html += '<div class="card" data-zs="clients acc" data-acc="' + account.id + '"><h2>' + escape(account.name) + ' <span class="tag ' + kind + '">'
       + escape(bill.state === 'blocked' ? bill.title : money.state_title) + '</span></h2>'
       + '<div class="line"><span>Тариф</span><b>' + (tariff.is_own ? 'Свой — всё открыто, без списаний'
         : escape(tariff.plan.name) + (money.month_price ? ' · ' + rub(money.month_price) + ' в месяц' : ''))
@@ -2581,6 +2825,7 @@ function drawCustomers(data) {
   });
 
   show(html);
+  if (ADMIN) adminView(data);
   bindCodeCard();
   bindPointRows(loadCustomers);
 
@@ -5085,6 +5330,7 @@ function start() {
 
   $('whoName').textContent = me.name || me.phone;
   $('whoName').title = me.role_title;
+  if (ADMIN) adminLayout();
 
   var list = sections();
   if (!list.length) {
@@ -5131,9 +5377,14 @@ function start() {
   });
 }
 
+if (ADMIN) {
+  $('loginTitle').innerHTML = '<span class="z-logo">' + Z_LOGO + '<b>заезд</b></span>Админка';
+  $('loginHint').textContent = 'Управление программой: клиенты, уровни, сайт, версии. Введите свой телефон.';
+}
+
 fetch('/public/info').then(function (answer) { return answer.json(); })
   .then(function (info) {
-    if (info && info.shop_name) $('shopName').textContent = info.shop_name;
+    if (info && info.shop_name && !ADMIN) $('shopName').textContent = info.shop_name;
   })
   .catch(function () {});
 
