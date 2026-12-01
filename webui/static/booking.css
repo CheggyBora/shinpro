@@ -37,6 +37,13 @@ body{overflow:hidden}
   display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;font-weight:700;font-size:13px;cursor:pointer;
   overflow:hidden;white-space:nowrap;text-overflow:ellipsis;z-index:2;font-family:inherit}
 .bk-card small{font-weight:600;font-size:11px;opacity:.8}
+/* Запись в ленте — столбцами: номер машины | телефон | остальное (02.12.2026) */
+.bk-card{display:grid;grid-template-columns:auto auto minmax(0,1fr);justify-content:start;align-items:center;column-gap:0;padding:0;text-align:left}
+.bk-card>*{padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:1px solid currentColor;border-left-color:color-mix(in srgb,currentColor 25%,transparent)}
+.bk-card>:first-child{border-left:0}
+.bk-card .c-plate{font-weight:800;font-size:13.5px;letter-spacing:.02em}
+.bk-card .c-phone{font-weight:600;font-size:13px}
+.bk-card .c-info{font-weight:500;font-size:12px;opacity:.85}
 .bk-card:hover{box-shadow:0 4px 14px rgba(0,0,0,.15)}
 .bk-card.arrived{border-color:var(--ok);background:var(--ok-bg);color:var(--ok-text)}
 .bk-card.cancelled{border-color:var(--line);background:var(--sub);color:var(--muted)}

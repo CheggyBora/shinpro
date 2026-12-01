@@ -136,11 +136,12 @@ function drawGrid(scroll) {
   for (const card of d.cards) {
     const col = Math.min(card.column, cols - 1);
     parts.push(h('button', {type: 'button', class: 'bk-card ' + card.status,
-      title: `${card.plate} · ${card.begin} · ${card.minutes} мин · ${card.status_title}`,
+      title: [card.plate, card.phone, card.begin, `${card.minutes} мин`, card.info, card.status_title].filter(Boolean).join(' · '),
       style: `top:calc(${card.top} / 60 * var(--hour) + 2px);height:calc(max(${card.minutes} / 60 * var(--hour), 26px) - 4px);` +
              `left:calc(${(col / cols * 100).toFixed(3)}% + 4px);width:calc(${(100 / cols).toFixed(3)}% - 8px)`,
       onclick: (e) => { e.stopPropagation(); details(card.key); }},
-    card.plate, card.minutes >= 45 ? h('small', {}, card.begin) : null));
+    h('b', {class: 'c-plate'}, card.plate), h('span', {class: 'c-phone'}, card.phone || '—'),
+    h('span', {class: 'c-info'}, [card.begin, card.info].filter(Boolean).join(' · '))));
   }
   body.replaceChildren(...parts);
   // Шапка ровно над колонками: место под полосу прокрутки
@@ -157,8 +158,9 @@ function drawGrid(scroll) {
 $('gridBody').addEventListener('dblclick', (e) => {
   if (e.target !== $('gridBody')) return;
   const box = $('gridBody').getBoundingClientRect();
-  const minutes = Math.floor((e.clientY - box.top) / box.height * 24 * 60 / 15) * 15;
-  bookingForm({date: bk.day, time: hhmm(Math.max(0, Math.min(24 * 60 - 15, minutes)))});
+  // Шиномонтаж записывает строго по часу (решение владельца 02.12.2026): щёлкнули в 15:20 — запись на 15:00
+  const minutes = Math.floor((e.clientY - box.top) / box.height * 24) * 60;
+  bookingForm({date: bk.day, time: hhmm(Math.max(0, Math.min(23 * 60, minutes)))});
 });
 
 function washCard(card) {
@@ -177,16 +179,17 @@ $('bookBtn').addEventListener('click', () => {
   const today = iso(now);
   let time = '09:00';
   if (bk.day === today) {
-    const m = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
-    time = hhmm(Math.min(m, 24 * 60 - 15));
+    const step = bk.mode === 'wash' ? 15 : 60;
+    const m = Math.ceil((now.getHours() * 60 + now.getMinutes()) / step) * step;
+    time = hhmm(Math.min(m, 24 * 60 - step));
   }
   bookingForm({date: bk.day || today, time});
 });
 
 // --- Запись клиента: форма -------------------------------------------------------
-function timeOptions(selected) {
+function timeOptions(selected, step) {
   const list = [];
-  for (let m = 0; m < 24 * 60; m += 15) list.push(hhmm(m));
+  for (let m = 0; m < 24 * 60; m += step || 15) list.push(hhmm(m));
   if (selected && !list.includes(selected)) list.push(selected);
   return list.sort().map((t) => h('option', {value: t, selected: t === selected}, t));
 }
@@ -207,7 +210,7 @@ function bookingForm(form, key, direction) {
   const wash = direction === 'wash';
   const f = Object.assign({wheels: 'unknown', wash_class: null}, form);
   const date = h('input', {class: 'field', type: 'date', value: f.date, 'aria-label': 'День'});
-  const time = h('select', {class: 'field', 'aria-label': 'Время'}, timeOptions(f.time));
+  const time = h('select', {class: 'field', 'aria-label': 'Время'}, timeOptions(f.time, wash ? 15 : 60));
   const plate = h('input', {class: 'field', value: f.plate || '', maxlength: 15, placeholder: 'А123ВВ77', 'aria-label': 'Номер автомобиля',
     style: 'text-transform:uppercase;font-weight:700'});
   const found = h('span', {class: 'hint'});

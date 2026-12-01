@@ -260,12 +260,14 @@ payload = CalendarService.counterparty_payload(romashka)
 check('роли и скидка уходят на сервер', payload['is_customer'] is True and payload['discount_percent'] == 10,
       str({k: payload.get(k) for k in ('is_executor', 'is_customer', 'discount_percent')}))
 from datetime import datetime as _dt
-later = (_dt.now() + timedelta(hours=1)).replace(microsecond=0).isoformat()
+# Часы программы в проверке — полдень (utils.get_moscow_time): правки сервера
+# новее неё, а не «настоящего сейчас» — ночью проверка падала (02.12.2026)
+later = (utils.get_moscow_time() + timedelta(hours=1)).replace(microsecond=0).isoformat()
 CalendarService(db).apply_server({'tasks': [], 'counterparties': [
     {'uid': romashka.uid, 'name': romashka.name, 'note': 'без ролей', 'updated_at': later}]})
 db.refresh(romashka)
 check('сервер без ролей их не стирает', romashka.is_customer and romashka.discount_percent == 10)
-later2 = (_dt.now() + timedelta(hours=2)).replace(microsecond=0).isoformat()
+later2 = (utils.get_moscow_time() + timedelta(hours=2)).replace(microsecond=0).isoformat()
 CalendarService(db).apply_server({'tasks': [], 'counterparties': [
     {'uid': romashka.uid, 'name': romashka.name, 'is_executor': True, 'is_customer': True,
      'discount_percent': 12, 'updated_at': later2}]})

@@ -64,7 +64,21 @@ def _card(booking, appointment, column):
     return {'key': str(booking.key_of(appointment)), 'plate': appointment.license_plate or 'без номера',
             'begin': moment.strftime('%H:%M'), 'top': moment.hour * 60 + moment.minute,
             'minutes': minutes, 'column': int(column or 0), 'status': appointment.status,
-            'status_title': appointment.status_title}
+            'status_title': appointment.status_title,
+            # Столбцами в ленте: номер | телефон | остальное (решение владельца 02.12.2026)
+            'phone': format_phone(appointment.client_phone) if getattr(appointment, 'client_phone', None) else '',
+            'info': _card_info(appointment)}
+
+
+def _card_info(appointment):
+    """Остальное о записи одной строкой: имя, диаметр, колёса, что сказал клиент."""
+    # Запись может прийти с сервера (обмен) — полей у неё бывает меньше
+    get = lambda name: getattr(appointment, name, None)  # noqa: E731
+    parts = [get('client_name'), get('wheel_diameter')]
+    if get('wheels_assembled') is not None and (get('direction') or 'tire') != 'wash':
+        parts.append(WHEELS.get(get('wheels_assembled'), ''))
+    parts += [get('services_note'), get('comment')]
+    return ' · '.join(str(p).strip() for p in parts if p and str(p).strip())
 
 
 def day(direction='tire', day_text=None):
