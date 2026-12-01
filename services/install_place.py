@@ -113,7 +113,10 @@ def offer():
             exe = _copy_to(place)
         _make_shortcut(exe)
         log.info(f'Программа поставлена в {place}')
-        subprocess.Popen([exe], cwd=place, close_fds=True)
+        # Новая копия — со своей распаковкой, иначе останется без файлов,
+        # когда эта закроется (services/updater.fresh_env)
+        from services.updater import fresh_env
+        subprocess.Popen([exe], cwd=place, close_fds=True, env=fresh_env())
     finally:
         root.destroy()
     sys.exit(0)

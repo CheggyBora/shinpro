@@ -168,4 +168,15 @@ check('«Загрузки» узнаются', install_place._looks_temporary(r'
 
 server.stop()
 db.close()
+print('\n=== Перезапуск после «Обновить» — новая копия со своей распаковкой ===')
+import os as _os
+_os.environ['_PYI_APPLICATION_HOME_DIR'] = r'C:\Temp\_MEI12345'
+_os.environ['_PYI_ARCHIVE_FILE'] = r'C:\RIF\TireShop.exe'
+env = updater.fresh_env()
+check('папка старой копии новой не передаётся', not any(k.startswith('_PYI_') for k in env))
+check('новая копия распаковывается заново', env.get('PYINSTALLER_RESET_ENVIRONMENT') == '1')
+check('остальное окружение на месте', env.get('PATH') == _os.environ.get('PATH'))
+for _k in ('_PYI_APPLICATION_HOME_DIR', '_PYI_ARCHIVE_FILE'):
+    _os.environ.pop(_k, None)
+
 finish()

@@ -197,6 +197,22 @@ def swap(new_path):
     return exe
 
 
+def fresh_env():
+    """
+    Окружение для запуска НОВОЙ копии программы из работающей.
+
+    Программа — один файл (PyInstaller): при запуске она распаковывается во
+    временную папку и пишет её в окружение (_PYI_*). Запущенная от неё без
+    сброса копия решает, что она «дочерняя», и берёт ЭТУ папку, а эта
+    копия, закрываясь, её удаляет — у новой пропадают свои файлы:
+    «No module named '_overlapped'» после «Обновить» (02.12.2026).
+    PYINSTALLER_RESET_ENVIRONMENT=1 — начать с чистого листа.
+    """
+    env = {k: v for k, v in os.environ.items() if not k.startswith('_PYI_') and k != '_MEIPASS2'}
+    env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    return env
+
+
 def install(db, before_exit=None):
     """
     Всё целиком: копия базы, скачать, заменить, запустить новую версию и
@@ -223,7 +239,8 @@ def install(db, before_exit=None):
         flags = 0
         if os.name == 'nt':
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True, creationflags=flags)
+        subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True, creationflags=flags,
+                         env=fresh_env())
         os._exit(0)
 
     threading.Thread(target=restart, daemon=True).start()
