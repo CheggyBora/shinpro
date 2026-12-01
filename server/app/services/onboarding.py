@@ -26,7 +26,7 @@ from datetime import timedelta
 
 from app.config import settings
 from app.models import Account, Shop, AccountDomain, ConnectCode, ConnectAttempt, StaffUser
-from app.models.account import ROLE_LK, ROLE_ADMIN, DOMAIN_ACTIVE, KIND_OWN
+from app.models.account import ROLE_LK, ROLE_ADMIN, DOMAIN_ACTIVE, KIND_OWN, KIND_LEGACY
 from app.models.staff import ROLE_OWNER
 from app.services import shop_settings, billing, tenancy
 from app.utils import (now as shop_now, normalize_phone, is_valid_phone,
@@ -240,9 +240,12 @@ def addresses(db, account):
         return result
 
     result = {role: f'https://{name}' for role, name in tenancy.our_names(account).items()}
-    for row in account.domains:
-        if row.kind == KIND_OWN and row.status == DOMAIN_ACTIVE:
-            result[row.role] = f'https://{row.name}'
+    # Прежний адрес (lk.rif-service.ru) — главнее нашего поддомена,
+    # свой домен организации — главнее всего
+    for kind in (KIND_LEGACY, KIND_OWN):
+        for row in account.domains:
+            if row.kind == kind and row.status == DOMAIN_ACTIVE:
+                result[row.role] = f'https://{row.name}'
     return result
 
 

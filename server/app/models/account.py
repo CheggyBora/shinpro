@@ -236,6 +236,10 @@ ROLE_SETUP = 'setup'
 # Чей адрес: наш поддомен (koleso.rif-service.ru) или домен организации
 KIND_OURS = 'ours'
 KIND_OWN = 'own'
+# Адрес со времён установки сервера (lk.rif-service.ru, admin.rif-service.ru):
+# его обслуживает основной конфиг nginx, tire-domains его не трогает. Так
+# РИФ сохранил свои адреса, когда главной на сервере стала «Заезд» (02.12.2026)
+KIND_LEGACY = 'legacy'
 
 # Что с адресом: ждём запись в настройках домена, работает, не вышло
 DOMAIN_WAITING = 'waiting'

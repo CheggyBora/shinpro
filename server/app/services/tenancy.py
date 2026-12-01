@@ -680,6 +680,14 @@ def domains_plan(db):
         for name in site_hosts():
             plan.append((name, NGINX_SITE, False))
     home = home_account(db) if settings.HOME_HOSTS else None
+    # Свои адреса главной организации на домене сервера (admin.zaezd.app):
+    # сертификат и блок nginx — как у всех. Адреса со времён установки
+    # (lk.rif-service.ru) обслуживает основной конфиг nginx — их не трогаем
+    base = settings.PLATFORM_DOMAIN
+    if home is not None and base:
+        for name in settings.HOME_HOSTS:
+            if name.endswith('.' + base):
+                plan.append((name, ROLE_ADMIN if name.startswith('admin.') else ROLE_LK, False))
     accounts = db.query(Account).filter(
         Account.is_active.is_(True)).order_by(Account.id).all()
     for account in accounts:

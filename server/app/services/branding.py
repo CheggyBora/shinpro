@@ -169,9 +169,20 @@ def parking_scene(row, post):
     if db is None:
         return None
     shop = db.get(Shop, row.shop_id)
-    if shop is None or shop.account is None or not _is_home(db, shop.account):
+    if shop is None or shop.account is None or not _has_parking(db, shop.account):
         return None
     return f'/parking?client=1#post{post}'
+
+
+def _has_parking(db, account):
+    """
+    Схема — площадки РИФа. Чья она, задаёт SERVER_PARKING_ACCOUNT
+    (короткое имя); не задано — того, кто держит сервер, как было.
+    """
+    slug = os.environ.get('SERVER_PARKING_ACCOUNT', '').strip().lower()
+    if slug:
+        return (account.slug or '').lower() == slug
+    return _is_home(db, account)
 
 
 def page_account(db, shop_slug=None):

@@ -21,6 +21,7 @@
     python manage.py drop-shop тест --yes              убрать точку насовсем
     python manage.py drop-account тест --yes           убрать заказчика
     python manage.py domains-plan                      какие адреса завести (для tire-domains)
+    python manage.py platform-home Заезд zaezd         главная организация — отдельная
     python manage.py domain-status имя active «Работает»  что вышло с адресом
 
 Ключ обмена показывается один раз — при создании точки или смене
@@ -809,6 +810,16 @@ def cmd_self_update(db, args):
     print(f'NEW {target}')
 
 
+def cmd_platform_home(db, args):
+    """Главная организация сервера — «Заезд» (app/services/platform_home.py)."""
+    from app.services import platform_home
+    try:
+        for line in platform_home.move(db, args.name, args.slug):
+            print(line)
+    except platform_home.MoveError as e:
+        sys.exit(str(e))
+
+
 def cmd_platform_domain(db, args):
     """Домен, под которым организации получают адреса. Для update.sh."""
     from app.config import settings
@@ -914,6 +925,10 @@ def main():
     lic = commands.add_parser('license-install', help='поставить файл лицензии')
     lic.add_argument('file')
     commands.add_parser('license-show', help='какая лицензия действует')
+    home = commands.add_parser('platform-home',
+                               help='главная организация сервера — отдельная («Заезд»)')
+    home.add_argument('name', help='название, например «Заезд»')
+    home.add_argument('slug', help='короткое имя, например zaezd')
     commands.add_parser('platform-domain',
                         help='домен сервера для адресов организаций')
     commands.add_parser('domains-plan',
@@ -954,6 +969,7 @@ def main():
             'self-update': cmd_self_update,
             'license-install': cmd_license_install,
             'license-show': cmd_license_show,
+            'platform-home': cmd_platform_home,
             'platform-domain': cmd_platform_domain,
             'domains-plan': cmd_domains_plan,
             'domain-status': cmd_domain_status,

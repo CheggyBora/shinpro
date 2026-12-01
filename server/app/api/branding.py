@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.models import Account, StaffUser, PERM_STAFF, PERM_STAFF_VIEW
-from app.models.account import ROLE_LK, ROLE_ADMIN, KIND_OWN, DOMAIN_WAITING
+from app.models.account import ROLE_LK, ROLE_ADMIN, KIND_OWN, KIND_LEGACY, DOMAIN_WAITING
 from app.security import require, need
 from app.services import branding, tenancy
 
@@ -79,6 +79,9 @@ def _rows(db, account):
             role = ROLE_ADMIN if host.startswith('admin.') else ROLE_LK
             ours.append({'name': host, 'role': role, 'status': 'active', 'note': None})
     else:
+        for row in account.domains:
+            if row.kind == KIND_LEGACY:
+                ours.append({'name': row.name, 'role': row.role, 'status': row.status, 'note': row.note})
         for role, name in tenancy.our_names(account).items():
             row = rows.get(name)
             ours.append({'name': name, 'role': role,
