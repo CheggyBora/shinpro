@@ -128,7 +128,7 @@ async function showPage() {
   const wash = pr.mode === 'wash';
   $('tirePage').hidden = wash;
   $('washPage').hidden = !wash;
-  $('pageTitle').textContent = wash ? 'Прайс мойки' : 'Прайс-лист';
+  $('pageTitle').textContent = wash ? washPriceTitle() : 'Прайс-лист';
   if (wash) await loadWash(); else await loadTire();
 }
 
@@ -659,8 +659,16 @@ async function loadWash(selectId) {
   if (selectId) scrollToSelected('washRows');
 }
 
+// Мойку можно назвать по-своему («Детейлинг») — заголовок прайса тогда с этим названием
+function washPriceTitle() {
+  const dir = navData && navData.directions.find((x) => x.key === 'wash');
+  const title = dir ? dir.title : 'Мойка';
+  return title === 'Мойка' ? 'Прайс мойки' : `Прайс · ${title}`;
+}
+
 function drawWash() {
   const d = pr.wash;
+  $('pageTitle').textContent = washPriceTitle();
   const q = $('washSearch').value.trim();
   $('pageCount').textContent = q ? `найдено ${d.rows.length} из ${d.total}` : `${d.total} поз.`;
   $('washHidden').textContent = d.hidden ? `Скрытые (${d.hidden})` : 'Скрытые';
@@ -669,6 +677,7 @@ function drawWash() {
     const name = h('td', {class: 'pr-name'},
       row.goods ? h('i', {class: 'pr-dot pr-dot-goods'}) : h('i', {class: 'pr-dot', style: `background:${row.color}`}),
       h('span', {class: 'pr-nm'}, row.name),
+      row.group ? h('span', {class: 'pr-tag'}, row.group) : null,
       row.goods ? h('span', {class: 'pr-tag'}, 'товар') : (row.editable ? h('span', {class: 'pr-tag'}, 'цена в наряде') : null));
     const cells = row.goods
       ? [h('td', {class: 'pr-flat', colspan: d.classes.length}, h('b', {}, rub(row.price)), h('span', {class: 'muted'}, ' · одна цена на все классы'))]
@@ -770,6 +779,25 @@ $('washRename').addEventListener('click', () => {
     toast(res.message);
     loadWash(row.id);
   }}, h('label', {}, 'Название'), input, acts('Отмена', 'Переименовать')));
+  input.select();
+});
+// Группа услуги: «Мойка», «Детейлинг» — в прайсе и в наряде (01.12.2026)
+$('washGroup').addEventListener('click', () => {
+  const row = washRow();
+  if (!row) return;
+  const known = [...new Set((pr.wash ? pr.wash.rows : []).map((r) => r.group).filter(Boolean).concat(['Мойка', 'Детейлинг']))];
+  const input = field({value: row.group || '', maxlength: 60, 'aria-label': 'Группа', list: 'washGroups'});
+  const list = h('datalist', {id: 'washGroups'}, known.map((g) => h('option', {value: g})));
+  openPr('Группа услуги', h('form', {class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => papi('POST', `/api/price/wash/${row.id}/group`, {group: input.value}));
+    if (!res) return;
+    closeModal();
+    toast(res.message);
+    loadWash(row.id);
+  }}, h('label', {}, 'Группа'), input, list,
+  h('span', {class: 'hint'}, 'Например «Мойка» или «Детейлинг». В наряде услуги одной группы стоят вместе. Пусто — без группы.'),
+  acts('Отмена', 'Сохранить')));
   input.select();
 });
 $('washEditable').addEventListener('click', async () => {

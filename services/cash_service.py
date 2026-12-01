@@ -151,6 +151,9 @@ class CashService:
                 if o.card_part:
                     text += f' + картой {money(o.card_part)}'
                 text += ' — в кассу только наличные' if cash else ' — в кассу не идёт'
+            elif not (o.total_amount or 0):
+                # Гарантийная переделка по 0 ₽ — не «картой»: денег не было вовсе
+                text = 'гарантия, 0 ₽ — в кассу не идёт' if o.is_warranty else '0 ₽ — в кассу не идёт'
             elif not cash:
                 text = 'оплата картой — в кассу не идёт'
             elif o.card_part:

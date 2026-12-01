@@ -491,6 +491,11 @@ def cmd_notify(db, args):
     # ходит каждые 5 минут, а запрос пустой почти всегда — это дёшево
     from app.services import storage_photos
     gone = photos.drop_old_videos(db) + photos.drop_old(db) + storage_photos.drop_old(db)
+    # Тарифы (30.11.2026): списать за сегодня у тех, кто платит
+    from app.services import plans
+    plans.charge_all(db)
+    # «Хватит на 3 дня», «кончились» — в Telegram организации, по разу
+    plans.warn_all(db)
     if gone:
         print(f'Убрано старых фото и видео: {gone}')
 
@@ -679,6 +684,131 @@ def cmd_domains_plan(db, args):
         print(f"{role}\t{name}\t{'own' if own else 'ours'}")
 
 
+def cmd_plan_key(db, args):
+    """Ключ этого сервера — его вписывают в лицензию («Заказчики» → «Лицензии»)."""
+    from app.services import plan_sign
+    print(plan_sign.public_key())
+
+
+def cmd_license_install(db, args):
+    """Положить файл лицензии на место и проверить его."""
+    from app.services import license
+    try:
+        lic = license.install(args.file)
+    except (license.LicenseError, OSError) as e:
+        sys.exit(f'Лицензия не установлена: {e}')
+    print(f"Лицензия: {lic['org']}, уровень «{lic['plan']}», домен {lic['domain']}, "
+          f"точек: {lic.get('max_shops') or 'без ограничений'}, обновления до {lic['updates_until']}")
+
+
+def cmd_license_show(db, args):
+    from app.services import license
+    if not license.mode():
+        print('Это общий сервер, не по лицензии')
+        return
+    lic = license.current()
+    if lic is None:
+        sys.exit(f'Лицензия не действует: {license.problem()}')
+    print(f"Лицензия: {lic['org']}, уровень «{lic['plan']}», домен {lic['domain']}, "
+          f"точек: {lic.get('max_shops') or 'без ограничений'}, обновления до {lic['updates_until']}")
+
+
+def cmd_client_package(db, args):
+    """Наш сервер: собрать «сервер для клиента» (без исходников, с подписью)."""
+    from app.services import client_package, license
+    if license.mode():
+        print('Сервер по лицензии сборки для клиентов не делает')
+        return
+    meta = client_package.build(os.path.dirname(os.path.abspath(__file__)))
+    print(f"Сборка для клиентов: версия {meta['version']}, Python {meta['python']}, "
+          f"{meta['size'] // 1024} КБ")
+
+
+def _central_post(path, payload, raw=False):
+    import json as _json
+    import urllib.request
+    import urllib.error
+    from app.config import settings
+    if not settings.CENTRAL_URL.startswith('https://'):
+        raise RuntimeError('SERVER_CENTRAL_URL не задан (https://…)')
+    request = urllib.request.Request(settings.CENTRAL_URL + path,
+                                     data=_json.dumps(payload).encode('utf-8'),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(request, timeout=300) as answer:
+            body = answer.read()
+    except urllib.error.HTTPError as e:
+        try:
+            detail = _json.loads(e.read().decode('utf-8')).get('detail')
+        except Exception:
+            detail = str(e)
+        raise RuntimeError(detail)
+    return body if raw else _json.loads(body.decode('utf-8'))
+
+
+def cmd_self_update(db, args):
+    """
+    Сервер клиента: взять с нашего сервера новую сборку и программу цеха.
+    Печатает «NEW путь», если сборку надо ставить (ставит deploy/self_update.sh),
+    или «NONE». Программу цеха кладёт на место сам.
+    """
+    import hashlib as _hashlib
+    import json as _json
+    from app.services import client_package, license, onboarding
+    if not license.mode():
+        sys.exit('Это не сервер по лицензии')
+    lic = license.current()
+    if lic is None:
+        sys.exit(f'Лицензия не действует: {license.problem()}')
+    central = license.central_key()
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        with open(os.path.join(here, 'CLIENT_PACKAGE.json'), encoding='utf-8') as file:
+            have = int(_json.load(file).get('version') or 0)
+    except (OSError, ValueError):
+        have = 0
+
+    # Программа цеха для точек — последняя выпущенная, подписанная нашим ключом сборки
+    try:
+        program = _central_post('/license/program/info', {'license': lic['blob']})
+        current = onboarding.program_info()
+        if program.get('sha256') and program['sha256'] != current.get('sha256') \
+                and int(program.get('version') or 0) > int(current.get('version') or 0):
+            body = _central_post('/license/program/file', {'license': lic['blob']}, raw=True)
+            if _hashlib.sha256(body).hexdigest() == program['sha256'] and body[:2] == b'MZ':
+                version = onboarding.check_signature(program['sha256'], program.get('sig'))
+                os.makedirs(onboarding._dir(), exist_ok=True)
+                with open(onboarding.program_path() + '.new', 'wb') as file:
+                    file.write(body)
+                os.replace(onboarding.program_path() + '.new', onboarding.program_path())
+                with open(onboarding.program_path() + '.json', 'w', encoding='utf-8') as file:
+                    _json.dump({'uploaded_at': program.get('uploaded_at'), 'sha256': program['sha256'],
+                                'note': program.get('note') or '', 'sig': program.get('sig'),
+                                'version': version}, file)
+                print(f'Программа цеха обновлена: версия {version}')
+    except Exception as e:
+        print(f'Программа цеха не обновлена: {e}')
+
+    meta = _central_post('/license/package/info', {'license': lic['blob'], 'have': have})
+    if not meta or not meta.get('newer'):
+        print('NONE')
+        return
+    if not central or not client_package.signature_ok(meta, central):
+        sys.exit('Подпись сборки не наша — не ставим')
+    import platform as _platform
+    mine = '.'.join(_platform.python_version_tuple()[:2])
+    if meta.get('python') != mine:
+        sys.exit(f"Сборка для Python {meta.get('python')}, а здесь {mine}. Нужна та же Ubuntu, что у нас")
+    body = _central_post('/license/package/file', {'license': lic['blob']}, raw=True)
+    if _hashlib.sha256(body).hexdigest() != meta['sha256']:
+        sys.exit('Сборка скачалась с ошибкой')
+    os.makedirs(args.to, exist_ok=True)
+    target = os.path.join(args.to, 'package.tar.gz')
+    with open(target, 'wb') as file:
+        file.write(body)
+    print(f'NEW {target}')
+
+
 def cmd_platform_domain(db, args):
     """Домен, под которым организации получают адреса. Для update.sh."""
     from app.config import settings
@@ -776,6 +906,14 @@ def main():
     commands.add_parser('plate-models',
                         help='скачать модели распознавания номеров')
 
+    commands.add_parser('plan-key',
+                        help='ключ этого сервера — для лицензии')
+    commands.add_parser('client-package', help='собрать сервер для клиентов (наш сервер)')
+    upd = commands.add_parser('self-update', help='сервер клиента: взять обновление')
+    upd.add_argument('--to', required=True)
+    lic = commands.add_parser('license-install', help='поставить файл лицензии')
+    lic.add_argument('file')
+    commands.add_parser('license-show', help='какая лицензия действует')
     commands.add_parser('platform-domain',
                         help='домен сервера для адресов организаций')
     commands.add_parser('domains-plan',
@@ -811,6 +949,11 @@ def main():
             'drop-shop': cmd_drop_shop,
             'drop-account': cmd_drop_account,
             'plate-models': cmd_plate_models,
+            'plan-key': cmd_plan_key,
+            'client-package': cmd_client_package,
+            'self-update': cmd_self_update,
+            'license-install': cmd_license_install,
+            'license-show': cmd_license_show,
             'platform-domain': cmd_platform_domain,
             'domains-plan': cmd_domains_plan,
             'domain-status': cmd_domain_status,

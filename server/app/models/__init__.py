@@ -2,6 +2,7 @@
 from app.models.account import (Account, AccountPayment, Shop, AccountDomain,
                                 ConnectCode, ConnectAttempt)
 from app.models.client import Client, Car, Device, LoginCode
+from app.models.plan import Plan, BalanceMove, License
 from app.models.notice import (Notice, TITLES, KIND_BOOKED, KIND_REMINDER,
                                KIND_CANCELLED, KIND_MOVED, KIND_STORAGE,
                                KIND_SEASON, KIND_READY, KIND_QUEUE,
@@ -38,7 +39,7 @@ __all__ = [
     'PartnerMessage', 'PartnerQuote',
     'TelegramChat',
     'Account', 'AccountPayment', 'Shop', 'AccountDomain', 'ConnectCode', 'ConnectAttempt',
-    'Client', 'Car', 'Device', 'LoginCode',
+    'Client', 'Car', 'Device', 'LoginCode', 'Plan', 'BalanceMove', 'License',
     'Notice', 'TITLES', 'BY_TELEGRAM', 'BY_PUSH', 'KIND_BOOKED', 'KIND_REMINDER', 'KIND_CANCELLED', 'KIND_MOVED',
     'KIND_STORAGE', 'KIND_SEASON', 'KIND_READY', 'KIND_QUEUE', 'KIND_ARRIVE', 'KIND_LATE', 'KIND_REVIEW', 'KIND_ARRIVED',
     'ABOUT_AUTUMN', 'ABOUT_SPRING',

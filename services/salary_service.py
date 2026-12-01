@@ -524,9 +524,12 @@ class SalaryService:
             cash_amount = None
             deposit_amount = None
 
+        from services import tariff
+        salary_on = tariff.allowed(self.db, 'salary')
         # Мойка начисляется тому, кто её делал, — пока не выбрали, пробить
-        # нельзя: зарплату было бы некому начислить
-        missing = self.unassigned_wash(order_id)
+        # нельзя: зарплату было бы некому начислить. Без зарплаты в тарифе
+        # (01.12.2026) — некому и незачем: наряд пробивается как есть
+        missing = self.unassigned_wash(order_id) if salary_on else []
         if missing:
             raise ValueError("Выберите, кто делал: " + ", ".join(missing))
         unpriced = self.unpriced_partners(order_id)
@@ -535,17 +538,17 @@ class SalaryService:
                              + ". Согласуйте цену с партнёром — без неё наряд не пробить")
         # Процент с продаж включён — продавец обязателен: иначе процент
         # некому, а продавал же кто-то
-        unsold = self.unsold_shop(order_id)
+        unsold = self.unsold_shop(order_id) if salary_on else []
         if unsold:
             raise ValueError("Выберите, кто продал: " + ", ".join(unsold))
         # Администраторов на смене несколько — процент получает выбранный
-        missing_admin = self.missing_admins(order_id)
+        missing_admin = self.missing_admins(order_id) if salary_on else []
         if missing_admin:
             raise ValueError("Выберите администратора: " + ", ".join(missing_admin).lower())
 
         # Используем сохранённых сотрудников из наряда. Наряд только мойки
         # обходится без них — там каждая строка со своим сотрудником
-        if not order.employee_ids and self._work_of(order_id):
+        if salary_on and not order.employee_ids and self._work_of(order_id):
             raise ValueError("Нет сотрудников в наряде")
 
         employee_ids = [int(id.strip()) for id in (order.employee_ids or '').split(',')
@@ -556,11 +559,11 @@ class SalaryService:
         # минус себестоимость», и у товара себестоимостью шла закупка:
         # наценка с вентиля попадала мастеру в процент, хотя с товаров
         # решили не начислять
-        people, nobody = self.distribute(order)
+        people, nobody = self.distribute(order) if salary_on else ({}, [])
 
         # Наряд только мойки: мастерам смены начислять нечего, строки —
         # только тем, кто мыл
-        if not self._work_of(order_id):
+        if not self._work_of(order_id) or not salary_on:
             employee_ids = []
         for employee_id in list(dict.fromkeys(employee_ids + list(people))):
             share = people.get(employee_id, {'amount': 0.0, 'lines': [], 'skipped': []})

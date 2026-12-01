@@ -119,6 +119,12 @@ class TelegramService:
     def get_token(self):
         return (self._settings().get(TOKEN_KEY, '') or '').strip()
 
+    def _tariff_check(self):
+        """Отчёты в Telegram — по тарифу (30.11.2026)."""
+        from services import tariff
+        if not tariff.allowed(self.db, 'telegram'):
+            raise TelegramError('Отчётов в Telegram нет в вашем тарифе. ' + tariff.lock_text(self.db, 'telegram'))
+
     def get_chat_id(self):
         """
         Первый включённый получатель.
@@ -177,6 +183,9 @@ class TelegramService:
         return [r for r in self.get_recipients() if r.enabled and r.chat_id]
 
     def is_configured(self, kind=None):
+        from services import tariff
+        if not tariff.allowed(self.db, 'telegram'):
+            return False
         return bool(self.get_token() and (self.get_active_recipients()
                                           or self.staff_recipients(kind)))
 
@@ -437,6 +446,7 @@ class TelegramService:
         """
         if not self.get_token():
             raise TelegramError("Не задан токен бота")
+        self._tariff_check()
 
         def send(recipient):
             self._call('sendMessage', {
@@ -452,6 +462,7 @@ class TelegramService:
         """Отправить файл — например, выгруженный отчёт."""
         if not self.get_token():
             raise TelegramError("Не задан токен бота")
+        self._tariff_check()
 
         if not os.path.exists(path):
             raise TelegramError(f"Файл не найден: {path}")

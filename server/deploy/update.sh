@@ -60,6 +60,7 @@ setup_orgs() {
     # Общие правила для блоков https, которые пишет tire-domains
     install -m 644 "$SRC_DIR/deploy/nginx-orgs-lk.inc" /etc/nginx/tire/lk.inc
     install -m 644 "$SRC_DIR/deploy/nginx-orgs-admin.inc" /etc/nginx/tire/admin.inc
+    install -m 644 "$SRC_DIR/deploy/nginx-orgs-site.inc" /etc/nginx/tire/site.inc
 
     # Файл называется после tire-server, чтобы nginx читал его вторым:
     # первый блок на порту становится блоком «по умолчанию», и им
@@ -101,6 +102,10 @@ sleep 2
 
 if systemctl is-active --quiet tire-server; then
     echo "Сервер работает"
+    # Наш сервер: сборка «сервер для клиента» из свежего кода (лицензии).
+    # На сервере клиента команда сама ничего не делает
+    sudo -u tire bash -c "cd '$APP_DIR' && set -a && . ./.env && set +a && ./venv/bin/python manage.py client-package" \
+        || echo "Сборка для клиентов не вышла — серверу это не мешает" >&2
 else
     echo "Сервер не поднялся — смотрите журнал:" >&2
     echo "    journalctl -u tire-server -n 50" >&2

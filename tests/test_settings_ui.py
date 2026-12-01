@@ -22,6 +22,8 @@ init_db()
 db = SessionLocal()
 settings = SettingsService(db)
 settings.ensure_defaults()
+settings.set('company_name', 'Шиномонтаж «РИФ»')
+settings.set('company_inn', '770208926387')
 
 db.add(Service(name='Шиномонтаж', vehicle_type='car', price_r16=1000.0))
 db.add(Service(name='Балансировка', vehicle_type='car', price_r16=500.0))

@@ -239,9 +239,21 @@ class OrderDirectionsMixin:
         self.order_service.assign_wash(self.order.id, who, direction)
         self.refresh_items()
 
+    def _staff_locked(self):
+        """Назначать сотрудников — с «Стандарта» (01.12.2026)."""
+        from services import tariff
+        if tariff.allowed(self.db, 'staff'):
+            return False
+        from tkinter import messagebox
+        messagebox.showinfo('Сотрудники', f"Назначение сотрудников — {tariff.lock_text(self.db, 'staff')}.",
+                            parent=self.frame)
+        return True
+
     @needs_shift
     def choose_masters(self):
         """Кто работает на посту — им и делится шиномонтаж наряда."""
+        if self._staff_locked():
+            return
         chosen = {int(i) for i in (self.order.employee_ids or '').split(',') if i.strip()}
         self._pick_people('Мастера наряда', 'Кто работает на этом наряде:', chosen,
                           lambda ids: self.order_service.set_order_masters(self.order.id, ids))
@@ -249,6 +261,8 @@ class OrderDirectionsMixin:
     @needs_shift
     def choose_washers(self):
         """Мойщики машины — им и делится мойка наряда (решение владельца 09.11.2026)."""
+        if self._staff_locked():
+            return
         chosen = set(self.order_service.wash_masters(self.order))
 
         def save(ids):

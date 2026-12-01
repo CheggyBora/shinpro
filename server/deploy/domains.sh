@@ -128,7 +128,7 @@ written=()
 while IFS=$'\t' read -r role name kind; do
     [ -n "${name:-}" ] || continue
     [[ "$name" =~ $NAME_RE ]] || continue
-    case "$role" in lk|admin) ;; *) continue ;; esac
+    case "$role" in lk|admin|site) ;; *) continue ;; esac
 
     if [ ! -f "/etc/letsencrypt/live/$name/fullchain.pem" ]; then
         # Запись у регистратора ещё не появилась — сертификат не выпустить

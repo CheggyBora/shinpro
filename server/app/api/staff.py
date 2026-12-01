@@ -12,7 +12,7 @@
 """
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -100,6 +100,8 @@ class StaffOut(BaseModel):
     permissions: List[str] = []
     is_active: bool = True
     pin_is_set: bool = False
+    email: Optional[str] = None
+    password_is_set: bool = False
     # Telegram и отмеченные отчёты; telegram_ok — писал ли он боту
     telegram: Optional[str] = None
     reports: List[str] = []
@@ -141,6 +143,8 @@ def _out(staff):
         permissions=staff.allowed(),
         is_active=staff.is_active,
         pin_is_set=bool(staff.pin_hash),
+        email=staff.email,
+        password_is_set=bool(staff.password_hash),
         telegram=staff.telegram,
         reports=staff.report_kinds())
 
@@ -349,3 +353,88 @@ def log(limit: int = 100, staff: StaffUser = Depends(require(PERM_STAFF_VIEW)),
     return [{'happened_at': row.happened_at, 'action': row.action,
              'detail': row.detail, 'phone': format_phone(row.phone or '')}
             for row in StaffService(db, staff.account_id).actions(limit)]
+
+
+# ----------------------------------------------------------------------
+# Вход по почте и паролю (30.11.2026)
+# ----------------------------------------------------------------------
+
+class MailIn(BaseModel):
+    email: str
+
+
+class MailCodeIn(BaseModel):
+    email: str
+    code: str
+
+
+class MailPasswordIn(BaseModel):
+    email: str
+    password: str
+
+
+class PasswordIn(BaseModel):
+    password: str
+
+
+def _ip(request):
+    return request.client.host if request.client else None
+
+
+@router.post('/email/start', summary='Вход по почте: пароль или код из письма')
+def mail_start(payload: MailIn, request: Request, db: Session = Depends(get_db),
+               account_id: int = Depends(account_of)):
+    from app.services import staff_mail_login as ml
+    try:
+        return {'step': ml.start(db, account_id, payload.email, _ip(request))}
+    except ml.MailLoginError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.post('/email/code', summary='Выслать код на почту (забыли пароль)')
+def mail_code(payload: MailIn, request: Request, db: Session = Depends(get_db),
+              account_id: int = Depends(account_of)):
+    from app.services import staff_mail_login as ml
+    try:
+        ml.send_code(db, account_id, payload.email, _ip(request))
+    except ml.MailLoginError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
+    return {'step': 'code'}
+
+
+@router.post('/email/verify', response_model=TokenOut, summary='Войти кодом из письма')
+def mail_verify(payload: MailCodeIn, db: Session = Depends(get_db),
+                account_id: int = Depends(account_of)):
+    from app.services import staff_mail_login as ml
+    try:
+        staff = ml.verify_code(db, account_id, payload.email, payload.code)
+    except ml.MailLoginError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
+    StaffService(db, account_id).log(staff, 'verify', 'вход по коду из письма')
+    return TokenOut(token=create_staff_token(staff), staff=_out(staff))
+
+
+@router.post('/email/login', response_model=TokenOut, summary='Войти по почте и паролю')
+def mail_login(payload: MailPasswordIn, db: Session = Depends(get_db),
+               account_id: int = Depends(account_of)):
+    from app.services import staff_mail_login as ml
+    try:
+        staff = ml.login(db, account_id, payload.email, payload.password)
+    except ml.MailLoginError as e:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=str(e))
+    StaffService(db, account_id).log(staff, 'login', 'вход по паролю')
+    return TokenOut(token=create_staff_token(staff), staff=_out(staff))
+
+
+@router.post('/password', response_model=TokenOut, summary='Придумать или сменить пароль')
+def set_password(payload: PasswordIn, staff: StaffUser = Depends(current_staff),
+                 db: Session = Depends(get_db)):
+    from app.services import staff_mail_login as ml
+    if not staff.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='У вас нет почты для входа')
+    try:
+        ml.set_password(db, staff, payload.password)
+    except ml.MailLoginError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
+    StaffService(db, staff.account_id).log(staff, 'set_password', 'задан пароль')
+    return TokenOut(token=create_staff_token(staff), staff=_out(staff))

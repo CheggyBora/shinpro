@@ -227,7 +227,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       $('calledPost').textContent = t.post;
       $('calledPlate').textContent = t.license_plate;
       var src = t.scene;
-      if ($('scene').getAttribute('src') !== src) $('scene').setAttribute('src', src);
+      // Схемы площадки нет (она есть только у своих точек) — без пустого окна
+      $('scene').hidden = !src;
+      if (src && $('scene').getAttribute('src') !== src) $('scene').setAttribute('src', src);
       if (lastState !== 'called' && navigator.vibrate) navigator.vibrate([300, 150, 300]);
       lastState = 'called';
       return show('screenCalled');

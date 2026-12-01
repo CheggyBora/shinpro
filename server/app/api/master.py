@@ -57,13 +57,13 @@ class OfferIn(BaseModel):
 
 @router.get('/me', summary='Кто держит телефон и кто есть в точке')
 def me(request: Request, response: Response, db: Session = Depends(get_db)):
-    device = _device(request, db, response)
+    device = _device(request, db, response, features=('plates', 'master'))
     return master.me(db, device, _shop(db, device))
 
 
 @router.post('/login', summary='Войти своим именем и ПИН')
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
-    device = _device(request, db)
+    device = _device(request, db, features=('plates', 'master'))
     try:
         master.login(db, device, payload.employee_local_id, payload.pin)
     except MasterError as e:
@@ -73,7 +73,7 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
 
 @router.post('/logout', summary='Выйти — телефон останется подключённым')
 def logout(request: Request, db: Session = Depends(get_db)):
-    device = _device(request, db)
+    device = _device(request, db, features=('plates', 'master'))
     master.logout(db, device)
     return {'ok': True}
 

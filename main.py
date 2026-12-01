@@ -44,6 +44,12 @@ if __name__ == "__main__":
     log.info("=" * 60)
     log.info("Запуск программы")
     cleanup_old_logs()
+    # Хвосты прошлого обновления (TireShop.old.exe) — убрать
+    try:
+        from services import updater
+        updater.cleanup()
+    except Exception as e:
+        log.error(f"Файлы прошлого обновления не убраны: {e}")
 
     # Сохраняем переменные окружения X-сервера для открытия PDF (только для Linux/Replit)
     import platform
@@ -59,6 +65,24 @@ if __name__ == "__main__":
                 f.write(f"XAUTHORITY={xauthority}\n")
         except:
             pass  # Не критично, если не удалось
+
+    # Программу скачали и запустили из «Загрузок» — предложить поставить
+    # её на место (C:\RIF) с ярлыком на рабочем столе (30.11.2026)
+    try:
+        from services import install_place
+        install_place.offer()
+    except SystemExit:
+        raise
+    except Exception as e:
+        log.error(f"Перенос программы не предложен: {e}")
+
+    # Новая база — первый запуск на точке: мастер и «Лайт» до ответа сервера
+    fresh_db = False
+    try:
+        _db_file = get_db_file_path()
+        fresh_db = bool(_db_file) and not os.path.exists(_db_file)
+    except Exception:
+        pass
 
     # Резервная копия базы ДО инициализации: если что-то пойдёт не так
     # при обновлении программы, будет к чему вернуться
@@ -78,6 +102,17 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Ошибка инициализации БД: {e}")
 
+    try:
+        from config import get_db
+        from webui import welcome_api
+        _session = get_db()
+        try:
+            welcome_api.mark_install(_session, fresh_db)
+        finally:
+            _session.close()
+    except Exception as e:
+        log.error(f"Первый запуск не отмечен: {e}")
+
     # Копия базы — ещё и на сервер (не чаще раза в три часа): умрёт диск —
     # базу поднимут на новом компьютере (решение владельца 13.11.2026)
     try:
@@ -86,6 +121,13 @@ if __name__ == "__main__":
             cloud_backup.upload_in_background(db_file)
     except Exception as e:
         log.error(f"Копия базы на сервер не запущена: {e}")
+
+    # Новая версия программы — проверка раз в 3 часа (30.11.2026)
+    try:
+        from services import updater
+        updater.start_background()
+    except Exception as e:
+        log.error(f"Проверка обновлений не запущена: {e}")
 
     root = tk.Tk()
     set_app_icon(root)

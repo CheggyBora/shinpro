@@ -146,6 +146,16 @@ def _client_json(db, client, plate):
             'status': text, 'known': known}
 
 
+def _need_clients():
+    from services import tariff
+    db = _db()
+    try:
+        if not tariff.allowed(db, 'clients'):
+            raise ApiError(f"Клиенты — {tariff.lock_text(db, 'clients')}")
+    finally:
+        db.close()
+
+
 def create_form(plate, arrival_id=None):
     """Окно «Детали наряда»: что спросить и что уже известно о машине."""
     from services.order_service import OrderService
@@ -181,7 +191,9 @@ def create_form(plate, arrival_id=None):
             people = [{'id': p.id, 'name': p.title} for p in found[:8]]
         wheels = {True: 'assembled', False: 'tires'}.get(car.wheels_assembled if car is not None else None, '')
         chosen = [d for d in (arrival or {}).get('directions') or [] if d in enabled]
-        return {'plate': license,
+        from services import tariff
+        clients_on = tariff.allowed(db, 'clients')
+        return {'plate': license, 'clients': clients_on,
                 'directions': [{'key': d, 'title': directions.TITLES[d]} for d in enabled],
                 'chosen': chosen, 'people': people,
                 'wash_classes': [[k, directions.WASH_CLASS_TITLES[k]] for k in directions.WASH_CLASSES]
@@ -197,6 +209,7 @@ def create_form(plate, arrival_id=None):
 
 
 def client_lookup(phone, plate):
+    _need_clients()
     """Ввели телефон — сразу проверяем, знаем ли клиента (как lookup_by_phone)."""
     from services.client_service import ClientService
     db = _db()
@@ -210,6 +223,7 @@ def client_lookup(phone, plate):
 
 
 def client_search(text, plate):
+    _need_clients()
     """«Найти клиента»: по телефону, имени или номеру любой его машины."""
     from services.client_service import ClientService
     from models import Client
@@ -229,6 +243,7 @@ def client_search(text, plate):
 
 
 def client_pick(client_id, plate):
+    _need_clients()
     from models import Client
     db = _db()
     try:
@@ -276,6 +291,10 @@ def create(body):
         phone = (body.get('client_phone') or '').strip() or None
         client_id = body.get('client_id')
         client_id = int(client_id) if str(client_id or '').isdigit() else None
+        # «Старт» (01.12.2026): наряд обезличен — без клиента и его истории
+        from services import tariff
+        if not tariff.allowed(db, 'clients'):
+            name = phone = client_id = None
         # Правили телефон после выбора клиента — выбранный мог перестать подходить
         if client_id is not None and phone:
             current = db.query(Client).filter(Client.id == client_id).first()
@@ -285,7 +304,8 @@ def create(body):
         try:
             order = service.create_order(license, diameter, vehicle_type, client_name=name, client_phone=phone,
                                          client_id=client_id, wheels_assembled=wheels, directions=chosen,
-                                         wash_class=wash_class)
+                                         wash_class=wash_class,
+                                         create_client=tariff.allowed(db, 'clients'))
             if performers:
                 service.set_order_masters(order.id, performers)
             # Машина встаёт на пост: без номера поста программа считала бы
@@ -764,7 +784,8 @@ def pay_check(order_id):
             except Exception:
                 deposit = None
         return {'deposit': deposit, 'ok': problem is None, 'problem': problem, 'fix': fix, 'total': round(total, 2),
-                'review': bool(order.client_id), 'plate': order.car.license_plate if order.car else '—'}
+                'review': bool(order.client_id) and _review_on(db),
+                'review_qr': _review_on(db), 'plate': order.car.license_plate if order.car else '—'}
     finally:
         db.close()
 
@@ -795,6 +816,12 @@ def receipt_preview(order_id):
 REVIEW_URL_KEY = 'review_page_url'
 
 
+def _review_on(db):
+    """Отзывы — в тарифе вместе с кабинетом клиента (30.11.2026)."""
+    from services import tariff
+    return tariff.allowed(db, 'cabinet')
+
+
 def review_qr():
     """
     QR для отзыва — показать клиенту (как ui/review_qr.py): адрес страницы
@@ -806,12 +833,19 @@ def review_qr():
     db = _db()
     try:
         settings = SettingsService(db)
+        from services import tariff
+        if not tariff.allowed(db, 'cabinet'):
+            raise ApiError(f'QR для отзыва нет в вашем тарифе. {tariff.lock_text(db, "cabinet")}')
         try:
             answer = SyncService(db)._call('GET', '/sync/review-link')
+            if answer.get('closed'):
+                raise ApiError(answer['closed'])
             url = answer.get('url')
             if url:
                 settings.set(REVIEW_URL_KEY, url)
             has_links = bool(answer.get('has_links'))
+        except ApiError:
+            raise
         except Exception:
             url = settings.get(REVIEW_URL_KEY)
             has_links = bool(url)

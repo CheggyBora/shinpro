@@ -334,5 +334,16 @@ check('оплаченный: «пробит» в шапке, кому начис
 code, res = call('POST', f'/api/order/{OID}/delete')
 check('оплаченный не удалить', code == 400 and 'черновики' in res['error'], str(res))
 
+# Работу начали, а пост не выбран — наряд всё равно открывается (01.12.2026)
+db = SessionLocal()
+bare = OrderService(db).create_order('Е321КХ77', 'R16', create_client=False)
+bare.post_number = None
+bare.started_at = utils.get_moscow_time() - timedelta(minutes=10)
+db.commit()
+BARE = bare.id
+db.close()
+code, order = call('GET', f'/api/order/{BARE}')
+check('начатый наряд без поста открывается', code == 200 and order.get('id') == BARE, str(order)[:200])
+
 server.stop()
 finish()

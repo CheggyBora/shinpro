@@ -143,6 +143,10 @@ def set_posts(direction, day_text, days, posts):
         where = (f"на {start:%d.%m}" if days == 1
                  else f"на {days} дн.: с {start:%d.%m} по {last:%d.%m}")
         _changed('booking')
+        from services.appointment_service import hourly_booking
+        if hourly_booking(db):
+            cars = 'машин' if 11 <= posts % 100 <= 14 else {1: 'машина', 2: 'машины', 3: 'машины', 4: 'машины'}.get(posts % 10, 'машин')
+            return {'ok': True, 'message': f'Готово: {posts} {cars} в час {where}'}
         return {'ok': True, 'message': f'Готово: {posts} {_plural_posts(posts)} {where}'}
     finally:
         db.close()

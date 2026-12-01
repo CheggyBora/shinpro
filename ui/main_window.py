@@ -395,8 +395,12 @@ class MainWindow:
         """Хранение шин и покраска — дела шиномонтажа: в мойке их нет."""
         from services import directions
         tire = self.orders_tab.mode == directions.TIRE
-        self.nav.set_visible(self.tire_storage_tab.frame, tire)
-        self.nav.set_visible(self.paint_tab.frame, tire)
+        # Тариф (30.11.2026): хранение, календарь с покраской — если открыты
+        from services import tariff
+        self.nav.set_visible(self.tire_storage_tab.frame, tire and tariff.allowed(self.db, 'storage'))
+        self.nav.set_visible(self.paint_tab.frame, tire and tariff.allowed(self.db, 'paint'))
+        self.nav.set_visible(self.calendar_tab.frame, tariff.allowed(self.db, 'tasks'))
+        self.nav.set_visible(self.clients_tab.frame, tariff.allowed(self.db, 'clients'))
         # Склад — когда его ведут (docs/stock.md) или работает магазин:
         # остатки магазина ведутся всегда
         from services.stock_service import stock_on

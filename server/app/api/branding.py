@@ -19,10 +19,11 @@ from app.config import settings
 from app.database import get_db
 from app.models import Account, StaffUser, PERM_STAFF, PERM_STAFF_VIEW
 from app.models.account import ROLE_LK, ROLE_ADMIN, KIND_OWN, DOMAIN_WAITING
-from app.security import require
+from app.security import require, need
 from app.services import branding, tenancy
 
-router = APIRouter(prefix='/dashboard', tags=['Дашборд: оформление'])
+router = APIRouter(prefix='/dashboard', tags=['Дашборд: оформление'],
+                   dependencies=[Depends(need('branding'))])
 
 ROLE_TITLES = {ROLE_LK: 'Запись и кабинет клиента', ROLE_ADMIN: 'Дашборд'}
 

@@ -117,6 +117,10 @@ def queue(db, kind, text, target=None, chats=None):
     контрагента: тогда только ему лично. chats — номера чатов, отмеченные
     в задаче: тогда только им, а не получателям вида.
     """
+    # Нет в тарифе — не копим: откроют через месяц, и старьё не посыплется
+    from services import tariff
+    if not tariff.allowed(db, 'telegram'):
+        return None
     row = TelegramOutbox(kind=kind, text=text, created_at=get_moscow_time(),
                          target=target or None,
                          chats=None if chats is None else ','.join(str(c) for c in chats))
@@ -183,6 +187,9 @@ def flush(db):
 
     telegram = TelegramService(db)
     if not telegram.get_token():
+        return 0
+    from services import tariff
+    if not tariff.allowed(db, 'telegram'):
         return 0
     sent = 0
     for row in pending(db):

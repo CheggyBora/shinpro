@@ -9,6 +9,14 @@ ttkthemes_datas = collect_data_files('ttkthemes')
 # Collect all SQLAlchemy dialects
 sqlalchemy_hiddenimports = collect_submodules('sqlalchemy.dialects')
 
+# Ключи проверки (30.11.2026): без них программа не поверит ни тарифу, ни
+# обновлению — такую сборку раздавать нельзя
+import re as _re
+for _path, _hint in (('services/plan_key.py', 'tools/plan_key.py https://admin.rif-service.ru'),
+                     ('services/release_key.py', 'tools/release_key.py init')):
+    if not _re.search(r"PUBLIC_KEY = '[A-Za-z0-9+/=]{40,}'", open(_path, encoding='utf-8').read()):
+        raise SystemExit(f'Нет ключа в {_path}. Сначала: python {_hint}')
+
 a = Analysis(
     ['main.py'],
     pathex=[],
@@ -45,7 +53,10 @@ a = Analysis(
         # поэтому картинок (PIL) не нужно — но сам модуль PyInstaller
         # не находит: его зовут только внутри функции
         'qrcode',
-    ] + sqlalchemy_hiddenimports,
+    ] + sqlalchemy_hiddenimports
+      # Разделы нового вида подключаются по имени (webui/server.py,
+      # SECTION_MODULES) — сам PyInstaller их не видит
+      + collect_submodules('webui'),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

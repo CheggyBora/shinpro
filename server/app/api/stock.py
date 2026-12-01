@@ -13,11 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Shop, StaffUser, PERM_REVENUE, PERM_STOCK
-from app.security import current_staff, require, require_sync_key
+from app.security import current_staff, require, require_sync_key, need
 from app.services import shop_settings, stock as stock_service, tenancy
 
 sync_router = APIRouter(prefix='/sync', tags=['Обмен с цехом'])
-router = APIRouter(prefix='/dashboard', tags=['Дашборд: склад'])
+router = APIRouter(prefix='/dashboard', tags=['Дашборд: склад'],
+                   dependencies=[Depends(need('stock'))])
 
 
 class StockSnapshotIn(BaseModel):

@@ -96,6 +96,13 @@ function draw() {
   $('removedRow').hidden = !d.removed;
   $('removedBtn').textContent = `Убранные (${d.removed})`;
   $('salaryVisible').checked = d.salary_visible;
+  // Зарплата не в тарифе — блок зарплаты и «видят заработок» не показываем.
+  // Выдача и ведомость — с «Бизнеса» (01.12.2026)
+  const salaryCard = document.querySelector('.st-right');
+  if (salaryCard) salaryCard.hidden = d.salary_on === false;
+  $('salaryVisible').closest('label').hidden = d.salary_on === false;
+  $('payoutBtn').hidden = d.payouts_on === false;
+  $('statementBtn').hidden = d.payouts_on === false;
   // Зарплата: сотрудники и период
   const who = $('salaryWho');
   const was = who.value;

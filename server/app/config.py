@@ -225,6 +225,18 @@ class Settings:
     PLATFORM_DOMAIN = (os.environ.get('SERVER_PLATFORM_DOMAIN', '').strip().lower().rstrip('.')
                        or _parent_domain(HOME_HOSTS))
 
+    # Сайт программы на самом домене (shinpro.ru и www.shinpro.ru):
+    # регистрация и тарифы (решение владельца 30.11.2026). Включать, только
+    # когда корень домена смотрит на этот сервер: у rif-service.ru корень —
+    # сайт шиномонтажа на другом хостинге, и сертификат для него здесь не нужен
+    PLATFORM_SITE = _bool('SERVER_PLATFORM_SITE', False)
+
+    # Сервер клиента по лицензии (единоразовая покупка): путь к файлу
+    # лицензии. Пусто — это наш общий сервер (app/services/license.py)
+    LICENSE_FILE = os.environ.get('SERVER_LICENSE_FILE', '').strip()
+    # Наш сервер, откуда сервер клиента берёт обновления (по лицензии)
+    CENTRAL_URL = os.environ.get('SERVER_CENTRAL_URL', '').strip().rstrip('/')
+
     @classmethod
     def warnings(cls):
         """Чего не хватает для боевого запуска. Пишется в журнал при старте."""

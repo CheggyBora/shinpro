@@ -15,10 +15,11 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Account, Shop, StaffUser, PERM_STAFF, PERM_STAFF_VIEW
-from app.security import require
+from app.security import require, need
 from app.services import shop_settings, telegram
 
-router = APIRouter(prefix='/dashboard', tags=['Дашборд: бот'])
+router = APIRouter(prefix='/dashboard', tags=['Дашборд: бот'],
+                   dependencies=[Depends(need('telegram'))])
 
 
 class BotIn(BaseModel):

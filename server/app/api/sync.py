@@ -326,6 +326,12 @@ class PushOut(BaseModel):
     # шлёт им сводку по смене, склад и покраску вдобавок к своим чатам
     staff_reports: dict = {}
 
+    # Тариф организации (30.11.2026): что открыто в программе цеха.
+    # {name, features: [...], own, state, state_title, balance, until}
+    plan: dict = {}
+    # Входы по звонку за месяц — показать рядом с ключом flashcall (30.11.2026)
+    calls: dict = {}
+
     # Бот организации на сервере (решение владельца 13.11.2026): цех берёт
     # его токен и список людей отсюда и сам телеграм не опрашивает —
     # {'username', 'token'} или пусто, если бот не на сервере
@@ -808,6 +814,10 @@ def push(payload: PushIn, db: Session = Depends(get_db),
     _drop_old_snapshots(db, shop.id)
     from app.services.staff_service import report_usernames
     result.staff_reports = report_usernames(db, shop.account_id)
+    result.plan = _plan_for_shop(db, shop)
+    if shop.account_id:
+        from app.services import callcheck
+        result.calls = callcheck.usage(db, shop.account_id)
     from app.models import Account
     account = db.get(Account, shop.account_id) if shop.account_id else None
     if account is not None and account.telegram_bot_token:
@@ -816,6 +826,40 @@ def push(payload: PushIn, db: Session = Depends(get_db),
                           'token': account.telegram_bot_token}
         result.telegram_people = telegram.people(db, account)
     return result
+
+
+def _plan_for_shop(db, shop):
+    """Тариф для программы цеха. Обмен при этом не закрывается никогда."""
+    from app.models import Account
+    from app.services import plans
+    account = db.get(Account, shop.account_id) if shop.account_id else None
+    if account is None:
+        return {}
+    info = plans.money(db, account)
+    out = {'name': plans.plan_of(db, account).name if not account.is_own else 'Свой',
+            'features': plans.features(db, account),
+            'all': plans.FEATURE_KEYS,
+            'titles': plans.FEATURE_TITLES,
+            'where': {key: plans.which_plan_has(db, key) for key in plans.FEATURE_KEYS},
+            'own': bool(account.is_own),
+            'state': info['state'], 'state_title': info['state_title'],
+            'balance': info['balance'], 'until': info['until'], 'days_left': info['days_left']}
+    # Подпись сервера (30.11.2026): программа верит только подписанному
+    # тарифу своей точки — правкой её базы платное не открыть
+    from app.services import plan_sign, tenancy
+    from app.config import settings
+    key_hash = shop.sync_key_hash or (tenancy.hash_key(settings.SYNC_KEY) if settings.SYNC_KEY else '')
+    from app.services import license
+    lic = license.current() if license.mode() else None
+    if license.mode():
+        out['name'] = f"Лицензия «{lic['plan']}»" if lic else 'Лицензия не действует'
+        out['own'] = False
+        out['state'], out['state_title'] = ('licensed', 'Куплено') if lic else ('bad', license.problem() or '')
+    out['signed'] = plan_sign.sign_plan(out, key_hash, own=bool(account.is_own) or bool(lic))
+    if lic:
+        # Программа проверит цепочку: наш ключ → лицензия → ключ этого сервера
+        out['license'] = lic['blob']
+    return out
 
 
 def _drop_old_snapshots(db, shop_id, keep=200):

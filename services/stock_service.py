@@ -24,8 +24,10 @@ ENABLED_KEY = 'stock_enabled'
 
 def stock_on(db):
     from services.settings_service import SettingsService
+    from services import tariff
     value = SettingsService(db).get(ENABLED_KEY)
-    return str(value or '0').strip().lower() in ('1', 'true', 'yes', 'да', 'вкл')
+    return str(value or '0').strip().lower() in ('1', 'true', 'yes', 'да', 'вкл') \
+        and tariff.allowed(db, 'stock')
 
 
 def fmt_qty(value, unit=''):

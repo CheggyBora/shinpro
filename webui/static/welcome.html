@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первый запуск</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  .wl { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px; }
+  .wl-card { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 16px; padding: 28px; }
+  .wl-card h1 { margin: 0; font-size: 26px; }
+  .wl-step { font-size: 13px; font-weight: 600; color: var(--accent, #2563eb); }
+  .wl-big { font-size: 28px; letter-spacing: 6px; text-align: center; font-weight: 600; height: 60px; }
+  .wl-pin { font-size: 22px; letter-spacing: 6px; text-align: center; height: 52px; }
+  .wl-found { border-radius: 10px; padding: 12px 14px; background: var(--sub); }
+  .wl-err { color: var(--bad, #b91c1c); min-height: 1.2em; }
+  .wl-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .wl-choice { text-align: left; padding: 16px; border: 2px solid var(--line); border-radius: 12px; background: var(--card);
+               color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+  .wl-choice:hover { border-color: var(--accent, #2563eb); }
+  .wl-choice b { font-size: 17px; }
+  .wl-rows { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; }
+  .wl-rows b { font-weight: 600; }
+  .wl-qr { display: flex; gap: 16px; align-items: center; }
+  .wl-link { background: none; border: 0; color: var(--accent, #2563eb); font: inherit; cursor: pointer; padding: 0; text-align: left; }
+  @media (max-width: 560px) { .wl-choices { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">Первый запуск</span>
+    <div class="right"><button class="btn" type="button" id="themeBtn">День</button></div>
+  </header>
+  <main class="wl">
+    <!-- 1. Код -->
+    <form class="card wl-card" id="s1" hidden autocomplete="off">
+      <span class="wl-step">Шаг 1 из 4 · Подключение</span>
+      <h1>Код подключения</h1>
+      <p class="muted">8 цифр — он был на сайте после регистрации и в дашборде → «Точки». По нему программа узнает, чья она точка, и подключит запись, дашборд и кабинеты.</p>
+      <input class="field wl-big" id="code" inputmode="numeric" maxlength="9" placeholder="0000 0000" autofocus>
+      <div class="wl-found" id="found" hidden></div>
+      <div class="wl-err" id="e1"></div>
+      <button class="btn main lg wide" type="submit" id="go1" disabled>Подключить</button>
+      <button class="wl-link" type="button" id="offline">Кода нет — работать без сервера (бесплатный «Старт»)</button>
+    </form>
+
+    <!-- 2. ПИН -->
+    <form class="card wl-card" id="s2" hidden autocomplete="off">
+      <span class="wl-step">Шаг 2 из 4 · ПИН администратора</span>
+      <h1>Придумайте ПИН</h1>
+      <p class="muted">Его спрашивают, когда меняют цены, зарплату мастерам и настройки. Мастерам его не говорите. Сейчас стоит 0000 — его знают все.</p>
+      <input class="field wl-pin" id="pin" type="password" inputmode="numeric" maxlength="12" placeholder="ПИН">
+      <input class="field wl-pin" id="pin2" type="password" inputmode="numeric" maxlength="12" placeholder="Ещё раз">
+      <div class="wl-err" id="e2"></div>
+      <button class="btn main lg wide" type="submit">Дальше</button>
+    </form>
+
+    <!-- 3. Прайс -->
+    <section class="card wl-card" id="s3" hidden>
+      <span class="wl-step">Шаг 3 из 4 · Прайс</span>
+      <h1>Прайс</h1>
+      <p class="muted">Программа уже завела обычный прайс шиномонтажа по радиусам. Цены поправите в разделе «Прайс» когда угодно.</p>
+      <div class="wl-choices">
+        <button class="wl-choice" type="button" data-price="standard"><b>Взять стандартный</b><span class="muted">Шиномонтаж, балансировка, ремонт — с ценами R13–R24. Поправите под себя.</span></button>
+        <button class="wl-choice" type="button" data-price="own"><b>Заполню сам</b><span class="muted">Стандартные услуги спрячем — вернуть можно в «Прайс» → «Скрытые».</span></button>
+      </div>
+      <div class="wl-err" id="e3"></div>
+    </section>
+
+    <!-- 4. Готово -->
+    <section class="card wl-card" id="s4" hidden>
+      <span class="wl-step">Шаг 4 из 4 · Готово</span>
+      <h1>Всё готово</h1>
+      <div class="wl-rows" id="places"></div>
+      <div class="wl-qr" id="qr" hidden>
+        <div id="qrBox"></div>
+        <p class="muted">QR записи — распечатайте и повесьте у въезда или на стойке: клиенты записываются сами.</p>
+      </div>
+      <p class="muted" id="liteNote" hidden>Программа работает без сервера, как бесплатный «Старт». Подключить её можно позже: Настройки → «Связь с сервером» → «Подключить по коду».</p>
+      <button class="btn main lg wide" type="button" id="start">Начать работу</button>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="common.js"></script>
+<script src="welcome.js"></script>
+</body>
+</html>

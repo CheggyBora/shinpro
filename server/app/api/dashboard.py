@@ -19,11 +19,12 @@ from app.models import (StaffUser, PERM_REVENUE, PERM_ORDERS,
                         PERM_SALARY_ALL, PERM_SALARY_PAY, PERM_BOOKING,
                         PERM_BOOKING_EDIT,
                         QueueSnapshot, Shop)
-from app.security import current_staff, require
+from app.security import current_staff, require, need
 from app.services.dashboard_service import DashboardService
 from app.services import tenancy, shop_settings
 
-router = APIRouter(prefix='/dashboard', tags=['Дашборд: цифры'])
+router = APIRouter(prefix='/dashboard', tags=['Дашборд: цифры'],
+                   dependencies=[Depends(need('dashboard', skip=('/dashboard/shops', '/dashboard/workday', '/dashboard/photo/')))])
 
 
 def _period(day_from: Optional[date], day_to: Optional[date]):

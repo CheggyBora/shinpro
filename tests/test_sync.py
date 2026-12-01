@@ -91,6 +91,8 @@ from app.models import (Client as SrvClient, Car as SrvCar,
 init_db()
 db = SessionLocal()
 SettingsService(db).ensure_defaults()
+# Своё название вписал владелец — оно уходит на сервер (по умолчанию пусто)
+SettingsService(db).set('company_name', 'Шиномонтаж «Тест»')
 
 ShiftService(db).open_shift(open_posts=2)
 employees = EmployeeService(db)

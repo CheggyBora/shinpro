@@ -16,11 +16,12 @@ from sqlalchemy.orm import Session
 from app.api.dashboard import _period
 from app.database import get_db
 from app.models import StaffUser, PERM_CASH
-from app.security import require
+from app.security import require, need
 from app.services import cash as cash_service, shop_settings, tenancy
 from app.services.dashboard_service import day_bounds
 
-router = APIRouter(prefix='/dashboard', tags=['Дашборд: касса'])
+router = APIRouter(prefix='/dashboard', tags=['Дашборд: касса'],
+                   dependencies=[Depends(need('dashboard'))])
 
 
 def _shops(db, staff, shop):

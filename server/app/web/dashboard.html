@@ -115,6 +115,25 @@ button { font-family: inherit; cursor: pointer; }
 .tag.warn { background: #fef3c7; color: var(--warn); }
 .tag.ok { background: #d1fae5; color: var(--ok); }
 
+/* Тарифы и баланс (30.11.2026) */
+.pl-big { font-size: 30px; font-weight: 700; letter-spacing: -.5px; margin: 2px 0 4px; }
+.pl-plans { display: grid; gap: 10px; }
+.pl-plan { border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.pl-plan.on { border-color: var(--brand); }
+.pl-plan b { font-size: 15px; }
+.pl-plan ul { margin: 6px 0 8px 18px; padding: 0; font-size: 13px; color: var(--ink-soft); }
+.pl-wrap { overflow-x: auto; }
+.pl-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.pl-table th, .pl-table td { padding: 6px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+.pl-table th:first-child, .pl-table td:first-child { text-align: left; }
+.pl-table input[type=number] { width: 78px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.pl-table input[type=text] { width: 96px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.pl-banner { background: #fef3c7; color: #92400e; border-radius: 12px; padding: 10px 14px; margin: 10px 0 0;
+             font-size: 13.5px; cursor: pointer; }
+.pl-banner.bad { background: #fee2e2; color: #991b1b; }
+.pl-inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.pl-inline select, .pl-inline input { padding: 7px 8px; border: 1px solid var(--line); border-radius: 9px; font: inherit;
+                                      background: var(--card); color: var(--ink); }
 .hint {
   margin: 10px 2px 0; font-size: 13px; color: var(--ink-soft); line-height: 1.5;
 }
@@ -157,6 +176,9 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
 .go:disabled { background: var(--muted); }
 .link { background: none; border: 0; color: var(--brand); font-size: 13.5px;
   padding: 10px 0 0; width: 100%; }
+/* Ссылка-кнопка справа в строке списка — по своему размеру, иначе
+   ширина 100% сжимает подпись строки в ноль (бот в «Оформлении») */
+.row > .link { width: auto; flex: 0 0 auto; padding: 0; }
 
 /* --- Окно наряда --- */
 .sheet {
@@ -510,8 +532,10 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
 @media (min-width: 760px) {
   body { padding-bottom: 20px; }
   .tiles { grid-template-columns: repeat(4, 1fr); }
+  /* Разделов больше, чем влезает в строку: переносим, а не уводим
+     последние за правый край страницы */
   .tabs { position: static; border-top: 0; border-bottom: 1px solid var(--line);
-    background: none; margin-bottom: 12px; }
+    background: none; margin-bottom: 12px; flex-wrap: wrap; }
   .tabs button { flex: 0 0 auto; flex-direction: row; padding: 10px 16px; font-size: 14px; }
   .dir-switch .seg-in { display: inline-flex; width: auto; }
   .dir-switch button { flex: 0 0 auto; min-width: 150px; }
@@ -534,6 +558,48 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
         <input id="lPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 ___ ___-__-__">
       </div>
       <button class="go" id="lNext" type="button" disabled>Продолжить</button>
+      <button class="link" id="lToMail" type="button">Войти по почте</button>
+    </div>
+
+    <!-- Вход по почте (30.11.2026): первый раз — код из письма, потом пароль -->
+    <div id="stepMail" hidden>
+      <div class="field">
+        <label for="lMail">Почта</label>
+        <input id="lMail" type="email" inputmode="email" autocomplete="username" placeholder="name@mail.ru">
+      </div>
+      <button class="go" id="lMailNext" type="button">Продолжить</button>
+      <button class="link" id="lToPhone" type="button">Войти по телефону</button>
+    </div>
+
+    <div id="stepMailPass" hidden>
+      <div class="field">
+        <label for="lPass">Пароль</label>
+        <input id="lPass" type="password" autocomplete="current-password">
+      </div>
+      <button class="go" id="lPassGo" type="button">Войти</button>
+      <button class="link" id="lPassForgot" type="button">Забыли пароль? Код на почту</button>
+    </div>
+
+    <div id="stepMailCode" hidden>
+      <p class="note" id="mailCodeNote">Код отправлен на почту. Письма нет — загляните в «Спам».</p>
+      <div class="field">
+        <label for="lMailCode">Код из письма</label>
+        <input id="lMailCode" class="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+      </div>
+      <button class="go" id="lMailCodeGo" type="button">Войти</button>
+    </div>
+
+    <div id="stepNewPass" hidden>
+      <p class="note">Придумайте пароль — дальше будете входить по почте и паролю.</p>
+      <div class="field">
+        <label for="lNewPass">Пароль — не короче 8 знаков</label>
+        <input id="lNewPass" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="lNewPass2">Ещё раз</label>
+        <input id="lNewPass2" type="password" autocomplete="new-password">
+      </div>
+      <button class="go" id="lNewPassGo" type="button">Сохранить и войти</button>
     </div>
 
     <div id="stepPin" hidden>
@@ -616,6 +682,14 @@ var token = null;
 var me = null;
 // Видит ли вошедший «Заказчиков» — владелец сервера (/platform/me)
 var platformOn = false;
+
+// Тариф организации (30.11.2026): что открыто, баланс. Пока не знаем —
+// показываем всё, сервер всё равно не отдаст закрытое
+var planInfo = null;
+
+function hasFeature(key) {
+  return !planInfo || !planInfo.features || planInfo.features.indexOf(key) >= 0;
+}
 var period = { key: '30', from: null, to: null };
 var shops = [];          // точки этого аккаунта
 var currentShop = '';    // пусто — считаем по всем сразу
@@ -744,7 +818,7 @@ $('lPhone').addEventListener('focus', function (event) {
 
 function loginStep(name) {
   ['stepPhone', 'stepPin', 'stepCode', 'stepCall',
-   'stepNewPin'].forEach(function (id) {
+   'stepNewPin', 'stepMail', 'stepMailPass', 'stepMailCode', 'stepNewPass'].forEach(function (id) {
     $(id).hidden = id !== name;
   });
   $('loginError').hidden = true;
@@ -925,6 +999,62 @@ $('lForgot').addEventListener('click', function () {
   sendCode();
 });
 
+// --- Вход по почте и паролю (30.11.2026) ---
+function mailEmail() { return $('lMail').value.trim(); }
+
+function mailSignedIn(answer) {
+  token = answer.token;
+  me = answer.staff;
+  // Вошёл кодом и пароля ещё нет — сначала пароль
+  if (!me.password_is_set) { loginStep('stepNewPass'); $('lNewPass').focus(); return; }
+  start();
+}
+
+$('lToMail').addEventListener('click', function () { loginStep('stepMail'); $('lMail').focus(); });
+$('lToPhone').addEventListener('click', function () { loginStep('stepPhone'); $('lPhone').focus(); });
+
+$('lMailNext').addEventListener('click', function () {
+  if (!mailEmail()) { loginError('Впишите почту'); return; }
+  api('/staff/email/start', { method: 'POST', body: { email: mailEmail() } })
+    .then(function (answer) {
+      if (answer.step === 'password') { loginStep('stepMailPass'); $('lPass').focus(); return; }
+      loginStep('stepMailCode'); $('lMailCode').value = ''; $('lMailCode').focus();
+    }).catch(function (e) { loginError(e.message); });
+});
+
+$('lPassGo').addEventListener('click', function () {
+  api('/staff/email/login', { method: 'POST', body: { email: mailEmail(), password: $('lPass').value } })
+    .then(mailSignedIn)
+    .catch(function (e) { $('lPass').value = ''; loginError(e.message); });
+});
+
+$('lPassForgot').addEventListener('click', function () {
+  api('/staff/email/code', { method: 'POST', body: { email: mailEmail() } })
+    .then(function () { loginStep('stepMailCode'); $('lMailCode').value = ''; $('lMailCode').focus(); })
+    .catch(function (e) { loginError(e.message); });
+});
+
+$('lMailCodeGo').addEventListener('click', function () {
+  api('/staff/email/verify', { method: 'POST', body: { email: mailEmail(), code: $('lMailCode').value } })
+    .then(mailSignedIn)
+    .catch(function (e) { $('lMailCode').value = ''; loginError(e.message); });
+});
+
+$('lNewPassGo').addEventListener('click', function () {
+  if ($('lNewPass').value !== $('lNewPass2').value) { loginError('Пароли не совпадают'); return; }
+  api('/staff/password', { method: 'POST', body: { password: $('lNewPass').value } })
+    .then(function (answer) { token = answer.token; me = answer.staff; start(); })
+    .catch(function (e) { loginError(e.message); });
+});
+
+['lMail', 'lPass', 'lMailCode', 'lNewPass2'].forEach(function (id) {
+  $(id).addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter') return;
+    ({ lMail: 'lMailNext', lPass: 'lPassGo', lMailCode: 'lMailCodeGo', lNewPass2: 'lNewPassGo' })[id] &&
+      $(({ lMail: 'lMailNext', lPass: 'lPassGo', lMailCode: 'lMailCodeGo', lNewPass2: 'lNewPassGo' })[id]).click();
+  });
+});
+
 $('logout').addEventListener('click', function () { forget(); });
 
 function forget() {
@@ -938,6 +1068,9 @@ function forget() {
   loginStep('stepPhone');
   $('lPin').value = '';
   $('lCode').value = '';
+  $('lPass').value = '';
+  $('lNewPass').value = '';
+  $('lNewPass2').value = '';
 }
 
 function remember() {
@@ -969,7 +1102,9 @@ var ICONS = {
   stock: '<path d="M3 7.5l9-4.5 9 4.5-9 4.5-9-4.5z"/><path d="M3 7.5v9l9 4.5 9-4.5v-9"/>'
        + '<path d="M12 12v9"/>',
   cash: '<rect x="3" y="10" width="18" height="10" rx="2"/><path d="M6 10V5h12v5"/>'
-      + '<path d="M9 8h6M8 15h2M14 15h2"/>'
+      + '<path d="M9 8h6M8 15h2M14 15h2"/>',
+  plan: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/>',
+  launch: '<path d="M4 12l5 5L20 6"/>'
 };
 
 // Точки, которые сейчас на экране: выбранная или все
@@ -987,26 +1122,32 @@ function stockOn() {
 function sections() {
   var list = [];
   var can = function (name) { return me.permissions.indexOf(name) >= 0; };
+  // Запуск — шаги подключения новой организации (30.11.2026), первым
+  if (me.role === 'owner' && planInfo && !planInfo.own) list.push({ key: 'launch', title: 'Запуск' });
 
-  if (can('revenue')) list.push({ key: 'summary', title: 'Сводка' });
+  // Разделы не из тарифа не показываем (решение владельца 30.11.2026)
+  var stats = hasFeature('dashboard');
+  if (can('revenue') && stats) list.push({ key: 'summary', title: 'Сводка' });
   // Календарь и склад — свои галочки в «Доступе» (решение 29.10.2026)
-  if (can('calendar')) list.push({ key: 'calendar', title: 'Календарь' });
+  if (can('calendar') && hasFeature('tasks')) list.push({ key: 'calendar', title: 'Календарь' });
   // Работы у партнёров и оплата им (решение владельца 13.11.2026)
-  if (can('partners')) list.push({ key: 'partners', title: 'Партнёры' });
-  if (can('stock') && stockOn()) list.push({ key: 'stock', title: 'Склад' });
-  if (can('revenue')) list.push({ key: 'services', title: 'Услуги' });
-  if (can('salary_all')) list.push({ key: 'masters', title: 'Мастера' });
-  if (can('orders')) list.push({ key: 'orders', title: 'Наряды' });
-  if (can('salary_all')) list.push({ key: 'shifts', title: 'Смены' });
-  if (can('salary_all')) list.push({ key: 'salary', title: 'Зарплата' });
+  if (can('partners') && hasFeature('partners')) list.push({ key: 'partners', title: 'Партнёры' });
+  if (can('stock') && stockOn() && hasFeature('stock')) list.push({ key: 'stock', title: 'Склад' });
+  if (can('revenue') && stats) list.push({ key: 'services', title: 'Услуги' });
+  if (can('salary_all') && stats) list.push({ key: 'masters', title: 'Мастера' });
+  if (can('orders') && stats) list.push({ key: 'orders', title: 'Наряды' });
+  if (can('salary_all') && stats) list.push({ key: 'shifts', title: 'Смены' });
+  if (can('salary_all') && stats) list.push({ key: 'salary', title: 'Зарплата' });
   // Касса — своя галочка: выручку можно смотреть, не видя наличных
-  if (can('cash')) list.push({ key: 'cash', title: 'Касса' });
-  if (can('booking')) list.push({ key: 'booking', title: 'Запись' });
+  if (can('cash') && stats) list.push({ key: 'cash', title: 'Касса' });
+  if (can('booking') && stats && hasFeature('booking')) list.push({ key: 'booking', title: 'Запись' });
   if (can('staff_view')) list.push({ key: 'staff', title: 'Доступ' });
   // Как организацию видят клиенты и по каким адресам она открывается
-  if (can('staff_view')) list.push({ key: 'brand', title: 'Оформление' });
+  if (can('staff_view') && hasFeature('branding')) list.push({ key: 'brand', title: 'Оформление' });
   // Связь точек и коды подключения компьютера в цеху
   if (can('staff_view')) list.push({ key: 'points', title: 'Точки' });
+  // Тариф и баланс — владельцу организации; «свои» не платят, им раздел не нужен
+  if (me.role === 'owner' && planInfo && !planInfo.own) list.push({ key: 'plan', title: 'Тариф' });
   if (platformOn) list.push({ key: 'customers', title: 'Заказчики' });
 
   return list;
@@ -1247,7 +1388,8 @@ function load() {
   var aboutPeople = section === 'staff' || section === 'salary'
                  || section === 'booking' || section === 'calendar'
                  || section === 'stock' || section === 'brand'
-                 || section === 'points' || section === 'customers' || section === 'partners';
+                 || section === 'points' || section === 'customers' || section === 'partners'
+                 || section === 'plan' || section === 'launch';
   $('period').style.display = aboutPeople ? 'none' : '';
   $('dates').style.display = aboutPeople ? 'none' : '';
   // Переключатель — после смены точки или раздела: у новой точки мойки
@@ -1261,6 +1403,8 @@ function load() {
   if (section === 'staff') return loadStaff();
   if (section === 'brand') return loadBrand();
   if (section === 'points') return loadPoints();
+  if (section === 'plan') return loadPlan();
+  if (section === 'launch') return loadLaunch();
   if (section === 'customers') return loadCustomers();
   if (section === 'salary') return loadSalary();
   if (section === 'cash') return loadCash();
@@ -2080,7 +2224,8 @@ function pointRow(point, codePath) {
   var about = point.state === 'waiting'
     ? (point.code ? 'код ' + point.code.code + ' до ' + stampText(point.code.expires_at) : 'кода нет')
     : 'обмен ' + stampText(point.last_sync_at)
-      + (point.backup_at ? ' · копия базы ' + stampText(point.backup_at) : ' · копии базы на сервере нет');
+      + (point.backup_at ? ' · копия базы ' + stampText(point.backup_at) : ' · копии базы на сервере нет')
+      + (point.version ? ' · программа ' + point.version : '');
   return '<div class="row"><div class="main"><b>' + escape(point.name)
     + ' <span class="tag ' + kind + '">' + escape(point.state_title) + '</span></b>'
     + '<span>' + escape(about) + '</span></div>'
@@ -2112,6 +2257,208 @@ function bindPointRows(reload) {
   });
 }
 
+// ------------------------------------------------------------------
+// Тариф и баланс (решение владельца 30.11.2026)
+// ------------------------------------------------------------------
+
+function rub(value) {
+  var n = Math.round(Number(value || 0) * 100) / 100;
+  var abs = Math.abs(n);
+  var text = (abs % 1 ? abs.toFixed(2) : String(abs)).replace('.', ',');
+  text = text.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return (n < 0 ? '−' : '') + text + ' ₽';
+}
+
+function dateText(iso) {
+  if (!iso) return '';
+  var p = iso.slice(0, 10).split('-');
+  return p[2] + '.' + p[1] + '.' + p[0];
+}
+
+function moneyLine(money) {
+  if (!money || !money.day_price) return '';
+  return 'Списывается ' + rub(money.day_price) + ' в день'
+    + (money.until && money.state === 'active' ? ' · хватит до ' + dateText(money.until) : '');
+}
+
+// Предупреждение сверху: денег на 3 дня и меньше или уже не хватило
+function drawPlanBanner() {
+  var old = $('planBanner');
+  if (old) old.remove();
+  if (!planInfo || planInfo.own || !planInfo.money || me.role !== 'owner') return;
+  var m = planInfo.money, text = '', bad = false;
+  if (m.state === 'active' && m.days_left !== null && m.days_left <= 3) {
+    text = 'Денег на балансе хватит на ' + m.days_left + ' дн. — пополните, чтобы ничего не закрылось';
+  } else if (m.state === 'grace') {
+    text = 'Деньги на балансе кончились. До ' + dateText(m.grace_until) + ' всё работает, потом платное закроется';
+    bad = true;
+  } else if (m.state === 'fallen') {
+    text = 'Тариф не оплачен — работает как бесплатный «Старт». Пополните баланс, и всё откроется сразу';
+    bad = true;
+  }
+  if (!text) return;
+  var div = document.createElement('div');
+  div.id = 'planBanner';
+  div.className = 'pl-banner' + (bad ? ' bad' : '');
+  div.textContent = text;
+  div.addEventListener('click', function () { section = 'plan'; drawTabs(); load(); });
+  $('tabs').parentNode.insertBefore(div, $('tabs').nextSibling);
+}
+
+// --- Запуск: шаги подключения и кнопка записи на своём сайте (30.11.2026) ---
+
+function loadLaunch() {
+  api('/dashboard/launch').then(drawLaunch).catch(function (e) { show(''); fail(e.message); });
+}
+
+function drawLaunch(data) {
+  var go = { points: 'Открыть «Точки»', brand: 'Открыть «Оформление»', telegram: 'Подключить' };
+  var where = { points: 'points', brand: 'brand', telegram: 'brand' };
+  var html = '<div class="card"><h2>Запуск · ' + data.done + ' из ' + data.total + '</h2>'
+    + data.steps.map(function (step) {
+      var target = step.action && where[step.action];
+      var open = target && sections().some(function (s) { return s.key === target; });
+      return '<div class="row"><div class="main"><b>' + (step.done ? '✓ ' : '○ ') + escape(step.title)
+        + (step.done ? ' <span class="tag ok">готово</span>' : '') + '</b>'
+        + (step.done ? '' : '<span>' + escape(step.hint) + '</span>') + '</div>'
+        + (!step.done && open ? '<button class="chip" type="button" data-go="' + target + '">'
+          + escape(go[step.action] || 'Открыть') + '</button>' : '')
+        + (step.manual ? '<button class="link" type="button" style="width:auto;padding:0 0 0 10px" data-mark="'
+          + step.key + '" data-done="' + (step.done ? '0' : '1') + '">' + (step.done ? 'Не сделано' : 'Сделано') + '</button>' : '')
+        + '</div>';
+    }).join('')
+    + '<div class="hint">Отмечается само, когда сервер это видит. Шаги не из вашего тарифа не показываются.</div></div>';
+
+  if (data.embed) {
+    var e = data.embed;
+    html += '<div class="card"><h2>Запись на вашем сайте</h2>'
+      + '<div class="field"><label for="siteUrl">Адрес вашего сайта</label>'
+      + '<input id="siteUrl" maxlength="200" placeholder="koleso.ru" autocapitalize="off" spellcheck="false" value="'
+      + attr(e.site || '') + '"></div>'
+      + '<button class="chip" type="button" id="siteGo">Сохранить</button>'
+      + '<div class="hint">Окно записи разрешено показывать только на этом сайте (и с www) — впишите адрес до того, как вставлять кнопку.</div>'
+      + '<h3 style="margin:18px 0 6px">Кнопка «Записаться онлайн»</h3>'
+      + '<div class="hint">Вставьте эту строку на сайт — внизу справа появится кнопка, запись откроется окном поверх сайта. '
+      + 'Тильда: блок «HTML-код» (T123). WordPress: виджет «HTML» или плагин для кода в подвале. '
+      + 'Свою кнопку на сайте тоже можно: дайте ей класс <b>zapis-online</b>.</div>'
+      + '<pre class="url" id="embedCode" style="white-space:pre-wrap;word-break:break-all;background:var(--sub,#f1f5f9);'
+      + 'padding:10px;border-radius:10px;margin:8px 0">' + escape(e.button) + '</pre>'
+      + '<button class="chip" type="button" id="embedCopy">Скопировать</button>'
+      + '<h3 style="margin:18px 0 6px">Просто ссылка</h3>'
+      + '<div class="hint">Для Яндекс Карт, 2ГИС, ВКонтакте, Instagram и визиток.</div>'
+      + '<div class="line"><b class="url" id="embedLink">' + escape(e.link) + '</b>'
+      + '<button class="chip" type="button" id="linkCopy">Скопировать</button></div>'
+      + '</div>';
+  }
+  show(html);
+
+  [].slice.call($('view').querySelectorAll('[data-go]')).forEach(function (button) {
+    button.addEventListener('click', function () { section = button.getAttribute('data-go'); drawTabs(); load(); });
+  });
+  [].slice.call($('view').querySelectorAll('[data-mark]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      api('/dashboard/launch/mark', { method: 'POST', body: { key: button.getAttribute('data-mark'),
+                                                              done: button.getAttribute('data-done') === '1' } })
+        .then(drawLaunch).catch(function (e) { fail(e.message); });
+    });
+  });
+  if ($('siteGo')) $('siteGo').addEventListener('click', function () {
+    api('/dashboard/site', { method: 'PUT', body: { url: $('siteUrl').value } })
+      .then(drawLaunch).catch(function (e) { fail(e.message); });
+  });
+  if ($('embedCopy')) $('embedCopy').addEventListener('click', function () {
+    copyText(data.embed.button); $('embedCopy').textContent = 'Скопировано ✓';
+  });
+  if ($('linkCopy')) $('linkCopy').addEventListener('click', function () {
+    copyText(data.embed.link); $('linkCopy').textContent = 'Скопировано ✓';
+  });
+}
+
+function loadPlan() {
+  api('/dashboard/plan').then(function (data) {
+    planInfo = data;
+    drawPlanBanner();
+    drawPlan(data);
+  }).catch(function (e) { show(''); fail(e.message); });
+}
+
+function featureTitles(catalog, keys) {
+  var titles = {};
+  catalog.features.forEach(function (f) { titles[f.key] = f.title; });
+  return keys.map(function (k) { return titles[k] || k; });
+}
+
+function drawPlan(data) {
+  var m = data.money, kind = m.state === 'active' || m.state === 'free' ? 'ok'
+    : (m.state === 'grace' ? 'warn' : 'bad');
+  var html = '<div class="card"><h2>Тариф «' + escape(data.plan.name) + '» <span class="tag ' + kind + '">'
+    + escape(m.state_title) + '</span></h2>'
+    + '<div class="hint">' + escape(String(m.shops)) + ' ' + (m.shops === 1 ? 'точка' : 'точки') + ' · '
+    + (m.month_price ? rub(m.month_price) + ' в месяц' : 'бесплатно') + '</div>'
+    + (m.month_price ? '<div class="pl-big">' + rub(m.balance) + '</div>'
+      + '<div class="hint">' + escape(moneyLine(m)) + '</div>' : '')
+    + ((m.offers || []).length > 1 ? '<div style="margin-top:10px">' + m.offers.map(function (o) {
+      return '<div class="line"><span>За ' + escape(o.title) + (o.discount ? ' <span class="tag ok">−' + o.discount + '%</span>' : '')
+        + '</span><b>' + rub(o.pay) + (o.pay !== o.credit ? ' <span class="hint" style="display:inline">вместо '
+        + rub(o.credit) + '</span>' : '') + '</b></div>';
+    }).join('') + (m.shops > 1 && m.next_shop_discount ? '<div class="hint">Каждая точка после первой — со скидкой '
+      + m.next_shop_discount + '%.</div>' : '') + '</div>' : '')
+    + (data.topup ? '<div class="hint" style="white-space:pre-line;background:var(--bg);border-radius:10px;'
+      + 'padding:10px 12px;margin-top:10px"><b>Как пополнить.</b> ' + escape(data.topup) + '</div>' : '')
+    + '</div>';
+
+  html += '<div class="card"><h2>Что открыто</h2>'
+    + '<div class="hint">Всегда: ' + escape(data.catalog.always) + '</div>'
+    + data.catalog.features.map(function (f) {
+      var on = data.features.indexOf(f.key) >= 0;
+      return '<div class="line"><span>' + escape(f.title) + '</span><b>'
+        + (on ? '<span class="tag ok">есть</span>' : '<span class="tag">нет</span>') + '</b></div>';
+    }).join('')
+    + '</div>';
+
+  if (data.can_change) {
+    html += '<div class="card"><h2>Сменить тариф</h2><div class="pl-plans">'
+      + data.catalog.plans.map(function (p) {
+        var on = p.id === data.plan.id;
+        return '<div class="pl-plan' + (on ? ' on' : '') + '"><b>' + escape(p.name) + '</b> · '
+          + (p.price_month ? rub(p.price_month) + ' в месяц за точку' : 'бесплатно')
+          + (p.max_shops ? ' · точек до ' + p.max_shops : ' · точек без ограничений')
+          + '<ul>' + featureTitles(data.catalog, p.features).map(function (t) { return '<li>' + escape(t) + '</li>'; }).join('')
+          + '</ul>'
+          + (on ? '<span class="tag ok">ваш тариф</span>'
+            : '<button class="chip" type="button" data-plan="' + p.id + '" data-name="' + attr(p.name) + '">Перейти</button>')
+          + '</div>';
+      }).join('') + '</div>'
+      + '<div class="hint">Платный тариф списывается каждый день: цена ÷ 30 за каждую точку. '
+      + 'Деньги кончились — ещё ' + data.catalog.grace_days + ' дн. всё работает, потом платное закрывается '
+      + 'до пополнения. Программа в цеху работает всегда, данные не пропадают.</div></div>';
+  }
+
+  if (data.moves && data.moves.length) {
+    html += '<div class="card"><h2>История баланса</h2>'
+      + data.moves.map(function (mv) {
+        return '<div class="line"><span>' + escape(dateText(mv.at)) + ' · ' + escape(mv.note
+          || ({ credit: 'пополнение', gift: 'подарок', fix: 'поправка', charge: 'за день' })[mv.kind] || '')
+          + '</span><b style="color:' + (mv.amount > 0 ? 'var(--ok)' : 'var(--ink)') + '">'
+          + (mv.amount > 0 ? '+' : '') + rub(mv.amount) + '</b></div>';
+      }).join('') + '</div>';
+  }
+  show(html);
+
+  [].slice.call($('view').querySelectorAll('[data-plan]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (!confirm('Перейти на тариф «' + button.getAttribute('data-name') + '»?')) return;
+      api('/dashboard/plan', { method: 'POST', body: { plan_id: Number(button.getAttribute('data-plan')) } })
+        .then(function (answer) {
+          planInfo = answer;
+          drawPlanBanner();
+          drawTabs();
+          drawPlan(answer);
+        }).catch(function (e) { fail(e.message); });
+    });
+  });
+}
+
 function loadPoints() {
   api('/dashboard/points').then(function (data) {
     show(codeCard() + '<div class="card"><h2>Точки</h2>'
@@ -2138,15 +2485,35 @@ function drawCustomers(data) {
   var program = data.program || {};
   var html = codeCard();
 
+  var allShops = [];
+  data.accounts.forEach(function (account) {
+    account.shops.forEach(function (point) { allShops.push({ id: point.id, name: account.name + ' — ' + point.name }); });
+  });
+  var next = program.next, pilot = program.pilot || [];
   html += '<div class="card"><h2>Программа для точек</h2>'
     + (program.exists
-      ? '<div class="line"><span>Загружена</span><b>' + escape(stampText(program.uploaded_at))
+      ? '<div class="line"><span>У всех</span><b>' + escape(stampText(program.uploaded_at))
         + ' · ' + sizeText(program.size) + '</b></div>'
+        + (program.note ? '<div class="hint">' + escape(program.note) + '</div>' : '')
       : '<div class="hint" style="color:var(--bad)">Не загружена — по коду её пока не скачать.</div>')
+    + (next ? '<div class="line" style="margin-top:10px"><span>Новая, ещё не выпущена</span><b>'
+        + escape(stampText(next.uploaded_at)) + ' · ' + sizeText(next.size) + '</b></div>'
+        + (next.note ? '<div class="hint">' + escape(next.note) + '</div>' : '')
+        + '<div class="hint">На пробу — отметьте точки: им программа предложит «Обновить». Проверили — «Выпустить всем».</div>'
+        + allShops.map(function (s) {
+          return '<label class="line" style="cursor:pointer"><span>' + escape(s.name) + '</span>'
+            + '<input type="checkbox" data-pilot="' + s.id + '"' + (pilot.indexOf(s.id) >= 0 ? ' checked' : '') + '></label>';
+        }).join('')
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
+        + '<button class="chip" type="button" id="pRelease">Выпустить всем</button>'
+        + '<button class="link" type="button" style="width:auto" id="pDrop">Убрать новую версию</button></div>'
+      : '')
     + '<div class="line"><span>Страница скачивания</span><b class="url">' + escape(data.setup_url) + '</b></div>'
     + '<label class="chip" style="cursor:pointer;display:inline-block;margin-top:10px">'
-    + 'Загрузить новую версию<input id="pFile" type="file" accept=".exe" hidden></label>'
-    + '<div class="hint" id="pState">Файл dist/TireShop.exe после сборки. Новые точки сразу получат его.</div></div>';
+    + 'Загрузить новую версию<input id="pFile" type="file" accept=".exe,.sig" multiple hidden></label>'
+    + '<div class="hint" id="pState">Выберите два файла сразу: dist/TireShop.exe и его подпись TireShop.exe.sig '
+    + '(tools/release_key.py sign). Без подписи сервер версию не примет. Первая версия сразу у всех; '
+    + 'следующие ждут: сначала на пробу, потом «Выпустить всем». Программа в цеху сама предложит «Обновить».</div></div>';
 
   html += '<div class="card"><h2>Новый заказчик</h2><div class="form">'
     + '<div class="field"><label for="nName">Название</label><input id="nName" maxlength="200" placeholder="Сеть «Колесо»"></div>'
@@ -2154,24 +2521,59 @@ function drawCustomers(data) {
     + '<input id="nSlug" maxlength="48" placeholder="koleso" autocapitalize="off" spellcheck="false"></div>'
     + '<div class="field"><label for="nPhone">Телефон владельца — он первым войдёт в дашборд</label>'
     + '<input id="nPhone" type="tel" placeholder="+7 900 000-00-00"></div>'
-    + '<div class="field"><label for="nUntil">Оплачено до — пусто, если без срока</label><input id="nUntil" type="date"></div>'
     + '<button class="go" type="button" id="nGo">Завести и выдать код первой точки</button>'
     + '</div></div>';
 
+  html += signupCard(data.signup) + siteCard() + plansCard(data.catalog) + discountsCard(data.discounts)
+    + topupCard(data.topup) + licenseCard(data.catalog);
+
   data.accounts.forEach(function (account) {
-    var bill = account.billing;
-    var kind = bill.state === 'paid' || bill.state === 'free' ? 'ok'
-      : (bill.state === 'grace' ? 'warn' : 'bad');
+    var bill = account.billing, tariff = account.tariff, money = tariff.money;
+    var kind = money.state === 'active' || money.state === 'free' || money.state === 'own' ? 'ok'
+      : (money.state === 'grace' ? 'warn' : 'bad');
+    if (bill.state === 'blocked') kind = 'bad';
     html += '<div class="card"><h2>' + escape(account.name) + ' <span class="tag ' + kind + '">'
-      + escape(bill.title) + (bill.paid_until ? ' до ' + escape(shortDay(bill.paid_until.slice(0, 10))) : '')
-      + '</span></h2>'
+      + escape(bill.state === 'blocked' ? bill.title : money.state_title) + '</span></h2>'
+      + '<div class="line"><span>Тариф</span><b>' + (tariff.is_own ? 'Свой — всё открыто, без списаний'
+        : escape(tariff.plan.name) + (money.month_price ? ' · ' + rub(money.month_price) + ' в месяц' : ''))
+      + (tariff.price_override !== null ? ' <span class="tag warn">своя цена</span>' : '') + '</b></div>'
+      + (tariff.is_own ? '' : '<div class="line"><span>Баланс</span><b>' + rub(money.balance)
+        + (money.day_price ? ' · ' + escape(moneyLine(money).replace('Списывается ', '')) : '') + '</b></div>')
+      + (Object.keys(tariff.extras).length ? '<div class="line"><span>Сверх тарифа</span><b>'
+        + Object.keys(tariff.extras).map(function (k) {
+          var titles = {};
+          data.catalog.features.forEach(function (f) { titles[f.key] = f.title; });
+          return escape(titles[k] || k) + (tariff.extras[k] ? ' до ' + escape(dateText(tariff.extras[k])) : '')
+            + ' <button class="link" type="button" style="width:auto;padding:0" data-unextra="' + account.id
+            + '" data-key="' + k + '">убрать</button>';
+        }).join(', ') + '</b></div>' : '')
       + '<div class="line"><span>Запись</span><b class="url">' + escape(account.lk_url || '—') + '</b></div>'
       + '<div class="line"><span>Дашборд</span><b class="url">' + escape(account.admin_url || '—') + '</b></div>'
       + '<div class="line"><span>Владелец</span><b class="url">' + escape(account.owners.join(', ') || '—') + '</b></div>'
+      + (account.email ? '<div class="line"><span>Почта</span><b class="url">' + escape(account.email) + '</b></div>' : '')
+      + (account.address ? '<div class="line"><span>Адрес точки</span><b>' + escape(account.address) + '</b></div>' : '')
       + account.shops.map(function (point) { return pointRow(point, '/platform/shops/'); }).join('')
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
       + '<button class="chip" type="button" data-add="' + account.id + '">+ Точка</button>'
-      + '<button class="chip" type="button" data-pay="' + account.id + '">Записать оплату</button>'
+      + (account.tariff.is_own ? '' : '<button class="chip" type="button" data-credit="' + account.id + '" data-name="'
+        + attr(account.name) + '">Начислить</button>')
+      + (account.tariff.is_own || !(money.offers || []).length ? '' : '<button class="chip" type="button" data-prepay="'
+        + account.id + '">Оплата за период</button>')
+      + '</div>'
+      + '<div class="pl-inline">'
+      // Свой (шиномонтаж владельца сервера) — тариф, цена и «сверх тарифа» ни к чему
+      + (account.tariff.is_own ? '' : '<select data-setplan="' + account.id + '">'
+        + data.catalog.plans.map(function (p) {
+          return '<option value="' + p.id + '"' + (p.id === account.tariff.plan.id ? ' selected' : '') + '>'
+            + escape(p.name) + (p.price_month ? ' · ' + p.price_month + ' ₽' : '') + '</option>';
+        }).join('') + '</select>')
+      + (account.is_home ? '' : '<label style="font-size:13px"><input type="checkbox" data-own="' + account.id + '"'
+        + (account.tariff.is_own ? ' checked' : '') + '> свой, без оплаты</label>')
+      + (account.tariff.is_own ? '' : '<button class="chip" type="button" data-price="' + account.id + '">Своя цена</button>'
+        + '<select data-extra="' + account.id + '"><option value="">+ функция сверх тарифа…</option>'
+        + data.catalog.features.filter(function (f) { return account.tariff.features.indexOf(f.key) < 0; })
+          .map(function (f) { return '<option value="' + f.key + '">' + escape(f.title) + '</option>'; }).join('')
+        + '</select>')
       + (account.is_home ? '' : (bill.state === 'blocked'
         ? '<button class="chip" type="button" data-open="' + account.id + '">Открыть доступ</button>'
         : '<button class="chip" type="button" data-close="' + account.id + '">Закрыть доступ</button>'))
@@ -2184,7 +2586,7 @@ function drawCustomers(data) {
 
   $('nGo').addEventListener('click', function () {
     var body = { name: $('nName').value.trim(), owner_phone: $('nPhone').value.trim(),
-                 slug: $('nSlug').value.trim() || null, paid_until: $('nUntil').value || null };
+                 slug: $('nSlug').value.trim() || null };
     if (!body.name || !body.owner_phone) { fail('Впишите название и телефон владельца'); return; }
     $('nGo').disabled = true;
     api('/platform/accounts', { method: 'POST', body: body }).then(function (answer) {
@@ -2206,14 +2608,103 @@ function drawCustomers(data) {
       .then(function (answer) { shownCode = { title: name.trim(), code: answer.code }; loadCustomers(); })
       .catch(function (e) { fail(e.message); });
   });
-  each('data-pay', function (id) {
-    var amount = prompt('Сколько пришло, ₽');
-    if (amount === null) return;
-    var months = prompt('За сколько месяцев', '1');
-    if (months === null) return;
-    api('/platform/accounts/' + id + '/pay', { method: 'POST',
-        body: { amount: Number(String(amount).replace(',', '.')) || 0, months: parseInt(months, 10) || 1 } })
+  // Тарифы и баланс (30.11.2026)
+  function byId(id) {
+    return data.accounts.filter(function (a) { return String(a.id) === String(id); })[0];
+  }
+  [].slice.call($('view').querySelectorAll('[data-credit]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      var account = byId(button.getAttribute('data-credit'));
+      var amount = prompt('Начислить «' + account.name + '», ₽\n'
+        + (account.tariff.money.day_price ? 'Списывается ' + rub(account.tariff.money.day_price) + ' в день. ' : '')
+        + 'Минус — поправка (списать).');
+      if (amount === null || !amount.trim()) return;
+      var note = prompt('Откуда — для себя (например, «перевод на карту 30.11»)', '');
+      if (note === null) return;
+      api('/platform/accounts/' + account.id + '/credit', { method: 'POST', body: { amount: amount.trim(), note: note } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); });
+    });
+  });
+  [].slice.call($('view').querySelectorAll('[data-prepay]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      var account = byId(button.getAttribute('data-prepay'));
+      var offers = account.tariff.money.offers.filter(function (o) { return o.months > 1; });
+      var months = prompt('Заказчик «' + account.name + '» оплатил сразу за период. Впишите 3, 6 или 12:\n'
+        + offers.map(function (o) {
+          return o.months + ' — к оплате ' + rub(o.pay) + (o.discount ? ' (−' + o.discount + '%)' : '')
+            + ', на баланс ' + rub(o.credit);
+        }).join('\n'), '12');
+      if (months === null) return;
+      var offer = offers.filter(function (o) { return String(o.months) === months.trim(); })[0];
+      if (!offer) { fail('Впишите 3, 6 или 12'); return; }
+      var note = prompt('Пришло ' + rub(offer.pay) + '. Откуда — для себя (например, «перевод 01.12»):', '');
+      if (note === null) return;
+      api('/platform/accounts/' + account.id + '/prepay', { method: 'POST', body: { months: offer.months, note: note } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); });
+    });
+  });
+  [].slice.call($('view').querySelectorAll('[data-setplan]')).forEach(function (select) {
+    select.addEventListener('change', function () {
+      api('/platform/accounts/' + select.getAttribute('data-setplan') + '/plan', { method: 'POST',
+          body: { plan_id: Number(select.value) } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); loadCustomers(); });
+    });
+  });
+  [].slice.call($('view').querySelectorAll('[data-own]')).forEach(function (box) {
+    box.addEventListener('change', function () {
+      api('/platform/accounts/' + box.getAttribute('data-own') + '/terms', { method: 'POST',
+          body: { is_own: box.checked } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); loadCustomers(); });
+    });
+  });
+  each('data-price', function (id) {
+    var account = byId(id);
+    var value = prompt('Своя цена за точку в месяц, ₽. Пусто — как в тарифе',
+                       account.tariff.price_override === null ? '' : String(account.tariff.price_override));
+    if (value === null) return;
+    var body = value.trim() ? { price_override: parseInt(value, 10) || 0 } : { clear_price: true };
+    api('/platform/accounts/' + id + '/terms', { method: 'POST', body: body })
       .then(loadCustomers).catch(function (e) { fail(e.message); });
+  });
+  [].slice.call($('view').querySelectorAll('[data-extra]')).forEach(function (select) {
+    select.addEventListener('change', function () {
+      if (!select.value) return;
+      var account = byId(select.getAttribute('data-extra'));
+      var until = prompt('До какого дня открыть? ГГГГ-ММ-ДД, пусто — бессрочно', '');
+      if (until === null) { select.value = ''; return; }
+      var extras = Object.assign({}, account.tariff.extras);
+      extras[select.value] = until.trim();
+      api('/platform/accounts/' + account.id + '/terms', { method: 'POST', body: { extras: extras } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); loadCustomers(); });
+    });
+  });
+  [].slice.call($('view').querySelectorAll('[data-unextra]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      var account = byId(button.getAttribute('data-unextra'));
+      var extras = Object.assign({}, account.tariff.extras);
+      delete extras[button.getAttribute('data-key')];
+      api('/platform/accounts/' + account.id + '/terms', { method: 'POST', body: { extras: extras } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); });
+    });
+  });
+  bindPlansCard(data.catalog);
+  bindLicenseCard();
+  bindSiteCard();
+  if ($('suOpen')) $('suOpen').addEventListener('change', function () {
+    api('/platform/signup', { method: 'PUT', body: { open: $('suOpen').checked } })
+      .then(loadCustomers).catch(function (e) { fail(e.message); });
+  });
+  if ($('discGo')) $('discGo').addEventListener('click', function () {
+    var body = {};
+    [].slice.call($('view').querySelectorAll('[data-disc]')).forEach(function (input) {
+      body[input.getAttribute('data-disc')] = input.value.trim() || '0';
+    });
+    api('/platform/discounts', { method: 'PUT', body: body })
+      .then(loadCustomers).catch(function (e) { fail(e.message); });
+  });
+  if ($('topGo')) $('topGo').addEventListener('click', function () {
+    api('/platform/topup', { method: 'PUT', body: { text: $('topText').value } })
+      .then(function () { $('topGo').textContent = 'Сохранено ✓'; }).catch(function (e) { fail(e.message); });
   });
   each('data-close', function (id) {
     var reason = prompt('Закрыть кабинет, запись и дашборд организации. Причина (необязательно):', '');
@@ -2226,21 +2717,251 @@ function drawCustomers(data) {
       .then(loadCustomers).catch(function (e) { fail(e.message); });
   });
 
+  [].slice.call($('view').querySelectorAll('[data-pilot]')).forEach(function (box) {
+    box.addEventListener('change', function () {
+      var ids = [].slice.call($('view').querySelectorAll('[data-pilot]'))
+        .filter(function (b) { return b.checked; }).map(function (b) { return Number(b.getAttribute('data-pilot')); });
+      api('/platform/program/pilot', { method: 'POST', body: { shop_ids: ids } }).catch(function (e) { fail(e.message); });
+    });
+  });
+  if ($('pRelease')) $('pRelease').addEventListener('click', function () {
+    if (!confirm('Выпустить новую версию всем точкам? Каждая программа предложит «Обновить».')) return;
+    api('/platform/program/release', { method: 'POST' }).then(loadCustomers).catch(function (e) { fail(e.message); });
+  });
+  if ($('pDrop')) $('pDrop').addEventListener('click', function () {
+    if (!confirm('Убрать новую версию? Точки на пробе вернутся к той, что у всех.')) return;
+    api('/platform/program/next', { method: 'DELETE' }).then(loadCustomers).catch(function (e) { fail(e.message); });
+  });
   $('pFile').addEventListener('change', function () {
-    var file = $('pFile').files[0];
-    if (file) uploadProgram(file);
+    var files = [].slice.call($('pFile').files);
+    var exe = files.filter(function (f) { return /\.exe$/i.test(f.name); })[0];
+    var sig = files.filter(function (f) { return /\.sig$/i.test(f.name); })[0];
+    if (!exe || !sig) {
+      fail('Выберите оба файла сразу: TireShop.exe и TireShop.exe.sig');
+      $('pFile').value = '';
+      return;
+    }
+    sig.text().then(function (text) { uploadProgram(exe, text.trim()); });
   });
 }
 
+// Тарифы: цена, точки, галочки функций. Поменяли — у всех на этом тарифе
+function plansCard(catalog) {
+  var plans = catalog.plans;
+  var head = '<tr><th>Функция</th>' + plans.map(function (p) {
+    return '<th><input type="text" data-pname="' + p.id + '" value="' + attr(p.name) + '"></th>';
+  }).join('') + '</tr>';
+  var price = '<tr><td><b>Цена за точку в месяц, ₽</b></td>' + plans.map(function (p) {
+    return '<td><input type="number" min="0" data-pprice="' + p.id + '" value="' + p.price_month + '"></td>';
+  }).join('') + '</tr>';
+  var shopsRow = '<tr><td><b>Точек, пусто — без ограничений</b></td>' + plans.map(function (p) {
+    return '<td><input type="number" min="1" data-pshops="' + p.id + '" value="' + (p.max_shops || '') + '"></td>';
+  }).join('') + '</tr>';
+  var rows = catalog.features.map(function (f) {
+    return '<tr><td>' + escape(f.title) + '</td>' + plans.map(function (p) {
+      return '<td><input type="checkbox" data-pf="' + p.id + '" value="' + f.key + '"'
+        + (p.features.indexOf(f.key) >= 0 ? ' checked' : '') + '></td>';
+    }).join('') + '</tr>';
+  }).join('');
+  var hidden = '<tr><td>Скрыт — не предлагать при смене</td>' + plans.map(function (p) {
+    return '<td><input type="checkbox" data-phide="' + p.id + '"' + (p.is_hidden ? ' checked' : '') + '></td>';
+  }).join('') + '</tr>';
+  return '<div class="card"><h2>Тарифы</h2><div class="pl-wrap"><table class="pl-table">'
+    + head + price + shopsRow + rows + hidden + '</table></div>'
+    + '<div class="hint">Всегда, в любом тарифе: ' + escape(catalog.always) + '. Списание — каждый день цена ÷ 30 '
+    + 'за точку; деньги кончились — ' + catalog.grace_days + ' дн. отсрочки, потом как бесплатный «Старт».</div>'
+    + '<div class="pl-inline"><button class="go" type="button" id="plSave" style="width:auto;padding:0 18px">'
+    + 'Сохранить тарифы</button><button class="chip" type="button" id="plAdd">+ Тариф</button></div></div>';
+}
+
+function bindPlansCard(catalog) {
+  if (!$('plSave')) return;
+  $('plSave').addEventListener('click', function () {
+    var jobs = catalog.plans.map(function (p) {
+      var q = function (sel) { return $('view').querySelector(sel); };
+      var shopsValue = q('[data-pshops="' + p.id + '"]').value.trim();
+      var body = {
+        name: q('[data-pname="' + p.id + '"]').value.trim(),
+        price_month: parseInt(q('[data-pprice="' + p.id + '"]').value, 10) || 0,
+        features: [].slice.call($('view').querySelectorAll('[data-pf="' + p.id + '"]'))
+          .filter(function (b) { return b.checked; }).map(function (b) { return b.value; }),
+        is_hidden: q('[data-phide="' + p.id + '"]').checked
+      };
+      if (shopsValue) body.max_shops = parseInt(shopsValue, 10) || 1; else body.unlimited = true;
+      return api('/platform/plans/' + p.id, { method: 'PUT', body: body });
+    });
+    $('plSave').disabled = true;
+    Promise.all(jobs).then(loadCustomers).catch(function (e) { $('plSave').disabled = false; fail(e.message); });
+  });
+  $('plAdd').addEventListener('click', function () {
+    var name = prompt('Название нового тарифа');
+    if (!name || !name.trim()) return;
+    api('/platform/plans', { method: 'POST', body: { name: name.trim(), price_month: 0 } })
+      .then(loadCustomers).catch(function (e) { fail(e.message); });
+  });
+}
+
+// Сайт программы: контакты и реквизиты (01.12.2026) — сайт подставляет их сам
+function siteCard() {
+  return '<div class="card"><h2>Сайт: контакты и реквизиты</h2>'
+    + '<div class="hint">Сайт сам подставляет их в подвал, «Связь», договор-оферту и политику обработки данных. '
+    + 'Поменяли — сразу на сайте.</div><div class="form" id="siteForm">Загружаем…</div></div>';
+}
+
+function bindSiteCard() {
+  if (!$('siteForm')) return;
+  api('/platform/site').then(function (data) {
+    $('siteForm').innerHTML = data.fields.map(function (f) {
+      return '<div class="field"><label for="si_' + f.key + '">' + escape(f.title) + '</label>'
+        + '<input id="si_' + f.key + '" maxlength="300" value="' + attr(data.values[f.key] || '') + '"></div>';
+    }).join('') + '<button class="go" type="button" id="siteGo">Сохранить</button>';
+    $('siteGo').addEventListener('click', function () {
+      var values = {};
+      data.fields.forEach(function (f) { values[f.key] = $('si_' + f.key).value; });
+      api('/platform/site', { method: 'PUT', body: { values: values } })
+        .then(function () { $('siteGo').textContent = 'Сохранено ✓'; })
+        .catch(function (e) { fail(e.message); });
+    });
+  }).catch(function () { $('siteForm').textContent = ''; });
+}
+
+// Лицензии для серверов клиентов — единоразовая покупка (30.11.2026)
+function licenseCard(catalog) {
+  var year = new Date(); year.setFullYear(year.getFullYear() + 1);
+  var until = year.toISOString().slice(0, 10);
+  var field = function (id, label, attrs) {
+    return '<div class="field"><label for="' + id + '">' + label + '</label><input id="' + id + '" ' + (attrs || '') + '></div>';
+  };
+  return '<div class="card"><h2>Лицензии — сервер у клиента</h2>'
+    + '<div class="hint">Единоразовая покупка: программа-сервер ставится на сервер клиента и работает только '
+    + 'для его организации, с уровнем из лицензии. Ключ сервера клиента показывает команда '
+    + '<b>manage.py plan-key</b> на том сервере после установки.</div>'
+    + '<div class="form">'
+    + field('liOrg', 'Организация', 'maxlength="200" placeholder="Шиномонтаж «Колесо»"')
+    + field('liDomain', 'Домен его сервера', 'maxlength="200" placeholder="koleso.ru" autocapitalize="off" spellcheck="false"')
+    + '<div class="field"><label for="liPlan">Уровень</label><select id="liPlan">'
+    + (catalog.plans || []).map(function (p) { return '<option value="' + p.id + '">' + escape(p.name) + '</option>'; }).join('')
+    + '</select></div>'
+    + field('liShops', 'Точек — пусто, если без ограничений', 'type="number" min="1" step="1"')
+    + field('liUntil', 'Обновления до', 'type="date" value="' + until + '"')
+    + field('liKey', 'Ключ сервера клиента (44 знака)', 'maxlength="64" autocapitalize="off" spellcheck="false"')
+    + '<button class="go" type="button" id="liGo">Выписать и скачать</button></div>'
+    + '<div id="liList" class="hint">Загружаем выписанные…</div>'
+    + '<div class="line" style="margin-top:12px"><span id="pkgInfo">Сборка сервера для установки клиенту</span>'
+    + '<button class="chip" type="button" id="pkgGo">Скачать сборку</button></div>'
+    + '<div class="hint">Без исходного кода, подписана нашим ключом, делается сама при каждой выкладке сервера. '
+    + 'Ставится на Ubuntu 24.04 одной командой — порядок в deploy/INSTALL.md, раздел «Сервер у клиента».</div></div>';
+}
+
+function downloadLicense(item) {
+  var blob = new Blob([item.file], { type: 'application/json' });
+  var link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'license-' + item.domain + '.json';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+}
+
+function bindLicenseCard() {
+  if (!$('liGo')) return;
+  var shown = [];
+  function drawList(items) {
+    shown = items;
+    $('liList').innerHTML = items.length ? items.map(function (item, i) {
+      return '<div class="line"><span>' + escape(item.org) + ' · ' + escape(item.domain) + ' · «' + escape(item.plan)
+        + '» · точек: ' + (item.max_shops || 'без ограничений') + ' · обновления до ' + escape(dateText(item.updates_until))
+        + '</span><button class="chip" type="button" data-lic="' + i + '">Скачать</button></div>';
+    }).join('') : 'Лицензий ещё не выписывали.';
+    [].slice.call($('liList').querySelectorAll('[data-lic]')).forEach(function (button) {
+      button.addEventListener('click', function () { downloadLicense(shown[Number(button.getAttribute('data-lic'))]); });
+    });
+  }
+  api('/platform/licenses').then(function (data) { drawList(data.licenses); })
+    .catch(function () { $('liList').textContent = ''; });
+  api('/platform/client-package/info').then(function (meta) {
+    $('pkgInfo').textContent = meta.version ? 'Сборка сервера для клиента: от ' + escape(stampText(meta.built_at))
+      + ', Python ' + escape(meta.python) : 'Сборки ещё нет — появится после выкладки сервера';
+    $('pkgGo').hidden = !meta.version;
+  }).catch(function () {});
+  $('pkgGo').addEventListener('click', function () {
+    fetch('/platform/client-package', { headers: { 'Authorization': 'Bearer ' + token } })
+      .then(function (answer) {
+        if (!answer.ok) throw new Error('Сборка не скачалась');
+        return answer.blob();
+      }).then(function (blob) {
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'tire-server-client.tar.gz';
+        document.body.appendChild(link); link.click();
+        setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+      }).catch(function (e) { fail(e.message); });
+  });
+  $('liGo').addEventListener('click', function () {
+    var shops = $('liShops').value.trim();
+    api('/platform/licenses', { method: 'POST', body: {
+      org: $('liOrg').value, domain: $('liDomain').value, plan_id: Number($('liPlan').value),
+      max_shops: shops ? Number(shops) : null, updates_until: $('liUntil').value, server_key: $('liKey').value
+    } }).then(function (item) {
+      downloadLicense(item);
+      return api('/platform/licenses').then(function (data) { drawList(data.licenses); });
+    }).catch(function (e) { fail(e.message); });
+  });
+}
+
+// Регистрация на сайте по почте (30.11.2026)
+function signupCard(info) {
+  info = info || {};
+  return '<div class="card"><h2>Регистрация на сайте</h2>'
+    + '<div class="line"><span>Страница</span><b class="url">' + escape(info.url || '—') + '</b></div>'
+    + '<label class="line" style="cursor:pointer"><span>Регистрация открыта</span>'
+    + '<input type="checkbox" id="suOpen"' + (info.open ? ' checked' : '') + '></label>'
+    + (info.mail_ready ? '' : '<div class="hint" style="color:var(--bad)">Почта для писем не настроена: '
+      + 'код из письма никому не придёт. Нужен ящик-отправитель (пароль приложения Яндекса или Mail.ru) '
+      + 'в настройках сервера.</div>')
+    + '<div class="hint">Человек вводит почту, получает код из 6 цифр, вписывает название, адрес и свой телефон — '
+    + 'и сразу получает бесплатный «Старт», код точки и программу. Вам приходит сообщение в Telegram.</div></div>';
+}
+
+// Скидки (01.12.2026): на каждую следующую точку и за оплату сразу за период
+function discountsCard(info) {
+  if (!info) return '';
+  return '<div class="card"><h2>Скидки</h2>'
+    + info.fields.map(function (f) {
+      return '<div class="line"><span>' + escape(f.title) + '</span><b><input data-disc="' + f.key + '" inputmode="numeric" '
+        + 'maxlength="2" value="' + attr(String(info.values[f.key])) + '" style="width:64px;text-align:right;'
+        + 'border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;background:var(--card);'
+        + 'color:var(--ink)"> %</b></div>';
+    }).join('')
+    + '<button class="chip" type="button" id="discGo" style="margin-top:10px">Сохранить</button>'
+    + '<div class="hint">Первая точка — по цене тарифа, каждая следующая — со скидкой. Оплату за 3, 6 или 12 месяцев '
+    + 'вносите у заказчика кнопкой «Оплата за период»: он платит со скидкой, а на баланс встаёт полная цена периода. '
+    + 'Скидки видны заказчику в разделе «Тариф» и на сайте в ценах.</div></div>';
+}
+
+function topupCard(text) {
+  return '<div class="card"><h2>Как заказчику пополнить баланс</h2>'
+    + '<div class="field"><textarea id="topText" rows="3" style="width:100%;border:1px solid var(--line);'
+    + 'border-radius:10px;padding:10px;font:inherit;background:var(--card);color:var(--ink)" '
+    + 'placeholder="Например: перевод на карту 2200 … по номеру +7 …, в комментарии — название шиномонтажа">'
+    + escape(text || '') + '</textarea></div>'
+    + '<button class="chip" type="button" id="topGo">Сохранить</button>'
+    + '<div class="hint">Заказчик видит этот текст в своём дашборде, раздел «Тариф». Деньги пришли — '
+    + 'нажмите у него «Начислить».</div></div>';
+}
+
 // 40 МБ одним запросом nginx не пропустит (до 10 МБ) — режем на куски
-function uploadProgram(file) {
+function uploadProgram(file, signature) {
   function say(text) { if ($('pState')) $('pState').textContent = text; }
+  var note = prompt('Что нового в этой версии — покажем в программе рядом с кнопкой «Обновить» (можно пусто):', '');
+  if (note === null) { $('pFile').value = ''; return; }
   api('/platform/program/start', { method: 'POST' }).then(function (start) {
     var step = start.part_bytes;
     function next(offset) {
       if (offset >= file.size) {
         say('Проверяем файл…');
-        return api('/platform/program/finish?upload=' + start.upload + '&size=' + file.size,
+        return api('/platform/program/finish?upload=' + start.upload + '&size=' + file.size
+                   + '&note=' + encodeURIComponent(note) + '&sig=' + encodeURIComponent(signature || ''),
                    { method: 'POST' });
       }
       say('Загружаем… ' + Math.floor(offset * 100 / file.size) + '%');
@@ -4386,8 +5107,11 @@ function start() {
   // ними — какой сейчас рабочий день: от него «Сегодня» и «Вчера»
   Promise.all([
     api('/dashboard/workday').catch(function () { return null; }),
-    api('/dashboard/shops').catch(function () { return null; })
+    api('/dashboard/shops').catch(function () { return null; }),
+    api('/dashboard/plan').catch(function () { return null; })
   ]).then(function (both) {
+    planInfo = both[2];
+    drawPlanBanner();
     if (both[0] && both[0].day) {
       workDay = both[0].day;
       if (period.key !== 'custom') applyPeriod();
@@ -4395,8 +5119,15 @@ function start() {
     }
     shops = both[1] || [];
     drawShops();
-    drawTabs();
-    load();
+    // Новая организация (30.11.2026): пока «Запуск» не пройден — открываем его
+    var first = section;
+    var launching = me.role === 'owner' && planInfo && !planInfo.own
+      ? api('/dashboard/launch').catch(function () { return null; }) : Promise.resolve(null);
+    launching.then(function (steps) {
+      if (steps && steps.done < steps.total && section === first) section = 'launch';
+      drawTabs();
+      load();
+    });
   });
 }
 

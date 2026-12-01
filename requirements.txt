@@ -5,3 +5,5 @@ ttkthemes
 pyinstaller
 tkcalendar
 qrcode
+# Проверка подписи обновлений (services/updater.py)
+cryptography>=42

@@ -680,7 +680,8 @@ def wash(key, query=''):
             services = search_service.filter_rows(services, query, lambda s: dict(texts=[s.name]))
         rows = []
         for s in services:
-            row = {'id': s.id, 'name': s.name, 'goods': bool(s.is_goods), 'editable': bool(s.editable_price)}
+            row = {'id': s.id, 'name': s.name, 'goods': bool(s.is_goods), 'editable': bool(s.editable_price),
+                   'group': s.group_name or ''}
             if s.is_goods:
                 row['price'] = round(float(s.flat_price or 0), 2)
                 row['purchase'] = round(float(s.purchase_price or 0), 2)
@@ -861,6 +862,21 @@ def wash_rename(key, service_id, name):
         db.close()
 
 
+def wash_group(key, service_id, group):
+    """Группа услуги: «Мойка», «Детейлинг» — в прайсе и в наряде (01.12.2026)."""
+    _check(key)
+    group = ' '.join((group or '').split())[:60]
+    db = _wash_db()
+    try:
+        service = _wash_service(db, service_id)
+        service.group_name = group or None
+        db.commit()
+        _log(db, f'Мойка: «{service.name}» — группа «{group or "без группы"}»')
+        return {'message': f'«{service.name}»: группа «{group}»' if group else f'«{service.name}»: без группы'}
+    finally:
+        db.close()
+
+
 def wash_editable(key, service_id):
     """Плавающая цена вкл/выкл: в наряде цену такой услуги можно вписать свою."""
     _check(key)
@@ -1004,6 +1020,7 @@ ROUTES = [
     ('POST', ('api', 'price', 'wash', '{id}', 'goods'), lambda p, b, q: wash_edit_goods(
         b.get('key'), p[3], b.get('name'), b.get('price'), b.get('purchase'))),
     ('POST', ('api', 'price', 'wash', '{id}', 'rename'), lambda p, b, q: wash_rename(b.get('key'), p[3], b.get('name'))),
+    ('POST', ('api', 'price', 'wash', '{id}', 'group'), lambda p, b, q: wash_group(b.get('key'), p[3], b.get('group'))),
     ('POST', ('api', 'price', 'wash', '{id}', 'editable'), lambda p, b, q: wash_editable(b.get('key'), p[3])),
     ('POST', ('api', 'price', 'wash', '{id}', 'hide'), lambda p, b, q: wash_hide(b.get('key'), p[3])),
 ]

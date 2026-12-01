@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Регистрация — Заезд</title>
+<link rel="icon" href="/s/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&family=Tektur:wght@800&display=swap" rel="stylesheet">
+<style>
+  /* Стиль сайта «Заезд» (вариант 3, 01.12.2026) */
+  :root {
+    --bg: #fbfaf7; --card: #ffffff; --ink: #0e1116; --muted: #6b7280; --line: #ecebe4;
+    --brand: #0e1116; --brand-dark: #000; --y: #ffc61a; --ok-bg: #dcfce7; --ok: #166534;
+    --bad-bg: #fef2f2; --bad: #991b1b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Onest', system-ui, sans-serif; }
+  .top { max-width: 1000px; margin: 0 auto; padding: 20px 16px 0; display: flex; align-items: center; justify-content: space-between; }
+  .top a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+  .top svg { width: 36px; height: 36px; } .top b { font: 800 26px 'Tektur', 'Onest', sans-serif; }
+  .top .back { font-size: 15px; color: var(--muted); }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 40px;
+         display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .card { flex: 1 1 440px; background: var(--card); border: 1px solid var(--line);
+          border-radius: 26px; padding: 30px; display: flex; flex-direction: column; gap: 16px; }
+  .side { flex: 1 1 320px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -.03em; line-height: 1.1; }
+  h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  p { margin: 0; line-height: 1.5; color: var(--muted); }
+  .step-no { align-self: flex-start; font-size: 13px; font-weight: 700; background: var(--y); color: var(--ink);
+             padding: 4px 12px; border-radius: 999px; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #374151; }
+  input { height: 52px; border: 1px solid #dedcd3; border-radius: 14px; font: inherit;
+          font-size: 18px; padding: 0 16px; color: var(--ink); width: 100%; background: #fff; }
+  input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(255,198,26,.45); }
+  .addr { display: flex; align-items: center; border: 1px solid #dedcd3; border-radius: 14px; background: #fff; }
+  .addr:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(255,198,26,.45); }
+  .addr input { border: 0; height: 50px; box-shadow: none !important; }
+  .addr span { padding-right: 14px; color: var(--muted); white-space: nowrap; font-size: 16px; }
+  button, .btn { height: 56px; border: 0; border-radius: 999px; background: var(--y); color: var(--ink);
+           font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; text-decoration: none;
+           display: inline-flex; align-items: center; justify-content: center; padding: 0 22px; }
+  button:hover, .btn:hover { filter: brightness(.96); }
+  button:disabled { background: #e9e7e0; color: #9a968a; cursor: default; }
+  .ghost { background: transparent; color: var(--ink); height: auto; padding: 4px 0; font-size: 15px; font-weight: 600; }
+  .ghost:hover { background: transparent; text-decoration: underline; filter: none; }
+  .note { border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
+  .note.ok { background: var(--ok-bg); color: var(--ok); }
+  .note.bad { background: var(--bad-bg); color: var(--bad); }
+  .small { font-size: 13px; color: var(--muted); } .small a { color: var(--ink); }
+  .code { font-size: 40px; font-weight: 800; letter-spacing: 6px; text-align: center;
+          background: #fff7d6; border-radius: 16px; padding: 12px; }
+  .rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 15px; }
+  .rows b { font-weight: 700; } .rows a { color: var(--ink); word-break: break-all; }
+  .plan { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
+  .plan b { display: flex; justify-content: space-between; gap: 10px; }
+  .plan ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="top"><a href="/"><svg viewBox="0 0 100 100" width="36" height="36" aria-hidden="true"><path d="M24 25 C 40 12, 80 12, 77 35 C 75 47, 60 49, 47 50 C 61 51, 80 55, 78 70 C 76 89, 40 90, 23 76" fill="none" stroke="#0e1116" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 25 C 40 12, 80 12, 77 35 C 75 47, 60 49, 47 50 C 61 51, 80 55, 78 70 C 76 89, 40 90, 23 76" fill="none" stroke="#fff" stroke-width="1.8" stroke-dasharray="5 5"/><circle cx="23" cy="76" r="4.2" fill="#ffc61a"/></svg><b>заезд</b></a><a class="back" href="/">← На сайт</a></header>
+<main>
+  <section class="card" id="s-closed" hidden>
+    <h1>Регистрация закрыта</h1>
+    <p id="closed-text">Попробуйте позже.</p>
+  </section>
+
+  <!-- 1. Почта -->
+  <form class="card" id="s-mail" hidden>
+    <span class="step-no">Шаг 1 из 3 · Почта</span>
+    <h1>Регистрация в «Заезде»</h1>
+    <p>Пароля нет: пришлём на почту код из 6 цифр.</p>
+    <label>Ваша почта
+      <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="name@mail.ru" autofocus>
+    </label>
+    <div class="note bad" id="mail-bad" hidden></div>
+    <button type="submit" id="mail-go">Получить код</button>
+  </form>
+
+  <form class="card" id="s-code" hidden>
+    <span class="step-no">Шаг 1 из 3 · Код из письма</span>
+    <h1>Проверьте почту</h1>
+    <p>Код отправлен на <b id="code-mail"></b>. Письма нет — загляните в «Спам».</p>
+    <label>Код из письма
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"
+             style="font-size:28px;letter-spacing:8px;text-align:center;font-weight:600">
+    </label>
+    <div class="note bad" id="code-bad" hidden></div>
+    <button type="submit" id="code-go">Дальше</button>
+    <button type="button" class="ghost" id="code-back">Другая почта или прислать ещё раз</button>
+  </form>
+
+  <section class="card" id="s-exists" hidden>
+    <h1>Вы уже зарегистрированы</h1>
+    <p>На эту почту уже есть организация. Войдите в дашборд по этой почте — там точки, уровень и программа.</p>
+    <div id="exists-list" class="rows"></div>
+  </section>
+
+  <!-- 2. Сервис -->
+  <form class="card" id="s-org" hidden>
+    <span class="step-no">Шаг 2 из 3 · Ваш сервис</span>
+    <h1>Ваш сервис</h1>
+    <label>Название — его видят клиенты
+      <input id="name" maxlength="120" placeholder="Шиномонтаж «Колесо»" required>
+    </label>
+    <label>Город и адрес точки
+      <input id="address" maxlength="300" placeholder="Подольск, ул. Южная, 12">
+    </label>
+    <label>Адрес в интернете — латиницей, можно поменять
+      <span class="addr"><input id="slug" maxlength="30" autocomplete="off" placeholder="koleso"><span id="domain"></span></span>
+    </label>
+    <span class="small" id="slug-note"></span>
+    <label>Ваше имя
+      <input id="person" maxlength="100" autocomplete="given-name" placeholder="Андрей">
+    </label>
+    <label>Ваш телефон — для связи и входа по звонку
+      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" required>
+    </label>
+    <div class="note bad" id="org-bad" hidden></div>
+    <button type="submit" id="org-go">Создать</button>
+  </form>
+
+  <!-- 3. Готово -->
+  <section class="card" id="s-done" hidden>
+    <span class="step-no">Шаг 3 из 3 · Готово</span>
+    <h1>Всё создано</h1>
+    <div class="rows">
+      <b>Запись клиентов</b><a id="d-lk" target="_blank" rel="noopener"></a>
+      <b>Дашборд</b><a id="d-admin" target="_blank" rel="noopener"></a>
+      <b>Вход в дашборд</b><span id="d-phone"></span>
+      <b>Уровень</b><span>«Старт» — бесплатно</span>
+    </div>
+    <p class="small">Новые адреса начинают открываться в течение 5–10 минут.</p>
+    <form method="post" action="/setup/download" id="dl">
+      <input type="hidden" name="code" id="dl-code">
+      <button type="submit" style="width:100%">Скачать программу для цеха</button>
+    </form>
+    <div class="note bad" id="no-program" hidden>Программа ещё не выложена — напишите нам, пришлём ссылку.</div>
+    <p>При первом запуске программа спросит код:</p>
+    <div class="code" id="d-code"></div>
+    <p class="small">Код действует 48 часов. Потерялся — в дашборде → «Точки» → «Код».</p>
+  </section>
+
+  <aside class="side" id="side">
+    <h2>Уровни</h2>
+    <p class="small">Начинаете с бесплатного «Старта». Сменить уровень можно в дашборде → «Тариф». Шиномонтаж, мойка, детейлинг и магазин — на любом.</p>
+    <div id="plans"></div>
+    <p class="small">Уже есть код подключения? <a href="/setup">Скачать программу по коду</a></p>
+  </aside>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var screens = ['s-closed', 's-mail', 's-code', 's-exists', 's-org', 's-done'];
+  var email = '', token = '', slugTouched = false, slugTimer = null;
+
+  function show(id) { screens.forEach(function (s) { $(s).hidden = s !== id; }); }
+  function bad(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          return { status: r.status, data: data };
+        });
+      });
+  }
+  function money(n) { return n ? (n.toLocaleString('ru-RU') + ' ₽ в месяц за точку') : 'бесплатно'; }
+
+  fetch('/signup/state').then(function (r) { return r.json(); }).then(function (st) {
+    $('domain').textContent = st.domain ? '.' + st.domain : '';
+    var before = [], prev = '';
+    (st.plans || []).forEach(function (p) {
+      var box = document.createElement('div'); box.className = 'plan';
+      var head = document.createElement('b');
+      var n = document.createElement('span'); n.textContent = p.name;
+      var c = document.createElement('span'); c.textContent = money(p.price_month);
+      head.append(n, c); box.append(head);
+      var ul = document.createElement('ul');
+      // У каждого уровня — только то, что добавилось к предыдущему
+      var fresh = p.features.filter(function (f) { return before.indexOf(f) < 0; });
+      var lines = prev ? ['Всё из «' + prev + '», плюс:'].concat(fresh)
+                       : ['Наряды, прайс, касса и смены'].concat(fresh);
+      lines.forEach(function (f, i) {
+        var li = document.createElement('li'); li.textContent = f;
+        if (prev && !i) { li.style.listStyle = 'none'; li.style.marginLeft = '-18px'; li.style.fontWeight = '600'; }
+        ul.append(li);
+      });
+      before = before.concat(fresh); prev = p.name;
+      box.append(ul); $('plans').append(box);
+    });
+    if (!st.open) { $('closed-text').textContent = st.reason || 'Попробуйте позже.'; show('s-closed'); return; }
+    show('s-mail');
+  }).catch(function () { $('closed-text').textContent = 'Нет связи с сервером.'; show('s-closed'); });
+
+  $('s-mail').addEventListener('submit', function (e) {
+    e.preventDefault(); bad('mail-bad');
+    email = $('email').value.trim();
+    $('mail-go').disabled = true;
+    post('/signup/mail', { email: email }).then(function (res) {
+      $('mail-go').disabled = false;
+      if (res.status !== 200) { bad('mail-bad', res.data.detail || 'Не получилось'); return; }
+      $('code-mail').textContent = res.data.email; $('code').value = ''; bad('code-bad');
+      show('s-code'); $('code').focus();
+    }).catch(function () { $('mail-go').disabled = false; bad('mail-bad', 'Нет связи с сервером'); });
+  });
+
+  $('s-code').addEventListener('submit', function (e) {
+    e.preventDefault(); bad('code-bad');
+    $('code-go').disabled = true;
+    post('/signup/code', { email: email, code: $('code').value }).then(function (res) {
+      $('code-go').disabled = false;
+      if (res.status !== 200) { bad('code-bad', res.data.detail || 'Не получилось'); return; }
+      token = res.data.token;
+      if (res.data.existing && res.data.existing.length) {
+        var list = $('exists-list'); list.textContent = '';
+        res.data.existing.forEach(function (row) {
+          var b = document.createElement('b'); b.textContent = row.name;
+          var a = document.createElement('a'); a.href = row.admin_url || '#'; a.textContent = row.admin_url || '';
+          list.append(b, a);
+        });
+        show('s-exists'); return;
+      }
+      show('s-org'); $('name').focus();
+    }).catch(function () { $('code-go').disabled = false; bad('code-bad', 'Нет связи с сервером'); });
+  });
+  $('code-back').addEventListener('click', function () { show('s-mail'); });
+
+  function checkSlug() {
+    var value = $('slug').value.trim().toLowerCase();
+    if (!value) { $('slug-note').textContent = ''; return; }
+    fetch('/signup/slug?slug=' + encodeURIComponent(value)).then(function (r) { return r.json(); })
+      .then(function (a) { $('slug-note').textContent = a.text || ''; $('slug-note').style.color = a.ok ? '#065f46' : '#991b1b'; });
+  }
+  $('name').addEventListener('input', function () {
+    if (slugTouched) return;
+    clearTimeout(slugTimer);
+    slugTimer = setTimeout(function () {
+      var name = $('name').value.trim();
+      if (!name) return;
+      fetch('/signup/slug?name=' + encodeURIComponent(name)).then(function (r) { return r.json(); })
+        .then(function (a) { if (!slugTouched && a.slug) { $('slug').value = a.slug; $('slug-note').textContent = a.text || ''; $('slug-note').style.color = '#065f46'; } });
+    }, 400);
+  });
+  $('slug').addEventListener('input', function () {
+    slugTouched = true; clearTimeout(slugTimer); slugTimer = setTimeout(checkSlug, 400);
+  });
+
+  $('s-org').addEventListener('submit', function (e) {
+    e.preventDefault(); bad('org-bad');
+    $('org-go').disabled = true;
+    post('/signup', { token: token, name: $('name').value, address: $('address').value,
+                      slug: $('slug').value, person: $('person').value, phone: $('phone').value }).then(function (res) {
+      $('org-go').disabled = false;
+      if (res.status !== 200) { bad('org-bad', res.data.detail || 'Не получилось'); return; }
+      var d = res.data;
+      $('d-lk').href = d.lk_url || '#'; $('d-lk').textContent = d.lk_url || '';
+      $('d-admin').href = d.admin_url || '#'; $('d-admin').textContent = d.admin_url || '';
+      $('d-code').textContent = d.code;
+      $('d-phone').textContent = 'по почте ' + (d.login_email || '') + ': первый раз код из письма, потом свой пароль';
+      $('dl-code').value = d.code_digits;
+      $('dl').hidden = !d.program; $('no-program').hidden = !!d.program;
+      $('side').hidden = true;
+      show('s-done');
+    }).catch(function () { $('org-go').disabled = false; bad('org-bad', 'Нет связи с сервером'); });
+  });
+})();
+</script>
+</body>
+</html>

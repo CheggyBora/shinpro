@@ -26,6 +26,18 @@ def profile_dir():
     return path
 
 
+_windows = []
+
+
+def close_windows():
+    """Закрыть окна нового вида (перед перезапуском после обновления)."""
+    for window in _windows:
+        try:
+            window.terminate()
+        except Exception:
+            pass
+
+
 def open_window(url, width=1440, height=900):
     """Открыть окно; нет Edge — обычным браузером (вид тот же, с адресной строкой)."""
     edge = edge_path()
@@ -34,6 +46,8 @@ def open_window(url, width=1440, height=900):
         log.warning('Новый вид: Edge не найден — открываю в браузере по умолчанию')
         webbrowser.open(url)
         return False
-    return subprocess.Popen([edge, f'--app={url}', f'--window-size={width},{height}',
-                             f'--user-data-dir={profile_dir()}', '--no-first-run',
-                             '--disable-features=Translate', '--start-maximized'])
+    window = subprocess.Popen([edge, f'--app={url}', f'--window-size={width},{height}',
+                               f'--user-data-dir={profile_dir()}', '--no-first-run',
+                               '--disable-features=Translate', '--start-maximized'])
+    _windows.append(window)
+    return window

@@ -19,7 +19,45 @@ os.environ.setdefault('TIRE_SHOP_LOG_DIR',
 _failures = []
 
 
-def use_temp_db(name):
+def _open_all_features():
+    """
+    Пробная точка — как на «Про»: проверки мойки, склада, Telegram не про
+    тариф. Без подписанного сервером тарифа программа — «Лайт»
+    (services/tariff.py), а сервера в проверках нет. Подменяется только в
+    процессе проверки; проверки тарифа — use_temp_db(..., real_tariff=True).
+
+    Подмена — в момент, когда программа сама загрузит services.tariff:
+    загрузить его здесь значило бы раньше времени подтянуть весь services,
+    и проверки, подменяющие часы (utils.get_moscow_time), перестали бы работать.
+    """
+    import importlib.abc
+
+    class _Patch(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname, path, target=None):
+            if fullname != 'services.tariff':
+                return None
+            sys.meta_path.remove(self)
+            import importlib.util
+            spec = importlib.util.find_spec(fullname)
+            original = spec.loader.exec_module
+
+            def exec_module(module):
+                original(module)
+                module.allowed = lambda db, key: True
+                module.locked = lambda db: []
+
+            spec.loader.exec_module = exec_module
+            return spec
+
+    if 'services.tariff' in sys.modules:
+        module = sys.modules['services.tariff']
+        module.allowed = lambda db, key: True
+        module.locked = lambda db: []
+    else:
+        sys.meta_path.insert(0, _Patch())
+
+
+def use_temp_db(name, real_tariff=False):
     """
     Подготовить чистую временную базу для теста и вернуть путь к ней.
 
@@ -34,6 +72,8 @@ def use_temp_db(name):
             if os.path.exists(path):
                 os.remove(path)
             os.environ['DATABASE_URL'] = f'sqlite:///{path}'
+            if not real_tariff:
+                _open_all_features()
             return path
         except PermissionError:
             continue

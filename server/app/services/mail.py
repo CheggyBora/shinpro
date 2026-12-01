@@ -98,3 +98,21 @@ def _login_and_send(server, message):
     if settings.MAIL_USER:
         server.login(settings.MAIL_USER, settings.MAIL_PASSWORD)
     server.send_message(message)
+
+
+def send_text(email, subject, text):
+    """Любое письмо: регистрация, напоминания о балансе. Ошибка — MailError."""
+    provider = (settings.MAIL_PROVIDER or 'log').lower()
+    if provider == 'log':
+        log.warning("Письмо не отправлено (почта не настроена). Ящик %s, тема «%s»:\n%s",
+                    email, subject, text)
+        return True
+    if provider == 'smtp':
+        return _send_via_smtp(email, subject, text)
+    raise MailError(f"Неизвестный способ отправки почты: {settings.MAIL_PROVIDER}")
+
+
+def is_ready():
+    """Уходят ли письма на самом деле (а не в журнал)."""
+    provider = (settings.MAIL_PROVIDER or 'log').lower()
+    return provider == 'smtp' and bool(settings.MAIL_HOST and settings.MAIL_FROM)

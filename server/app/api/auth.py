@@ -19,7 +19,7 @@ from app.models import Client
 from app.schemas import (StartIn, StartOut, CodeRequestIn, CodeSentOut,
                          VerifyIn, PinLoginIn, PinIn, TokenOut, DeviceIn,
                          ProfileOut, ProfileIn, CarOut)
-from app.security import create_token, current_client, check_paid
+from app.security import create_token, current_client, check_paid, client_feature
 from app.services.auth_service import (AuthService, AuthError, NeedEmail,
                                        STEP_SET_PIN)
 from app.utils import format_phone
@@ -44,6 +44,7 @@ def account_of(x_shop: str = Header(default=''),
     # Закрытый аккаунт не пускает с самого входа: пустить и отказать на
     # первом же запросе — хуже, человек решит, что сломалось
     check_paid(db, account_id)
+    client_feature(db, account_id)
     return account_id
 
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Сервер по лицензии: проверять обновления раз в сутки, ночью
+
+[Timer]
+OnCalendar=*-*-* 04:20
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

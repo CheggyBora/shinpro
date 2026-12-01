@@ -34,6 +34,25 @@ WASH_STARTER = ['Мойка кузова, 2 фазы', 'Комплексная �
                 'Чернение шин', 'Воск', 'Мойка двигателя']
 
 
+WASH_TITLE_KEY = 'wash_title'
+WASH_TITLE_MAX = 24
+
+
+def title(db, direction):
+    """
+    Название направления для людей. Второе направление владелец называет
+    сам (01.12.2026): «Мойка», «Детейлинг», «Мойка и детейлинг» — настройки
+    у них одни, разные только услуги.
+    """
+    if direction == WASH:
+        try:
+            value = ' '.join((_settings(db).get(WASH_TITLE_KEY, '') or '').split())
+        except Exception:
+            value = ''
+        return value or TITLES[WASH]
+    return TITLES.get(direction, direction)
+
+
 def _settings(db):
     from services.settings_service import SettingsService
     return SettingsService(db)
@@ -52,11 +71,14 @@ def tire_on(db):
 
 
 def wash_on(db):
-    return _flag(db, WASH_KEY, '0')
+    # Тариф (30.11.2026): мойки нет в тарифе — её нет нигде
+    from services import tariff
+    return _flag(db, WASH_KEY, '0') and tariff.allowed(db, 'wash')
 
 
 def shop_on(db):
-    return _flag(db, SHOP_KEY, '0')
+    from services import tariff
+    return _flag(db, SHOP_KEY, '0') and tariff.allowed(db, 'shop')
 
 
 def set_shop_on(db, on):
@@ -146,6 +168,10 @@ def photo_on(db, direction):
     if direction == WASH and not wash_on(db):
         return False
     if direction == TIRE and not tire_on(db):
+        return False
+    # Наряд по фото с распознаванием номера — с «Стандарта» (01.12.2026)
+    from services import tariff
+    if not (tariff.allowed(db, 'plates') or tariff.allowed(db, 'master')):
         return False
     return _flag(db, f'arrival_photo_{direction}', '0')
 

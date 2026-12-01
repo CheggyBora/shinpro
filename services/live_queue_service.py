@@ -676,7 +676,10 @@ class LiveQueueService:
         return self.mode() == 'off'
 
     def mode(self):
-        """'on', 'off' или 'season'."""
+        """'on', 'off' или 'season'. Посты не в тарифе — всегда «без постов»."""
+        from services import tariff
+        if not tariff.allowed(self.db, 'posts'):
+            return 'off'
         raw = str(self._settings().get(ENABLED_KEY) or '').strip().lower()
         if raw == SEASON:
             return SEASON

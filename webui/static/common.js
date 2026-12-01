@@ -105,7 +105,7 @@ function setupModal() {
 
 // --- Шапка: разделы и направление (одинаковые на всех страницах) ------------
 // --- Шапка в две строки (владелец 29.11.2026) ------------------------------------
-// Сверху — название точки (из настроек, вместо «РИФ») и общие разделы.
+// Сверху — название точки (из настроек, вместо «Заезд») и общие разделы.
 // Ниже — «Шиномонтаж | Мойка | Магазин» и разделы выбранного направления:
 // хранение и покраска только у шиномонтажа, у мойки свои, у магазина свои.
 const DIRECTION_TITLES = {tire: 'Шиномонтаж', wash: 'Мойка', shop: 'Магазин'};
@@ -124,7 +124,7 @@ async function drawNav(current, mode) {
   if (mode) navState.mode = mode;
   if (!navData) {
     const data = await act(() => api('GET', '/api/pages'));
-    navData = data || {brand: 'РИФ', common: [], directions: []};
+    navData = data || {brand: 'Заезд', common: [], directions: []};
   }
   drawNavRows();
 }
@@ -162,11 +162,11 @@ function navRow2() {
 
 function drawNavRows() {
   const data = navData;
-  // Название точки вместо «РИФ»: в шапке и в заголовке окна
+  // Название точки вместо «Заезд»: в шапке и в заголовке окна
   const brand = document.querySelector('.top .brand');
   if (brand) brand.textContent = data.brand;
   if (navState.title === null) navState.title = document.title;
-  document.title = navState.title.replace('РИФ', data.brand);
+  document.title = navState.title.replace('Заезд', data.brand);
   const key = navCurrentKey();
   const active = navActiveDirection();
   // Верхняя строка — общее
@@ -192,6 +192,28 @@ function drawNavRows() {
     onclick: (e) => { if (s.title === key || (s.key === key && key !== 'Склад')) e.preventDefault(); else localSet('mode', dir.key); }}, s.title));
   $('nav2').replaceChildren(...items);
   row.hidden = !dirs.length;
+  drawUpdateStrip(data.update);
+}
+
+// Новая версия программы (30.11.2026): полоска под шапкой с «Обновить»
+function drawUpdateStrip(update) {
+  let strip = $('update-strip');
+  if (!update) { if (strip) strip.remove(); return; }
+  if (sessionStorage.getItem('update-later') === update.title) return;
+  if (!strip) {
+    strip = h('div', {class: 'update-strip', id: 'update-strip', role: 'status'});
+    ($('top2') || document.querySelector('.top')).after(strip);
+  }
+  const go = h('button', {type: 'button', class: 'btn main', onclick: async () => {
+    if (!confirm('Обновить программу сейчас? Она закроется и откроется заново через несколько секунд. Перед обновлением делается копия базы.')) return;
+    go.disabled = true; go.textContent = 'Обновляем…';
+    const res = await act(() => api('POST', '/api/update/install', {}));
+    if (!res) { go.disabled = false; go.textContent = 'Обновить'; return; }
+    strip.replaceChildren(h('b', {}, res.message));
+  }}, 'Обновить');
+  strip.replaceChildren(
+    h('b', {}, update.title), update.note ? h('span', {class: 'muted'}, update.note) : null, go,
+    h('button', {type: 'button', class: 'btn', onclick: () => { sessionStorage.setItem('update-later', update.title); strip.remove(); }}, 'Позже'));
 }
 
 // Переключили направление: раздел есть и там (Наряды, Запись, Прайс) —

@@ -393,6 +393,18 @@ class SettingsDialog:
         # (решение владельца 13.11.2026)
         styles.create_button(sync_row, "Восстановить с сервера…", self.restore_from_server,
                              'Secondary.TButton').pack(side='left', padx=(8, 0))
+        # Обновление программы одной кнопкой (30.11.2026)
+        styles.create_button(sync_row, "Обновить программу", self.update_program,
+                             'Secondary.TButton').pack(side='left', padx=(8, 0))
+
+        # Тариф (30.11.2026): что сказал сервер при последнем обмене
+        from webui.settings_api import _plan
+        plan = _plan(self.db)
+        if plan is not None:
+            text = plan['line']
+            if plan['locked']:
+                text += "\nНет в тарифе: " + ', '.join(f"{x['title']} ({x['lock'].lower()})" for x in plan['locked'])
+            self._hint(content, text + "\nТариф меняет владелец в дашборде, раздел «Тариф».")
 
         self.sync_status = ttk.Label(sync_row, text="",
                                      font=(styles.DEFAULT_FONT, 9),
@@ -903,18 +915,27 @@ class SettingsDialog:
                    "Шиномонтаж, мойка или оба. Когда работают оба, сверху в "
                    "программе появляется переключатель «Шиномонтаж | Мойка». "
                    "Сохраняется сразу.")
+        from services import tariff
         self.tire_var = tk.BooleanVar(value=directions.tire_on(self.db))
         self.wash_var = tk.BooleanVar(value=directions.wash_on(self.db))
         for text, var in (("Шиномонтаж", self.tire_var), ("Мойка", self.wash_var)):
-            ttk.Checkbutton(content, text=text, variable=var,
-                            command=self.save_directions).pack(anchor='w', pady=2)
+            locked = var is self.wash_var and not tariff.allowed(self.db, 'wash')
+            box = ttk.Checkbutton(content, text=text + (f" — 🔒 {tariff.lock_text(self.db, 'wash')}" if locked else ''),
+                                  variable=var, command=self.save_directions)
+            box.pack(anchor='w', pady=2)
+            if locked:
+                box.state(['disabled'])
 
         # Магазин (решение владельца 08.11.2026): карточки товаров,
         # продажа без машины и товары в любом наряде
         self.shop_var = tk.BooleanVar(value=directions.shop_on(self.db))
-        ttk.Checkbutton(content, text="Магазин — продажа товаров (аксессуары и т. п.)",
-                        variable=self.shop_var,
-                        command=self.save_shop).pack(anchor='w', pady=2)
+        shop_locked = not tariff.allowed(self.db, 'shop')
+        shop_box = ttk.Checkbutton(content, text="Магазин — продажа товаров (аксессуары и т. п.)"
+                                   + (f" — 🔒 {tariff.lock_text(self.db, 'shop')}" if shop_locked else ''),
+                                   variable=self.shop_var, command=self.save_shop)
+        shop_box.pack(anchor='w', pady=2)
+        if shop_locked:
+            shop_box.state(['disabled'])
         self._hint(content,
                    "Включено — сверху появляется «Магазин»: карточки товаров с фото, "
                    "продажа без машины, а в любом наряде — «+ Товар из магазина». "
@@ -923,6 +944,10 @@ class SettingsDialog:
 
         self._build_stock_switch(content)
         self._build_photo_switch(content)
+        closed = [f"{title} ({lock.lower()})" for key, title, lock in tariff.locked(self.db)
+                  if key in ('stock', 'master')]
+        if closed:
+            self._hint(content, "Нет в вашем тарифе, галочки не действуют: " + '; '.join(closed) + ".")
 
     def _build_masters(self, content):
         """Кто делит шиномонтаж и от чего считается зарплата."""
@@ -1662,6 +1687,34 @@ class SettingsDialog:
     def _save_sync_settings(self):
         self.sync.save_settings(self.sync_url.get(), self.sync_key.get(),
                                 self.sync_var.get())
+
+    def update_program(self):
+        """Спросить сервер о новой версии и поставить её."""
+        from services import updater
+        if not updater.is_frozen():
+            messagebox.showinfo("Обновить программу", "Обновляется только собранная программа (TireShop.exe).",
+                                parent=self.dialog)
+            return
+        try:
+            info = updater.check(self.db)
+        except Exception as e:
+            messagebox.showerror("Обновить программу", f"Не получилось спросить сервер: {e}", parent=self.dialog)
+            return
+        if info is None:
+            messagebox.showinfo("Обновить программу", "У вас последняя версия.", parent=self.dialog)
+            return
+        note = f"\n\n{info['note']}" if info.get('note') else ''
+        if not messagebox.askyesno("Обновить программу",
+                                   f"Вышла новая версия.{note}\n\nОбновить сейчас? Программа закроется "
+                                   "и откроется заново, перед этим сделает копию базы.", parent=self.dialog):
+            return
+        try:
+            updater.install(self.db)
+        except updater.UpdateError as e:
+            messagebox.showerror("Обновить программу", str(e), parent=self.dialog)
+            return
+        messagebox.showinfo("Обновить программу", "Обновляем — программа перезапустится через несколько секунд.",
+                            parent=self.dialog)
 
     def connect_by_code(self):
         from tkinter import simpledialog

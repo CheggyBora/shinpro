@@ -268,8 +268,15 @@ class SettingsService:
     def ensure_defaults(self):
         """Завести отсутствующие настройки со значениями по умолчанию."""
         created = 0
+        # Работавшая точка без заведённых реквизитов печатала прежние
+        # (services/company_service.LEGACY_COMPANY) — они и остаются
+        from models import WorkOrder
+        from services.company_service import LEGACY_COMPANY
+        worked = self.db.query(WorkOrder.id).first() is not None
         for key, value in DEFAULTS.items():
             if not self.db.query(Settings).filter(Settings.key == key).first():
+                if worked and key in LEGACY_COMPANY:
+                    value = LEGACY_COMPANY[key]
                 self.db.add(Settings(key=key, value=value))
                 created += 1
 

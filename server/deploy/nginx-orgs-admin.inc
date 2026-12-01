@@ -26,6 +26,14 @@ location /staff/code {
     include /etc/nginx/proxy_params;
 }
 
+# Вход по почте и паролю (30.11.2026): письма с кодом и подбор пароля —
+# под тот же лимит, что и коды
+location /staff/email/ {
+    limit_req zone=tire_codes burst=5 nodelay;
+    proxy_pass http://127.0.0.1:8000;
+    include /etc/nginx/proxy_params;
+}
+
 location /sync/ {
     proxy_pass http://127.0.0.1:8000;
     include /etc/nginx/proxy_params;

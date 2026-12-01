@@ -123,6 +123,22 @@ def _percent_text(db, emp, roles):
     return text
 
 
+def _need_payouts(db):
+    from services import tariff
+    if not tariff.allowed(db, 'payouts'):
+        raise ApiError(f"Выдача зарплаты и ведомость — {tariff.lock_text(db, 'payouts')}")
+
+
+def _payouts_on(db):
+    from services import tariff
+    return tariff.allowed(db, 'payouts')
+
+
+def _salary_on(db):
+    from services import tariff
+    return tariff.allowed(db, 'salary')
+
+
 def _no_posts(db):
     try:
         from services.live_queue_service import LiveQueueService
@@ -175,6 +191,9 @@ def overview():
                 'admin_hint': f'с {where}, сверху — мастерам не меньше',
                 'wash': directions.wash_on(db),
                 'salary_visible': SettingsService(db).get('master_salary_visible', '0') == '1',
+                # Зарплата — с «Бизнеса» (01.12.2026)
+                'salary_on': _salary_on(db),
+                'payouts_on': _payouts_on(db),
                 'removed': len(service.removed_employees()),
                 'period': {'from': (today - timedelta(days=30)).isoformat(), 'to': today.isoformat()}}
     return _run(build)
@@ -656,6 +675,7 @@ def pay(body):
     from services import PayoutService, PayoutError
 
     def run(db):
+        _need_payouts(db)
         if body.get('employee_id') in (None, ''):
             raise ApiError('Выберите сотрудника')
         emp = _employee(db, body.get('employee_id'))
@@ -713,6 +733,7 @@ def statement(date_from, date_to):
     from services import PayoutService, export_rows
 
     def run(db):
+        _need_payouts(db)
         since, until = _period(date_from, date_to)
         rows = PayoutService(db).statement(since, until.replace(hour=23, minute=59, second=59))
         if not rows:

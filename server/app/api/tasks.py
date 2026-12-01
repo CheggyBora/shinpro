@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Shop, StaffUser, PERM_CALENDAR, PERM_CALENDAR_EDIT
-from app.security import current_staff, require, require_sync_key
+from app.security import current_staff, require, require_sync_key, need
 from app.models.task import KIND_NOTE
 from app.services import notify, shop_settings, tasks as task_service, tenancy
 from app.utils import now as shop_now
@@ -24,7 +24,8 @@ from app.utils import now as shop_now
 DIRECTION_HELP = 'Направление: all (по умолчанию — оба), tire или wash'
 
 sync_router = APIRouter(prefix='/sync', tags=['Обмен с цехом'])
-router = APIRouter(prefix='/dashboard', tags=['Дашборд: календарь'])
+router = APIRouter(prefix='/dashboard', tags=['Дашборд: календарь'],
+                   dependencies=[Depends(need('tasks'))])
 
 # Сколько дней можно спросить за раз. Календарь показывает неделю;
 # больше двух месяцев сразу никому не нужно, а базу такой запрос грузит

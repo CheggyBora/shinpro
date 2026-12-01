@@ -72,6 +72,9 @@ class DepositService:
 
     def customers(self, directions=None):
         """Заказчики — для выбора в наряде и в кассе. directions — каких направлений."""
+        from services import tariff
+        if not tariff.allowed(self.db, 'customers'):
+            return []
         query = self.db.query(Counterparty).filter(Counterparty.deleted.is_(False),
                                                    Counterparty.is_customer.is_(True))
         if directions:

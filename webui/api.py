@@ -300,6 +300,8 @@ def _cover_thumb(db, order, width, height):
 
 
 def _order_json(db, order):
+    from services import tariff as _tariff
+    staff_on = _tariff.allowed(db, 'staff')
     from services.order_service import OrderService
     from services.salary_service import ids_of, SalaryService
     from services.shop_service import ShopService
@@ -332,7 +334,7 @@ def _order_json(db, order):
         timed = timing.total() > 0
         wash = direction == directions.WASH
         workers = [{'id': i, 'name': _short(db, i)} for i in ids_of(getattr(order, timing.WORKERS))]
-        block = {'direction': direction, 'title': directions.TITLES[direction],
+        block = {'direction': direction, 'title': directions.title(db, direction),
                  'note': (directions.class_title(order.wash_class) if wash
                           else ' · '.join(x for x in (
                               VEHICLE_SHORT.get(order.vehicle_type, order.vehicle_type or ''),
@@ -343,7 +345,8 @@ def _order_json(db, order):
                  'workers': workers,
                  'workers_title': 'Мойщики' if wash else 'Мастера',
                  # Мастера нажимаются, только когда их выбирают на наряд
-                 'workers_edit': not paid and (wash or tire_assign),
+                 # Назначать сотрудников — с «Стандарта» (01.12.2026)
+                 'workers_edit': not paid and (wash or tire_assign) and staff_on,
                  'admin': admin_text(direction) if many_admins else None,
                  'add_list': not paid,
                  'columns': {'min': wash or timed,
@@ -362,6 +365,10 @@ def _order_json(db, order):
             elif state in ('work', 'late'):
                 due = timing.due(order)
                 begin = as_naive(timing._start(order))
+                # Работу начали, а пост не выбран (режим постов включили
+                # позже) — окончание просто от начала, наряд должен открыться
+                if due is None:
+                    due = begin + timedelta(minutes=minutes or 0)
                 left = (due - now).total_seconds() / 60
                 info.update(begin=begin.strftime('%H:%M'), end=_when(due, today),
                             left=minutes_text(max(0, left)), late=timing.late_minutes(order, now),
@@ -547,9 +554,16 @@ def service_buttons(direction, order_id=None, query=''):
             minutes = (service_minutes(row, order.wash_class if order else None)
                        if direction == directions.WASH else (row.duration_minutes or 0))
             result.append({'id': row.id, 'name': row.name, 'goods': bool(row.is_goods),
+                           'group': getattr(row, 'group_name', None) or '',
                            'price': _money(price) if price is not None else None,
                            'minutes': minutes or None, 'wheels': wheels.asks(row.name),
                            'editable': bool(row.editable_price)})
+        # Услуги одной группы — вместе: «Мойка», потом «Детейлинг» (01.12.2026)
+        if any(item['group'] for item in result):
+            order_of = {}
+            for item in result:
+                order_of.setdefault(item['group'], len(order_of))
+            result.sort(key=lambda item: order_of[item['group']])
         return {'services': result}
     finally:
         db.close()
@@ -667,9 +681,16 @@ def services(order_id, direction, query=''):
             minutes = (service_minutes(row, order.wash_class) if direction == directions.WASH
                        else (row.duration_minutes or 0))
             result.append({'id': row.id, 'name': row.name, 'goods': bool(row.is_goods),
+                           'group': getattr(row, 'group_name', None) or '',
                            'price': _money(OrderService.price_for(row, order.wheel_diameter, order.wash_class)),
                            'minutes': minutes or None, 'wheels': wheels.asks(row.name),
                            'editable': bool(row.editable_price)})
+        # Окно «+ услуга» рисует группы заголовками — услуги группы вместе
+        if any(item['group'] for item in result):
+            order_of = {}
+            for item in result:
+                order_of.setdefault(item['group'], len(order_of))
+            result.sort(key=lambda item: order_of[item['group']])
         return {'services': result}
     finally:
         db.close()
@@ -1019,7 +1040,8 @@ def pay(order_id, method, cash=None, expected_total=None, review=False, rest=Non
         total = service.calculate_total(order.id)
         if expected_total is not None and abs(float(expected_total) - total) > 0.009:
             raise ApiError(f'Сумма изменилась: стало {total:.2f} ₽. Проверьте и пробейте снова')
-        if not order.employee_ids and SalaryService(db)._work_of(order.id):
+        from services import tariff
+        if tariff.allowed(db, 'salary') and not order.employee_ids and SalaryService(db)._work_of(order.id):
             raise ApiError('В наряде нет мастеров — выберите, кто делал шиномонтаж')
         cash_amount = None
         deposit_amount = None

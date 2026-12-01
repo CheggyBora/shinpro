@@ -183,3 +183,29 @@ def _status_flashcall(check_id, token):
         log.warning('Сервис звонков ответил незнакомым состоянием: %s', state)
 
     return PENDING
+
+
+# ----------------------------------------------------------------------
+# Сколько проверок за месяц (владелец 30.11.2026: «остаток показывать»)
+# ----------------------------------------------------------------------
+#
+# Запроса «сколько денег на счёте» у flashcall.ru в открытом описании нет.
+# Поэтому показываем, сколько состоялось проверок за месяц и сколько это
+# стоит: каждую видит сам сервер. Остаток — в кабинете flashcall.ru.
+
+PRICE_PER_CHECK = 0.20   # ₽ за состоявшуюся проверку (flashcall.ru, 30.11.2026)
+MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август',
+          'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
+
+
+def usage(db, account_id):
+    """{'month', 'count', 'sum'} — подтверждённые звонками входы организации в этом месяце."""
+    from app.models import LoginCode
+    from app.utils import now as shop_now
+    now = shop_now()
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    count = db.query(LoginCode).filter(
+        LoginCode.account_id == account_id, LoginCode.channel == 'call',
+        LoginCode.used_at.isnot(None), LoginCode.created_at >= start).count()
+    return {'month': MONTHS[now.month - 1], 'count': count,
+            'sum': round(count * PRICE_PER_CHECK, 2)}

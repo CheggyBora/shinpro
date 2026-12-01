@@ -78,7 +78,8 @@ def make_slug(name, taken=()):
 
 # Имена, которые не может получить организация: lk.rif-service.ru и
 # admin.rif-service.ru — свои адреса сервера, остальные просто служебные
-RESERVED_LABELS = {'lk', 'admin', 'www', 'api', 'mail', 'smtp', 'ftp',
+RESERVED_LABELS = {'login', 'pay', 'support', 'billing', 'start', 'signup', 'help',
+                   'status', 'auth', 'account', 'oplata', 'vhod', 'lk', 'admin', 'www', 'api', 'mail', 'smtp', 'ftp',
                    'ns1', 'ns2', 'static', 'cdn', 'd', 'z', 'setup'}
 ADMIN_SUFFIX = '-admin'
 
@@ -115,7 +116,7 @@ def shop_by_sync_key(db, key):
     return shop
 
 
-def create_account(db, name, shop_name=None, key=None, slug=None):
+def create_account(db, name, shop_name=None, key=None, slug=None, own=True):
     """
     Завести аккаунт с первой точкой. Возвращает (аккаунт, точка, ключ).
 
@@ -126,7 +127,7 @@ def create_account(db, name, shop_name=None, key=None, slug=None):
 
     # slug — короткое имя, выбранное в «Заказчиках» (проверено там):
     # занимаем его до точки, чтобы точка «Колесо» не получила то же имя
-    account = Account(name=name, slug=slug or make_slug(name, taken))
+    account = Account(name=name, slug=slug or make_slug(name, taken), is_own=bool(own))
     db.add(account)
     db.flush()
 
@@ -551,8 +552,16 @@ def setup_host():
     return f'setup.{base}' if base else None
 
 
+def site_hosts():
+    """Сайт программы: корень домена и www — регистрация и тарифы."""
+    base = settings.PLATFORM_DOMAIN
+    if not base or not settings.PLATFORM_SITE:
+        return []
+    return [base, f'www.{base}']
+
+
 def _host_target(db, name):
-    if name == setup_host():
+    if name == setup_host() or name in site_hosts():
         account = home_account(db)
         return (account.id, ROLE_SETUP) if account is not None else (None, None)
 
@@ -649,6 +658,11 @@ def remove_domain(db, account, domain_id):
     forget_hosts()
 
 
+# Правила nginx для сайта программы (deploy/nginx-orgs-site.inc). Только
+# для tire-domains: в базе у этих адресов роль та же, что у setup.
+NGINX_SITE = 'site'
+
+
 def domains_plan(db):
     """
     Какие адреса должны работать: для tire-domains, который заводит их
@@ -661,6 +675,10 @@ def domains_plan(db):
     # Страница скачивания — правила те же, что у записи (lk.inc)
     if setup_host() and db.query(Account).count():
         plan.append((setup_host(), ROLE_LK, False))
+        # Сайт программы на корне домена — когда он включён (SERVER_PLATFORM_SITE).
+        # Свои правила nginx (site.inc): сайт видят поисковики, «/» — главная
+        for name in site_hosts():
+            plan.append((name, NGINX_SITE, False))
     home = home_account(db) if settings.HOME_HOSTS else None
     accounts = db.query(Account).filter(
         Account.is_active.is_(True)).order_by(Account.id).all()

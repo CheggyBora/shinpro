@@ -475,7 +475,8 @@ def _to_warehouse(db, storage, day):
 
 def _photo_on(db):
     from services.settings_service import SettingsService
-    return SettingsService(db).get('storage_photo_enabled', '0') == '1'
+    from services import tariff
+    return SettingsService(db).get('storage_photo_enabled', '0') == '1' and tariff.allowed(db, 'master')
 
 
 def _thumb(data, size=900):

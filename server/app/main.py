@@ -126,6 +126,49 @@ class _RequestHost:
             _tenancy.REQUEST_HOST.reset(token)
 
 
+class _FrameAncestors:
+    """
+    Окно записи на сайте шиномонтажа (30.11.2026): страницам организации
+    разрешаем показываться в окне на её сайте (адрес — дашборд → «Запуск»).
+    nginx шлёт X-Frame-Options: SAMEORIGIN, но браузеры смотрят на
+    frame-ancestors, когда он есть, — так разрешение только для их сайта.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get('type') != 'http' or not (scope.get('path') or '').startswith(('/z', '/otzyv')) \
+                or scope.get('path') == '/z/widget.js':
+            await self.app(scope, receive, send)
+            return
+        host = dict(scope.get('headers') or []).get(b'host', b'').decode('latin-1')
+        policy = None
+        try:
+            from app.database import SessionLocal
+            from app.services import launch, tenancy as _tenancy
+            session = SessionLocal()
+            try:
+                account_id, role = _tenancy.host_target(session, host)
+                if role == 'lk':
+                    policy = launch.frame_ancestors(session, account_id)
+            finally:
+                session.close()
+        except Exception:
+            policy = None
+
+        async def wrapped(message):
+            if policy and message.get('type') == 'http.response.start':
+                headers = [(k, v) for k, v in message.get('headers', [])
+                           if k.lower() != b'x-frame-options']
+                headers.append((b'content-security-policy', policy.encode('latin-1')))
+                message = dict(message, headers=headers)
+            await send(message)
+
+        await self.app(scope, receive, wrapped)
+
+
+app.add_middleware(_FrameAncestors)
 app.add_middleware(_RequestHost)
 
 if settings.CORS_ORIGINS:
@@ -154,6 +197,9 @@ app.include_router(branding.router)
 app.include_router(platform.router)
 app.include_router(platform.points_router)
 app.include_router(platform.connect_router)
+app.include_router(platform.signup_router)
+app.include_router(platform.program_router)
+app.include_router(platform.license_router)
 app.include_router(master.router)
 app.include_router(master.offer_router)
 app.include_router(telegram.router)
@@ -330,6 +376,15 @@ def service_worker():
                         headers={'Cache-Control': 'no-cache'})
 
 
+@app.get('/z/widget.js', include_in_schema=False)
+def booking_widget():
+    """Кнопка «Записаться онлайн» для сайта шиномонтажа (app/web/widget.js)."""
+    path = os.path.join(WEB_DIR, 'widget.js')
+    return FileResponse(path, media_type='application/javascript',
+                        headers={'Cache-Control': 'public, max-age=3600',
+                                 'Access-Control-Allow-Origin': '*'})
+
+
 @app.get('/z/icon.svg', include_in_schema=False)
 def booking_icon():
     path = os.path.join(WEB_DIR, 'icon.svg')
@@ -378,8 +433,13 @@ def booking_page():
     «/» этого адреса сюда же, как у любого адреса записи.
     """
     from app.services import tenancy
-    if tenancy.setup_host() and tenancy.clean_host(tenancy.current_host()) == tenancy.setup_host():
+    here = tenancy.clean_host(tenancy.current_host())
+    if tenancy.setup_host() and here == tenancy.setup_host():
         return platform.setup_page()
+    # Сайт программы (корень домена): регистрация и тарифы
+    if here and here in tenancy.site_hosts():
+        with open(os.path.join(WEB_DIR, 'start.html'), encoding='utf-8') as page:
+            return HTMLResponse(page.read(), headers={'Cache-Control': 'no-cache'})
 
     path = os.path.join(WEB_DIR, 'booking.html')
     with open(path, encoding='utf-8') as page:
@@ -420,3 +480,12 @@ def health():
         database_ok = False
 
     return {'ok': database_ok, 'database': database_ok}
+
+
+# ----------------------------------------------------------------------
+# Сайт программы на корне домена — подключается последним: у него есть
+# адрес «/{страница}», и занятые адреса сервера должны найтись раньше
+# ----------------------------------------------------------------------
+from app.api import site as _site  # noqa: E402
+
+app.include_router(_site.router)

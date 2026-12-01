@@ -106,6 +106,9 @@ class PartnerService:
     # ------------------------------------------------------------------
 
     def offerings(self, counterparty_uid):
+        from services import tariff
+        if not tariff.allowed(self.db, 'partners'):
+            return []
         return self.db.query(PartnerOffering).filter(
             PartnerOffering.counterparty_uid == counterparty_uid,
             PartnerOffering.deleted.is_(False)).order_by(PartnerOffering.name).all()
@@ -194,6 +197,9 @@ class PartnerService:
         Цена партнёра известна (договорились по телефону) — сразу в работу;
         у покраски и шин ещё нужно «да» клиента.
         """
+        from services import tariff
+        if not tariff.allowed(self.db, 'partners'):
+            raise PartnerError('Работ у партнёров нет в вашем тарифе. ' + tariff.lock_text(self.db, 'partners'))
         from services.calendar_service import CalendarService
         from services.order_service import OrderService
 

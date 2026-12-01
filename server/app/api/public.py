@@ -126,6 +126,8 @@ def _shop(db, wanted=None):
 
     from app.security import check_paid
     check_paid(db, shop.account_id)
+    from app.services import plans
+    plans.require(db, shop.account_id, 'booking')
 
     return shop
 

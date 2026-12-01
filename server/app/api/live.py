@@ -56,6 +56,8 @@ def _shop(db, slug):
     if shop is None or not shop.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             detail='Шиномонтаж не найден. Проверьте ссылку')
+    from app.services import plans
+    plans.require(db, shop.account_id, 'booking')
     return shop
 
 

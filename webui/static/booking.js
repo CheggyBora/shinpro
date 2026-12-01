@@ -78,17 +78,24 @@ function drawPosts() {
     onclick: () => { bk.chosenPosts = n; bk.applied = null; drawPosts(); }}, String(n))));
   for (const b of $('scope').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.days) === bk.scope));
   $('customBox').hidden = bk.scope !== 0;
-  $('postsState').textContent = `Сейчас на ${fmtDay(d.day)} открыто ${d.posts} ${plural(d.posts)} для записи`;
+  // Без постов (запись «N машин в час») — про машины, а не про посты
+  const amount = (n) => (d.hourly ? `${n} ${cars(n)} в час` : `${n} ${plural(n)}`);
+  $('postsState').textContent = d.hourly ? `Сейчас на ${fmtDay(d.day)} записываем ${amount(d.posts)}`
+    : `Сейчас на ${fmtDay(d.day)} открыто ${amount(d.posts)} для записи`;
   // «Применить» выделена, только когда есть что применять
   $('applyBtn').classList.toggle('accent', bk.chosenPosts !== d.posts || bk.scope !== 1);
   const hint = $('postsHint');
   if (bk.applied) { hint.textContent = bk.applied; hint.className = 'bk-hint ok'; return; }
   const days = scopeDays();
   const target = days === 1 ? `день ${fmtDay(d.day)}` : `${days} дн. — с ${fmtDay(d.day)} по ${fmtDay(addDays(d.day, days - 1))}`;
-  hint.textContent = `Нажмите «Применить» — и на ${target} будет ${bk.chosenPosts} ${plural(bk.chosenPosts)}. Пока не нажали, ничего не изменилось.`;
+  hint.textContent = `Нажмите «Применить» — и на ${target} будет ${amount(bk.chosenPosts)}. Пока не нажали, ничего не изменилось.`;
   hint.className = 'bk-hint' + (bk.chosenPosts !== d.posts ? ' warn' : '');
 }
 
+function cars(n) {
+  if (n % 100 >= 11 && n % 100 <= 14) return 'машин';
+  return {1: 'машина', 2: 'машины', 3: 'машины', 4: 'машины'}[n % 10] || 'машин';
+}
 function plural(n) {
   if (n % 100 >= 11 && n % 100 <= 14) return 'постов';
   return {1: 'пост', 2: 'поста', 3: 'поста', 4: 'поста'}[n % 10] || 'постов';

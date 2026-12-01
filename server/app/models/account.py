@@ -24,7 +24,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import (Column, Integer, String, Boolean, DateTime, Float,
+from sqlalchemy import (Column, Integer, String, Boolean, DateTime, Date, Float,
                         Text, ForeignKey, LargeBinary)
 from sqlalchemy.orm import relationship
 
@@ -91,6 +91,31 @@ class Account(Base):
     logo = Column(LargeBinary, nullable=True)
     logo_type = Column(String(32), nullable=True)
     logo_at = Column(DateTime, nullable=True)
+
+    # --- Тариф и баланс (решение владельца 30.11.2026) --------------------
+    #
+    # Владелец сервера начисляет деньги, сервер списывает каждый день цену
+    # тарифа ÷ 30 за точку. Подробно — app/models/plan.py
+    plan_id = Column(Integer, ForeignKey('plans.id'), nullable=True)
+    balance_kop = Column(Integer, nullable=False, default=0, server_default='0')
+    # «Свой»: всё открыто, ничего не списывается (шиномонтаж владельца)
+    is_own = Column(Boolean, nullable=False, default=False, server_default='0')
+    # Своя цена за точку в месяц вместо цены тарифа. Пусто — как в тарифе
+    price_override = Column(Integer, nullable=True)
+    # Функции сверх тарифа: {"wash": "2027-01-31"} — до какого дня; "" — бессрочно
+    extra_features = Column(Text, nullable=True)
+    # Когда деньги кончились: от этой минуты считается отсрочка
+    funds_out_at = Column(DateTime, nullable=True)
+    # По какой день включительно уже списано
+    charged_through = Column(Date, nullable=True)
+    # Почта, на которую зарегистрировались на сайте (30.11.2026)
+    email = Column(String(200), nullable=True, unique=True)
+    # С какого адреса (IP) зарегистрировались — для лимита регистраций
+    signup_ip = Column(String(64), nullable=True)
+    # Свой сайт шиномонтажа: ему разрешено встраивать окно записи
+    site_url = Column(String(255), nullable=True)
+
+    tariff = relationship('Plan')
 
     shops = relationship('Shop', back_populates='account',
                          cascade='all, delete-orphan')

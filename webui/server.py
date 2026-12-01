@@ -115,6 +115,9 @@ ROUTES = [
         b.get('plate'), b.get('phone'), b.get('diameter'), b.get('wheels'))),
     ('POST', ('api', 'queue', 'qr'), lambda p, b, q: booking_api.queue_qr(b.get('reissue'))),
     ('GET', ('api', 'pages'), lambda p, b, q: nav_items()),
+    ('GET', ('api', 'update'), lambda p, b, q: update_state(False)),
+    ('POST', ('api', 'update', 'check'), lambda p, b, q: update_state(True)),
+    ('POST', ('api', 'update', 'install'), lambda p, b, q: update_install()),
     ('GET', ('api', 'ping'), lambda p, b, q: (page_seen(q.get('page')), {'ok': True})[1]),
 ]
 
@@ -131,7 +134,8 @@ NAV = {'Наряды': '/orders', 'Запись': '/booking'}
 # списками ROUTES (как выше), PAGES ({'/cash': 'cash.html'}) и NAV
 # ({'Касса': '/cash'}). Файла ещё нет — раздел просто остаётся в старом окне
 SECTION_MODULES = ('staff_api', 'calendar_api', 'clients_api', 'storage_api', 'paint_api', 'shop_api',
-                   'stock_api', 'cash_api', 'reports_api', 'price_api', 'settings_api', 'deposit_api')
+                   'stock_api', 'cash_api', 'reports_api', 'price_api', 'settings_api', 'deposit_api',
+                   'welcome_api')
 
 
 def _load_sections():
@@ -163,6 +167,11 @@ NAV_DIRECTIONS = [
 ]
 
 
+def _label(label, wash_title):
+    # Мойку переименовали (например, «Детейлинг») — не «Прайс мойки», а просто «Прайс»
+    return 'Прайс' if label == 'Прайс мойки' and wash_title != 'Мойка' else label
+
+
 def nav_items():
     """
     Шапка: название точки (вместо «РИФ» — из настроек), общие разделы и
@@ -175,11 +184,26 @@ def nav_items():
     from services.company_service import get_company
     db = api._db()
     try:
+        from services import tariff
         shop = directions.shop_on(db)
         enabled = set(directions.enabled(db)) | ({'shop'} if shop else set())
-        common = [t for t in NAV_COMMON if t != 'Склад' or stock_on(db) or shop]
-        brand = (SettingsService(db).get('brand_name', '') or '').strip() or (get_company(db).name or '').strip() or 'РИФ'
-        dirs = [(key, items) for key, _title, items in NAV_DIRECTIONS if key in enabled]
+        # Тариф (30.11.2026): закрытые разделы не показываем
+        closed = set()
+        if not tariff.allowed(db, 'storage'):
+            closed.add('Хранение шин')
+        if not tariff.allowed(db, 'tasks'):
+            closed.add('Календарь')
+        if not tariff.allowed(db, 'paint'):
+            closed.add('Покраска')
+        if not tariff.allowed(db, 'clients'):
+            closed.add('Клиенты')
+        # Запись клиентов — с «Стандарта», вместе с клиентами
+        if not tariff.allowed(db, 'booking'):
+            closed.add('Запись')
+        common = [t for t in NAV_COMMON if (t != 'Склад' or stock_on(db) or shop) and t not in closed]
+        brand = (SettingsService(db).get('brand_name', '') or '').strip() or (get_company(db).name or '').strip() or 'Заезд'
+        dirs = [(key, [item for item in items if item[1] not in closed])
+                for key, _title, items in NAV_DIRECTIONS if key in enabled]
         # Плоский список всех разделов (как было до шапки в две строки) —
         # по нему проверяют, что раздел подключён
         flat, seen = [], set()
@@ -188,12 +212,45 @@ def nav_items():
                 seen.add(title)
                 flat.append({'title': title, 'path': NAV.get(title),
                              'tire_only': title in ('Хранение шин', 'Покраска')})
-        return {'brand': brand, 'sections': flat,
+        try:
+            from services import updater
+            update = updater.banner(db)
+        except Exception:
+            update = None
+        wash_title = directions.title(db, directions.WASH)
+        return {'brand': brand, 'sections': flat, 'update': update,
                 'common': [{'title': t, 'key': t, 'path': NAV.get(t)} for t in common],
-                'directions': [{'key': key, 'title': title,
-                                'items': [{'title': label, 'key': nav, 'path': NAV.get(nav), 'extra': extra}
-                                          for label, nav, extra in items if NAV.get(nav)]}
+                'directions': [{'key': key, 'title': wash_title if key == 'wash' else title,
+                                'items': [{'title': _label(label, wash_title), 'key': nav, 'path': NAV.get(nav), 'extra': extra}
+                                          for label, nav, extra in items if NAV.get(nav) and nav not in closed]}
                                for key, title, items in NAV_DIRECTIONS if key in enabled]}
+    finally:
+        db.close()
+
+
+def update_state(ask_server):
+    """Есть ли новая версия программы (ask_server — спросить сервер сейчас)."""
+    from services import updater
+    db = api._db()
+    try:
+        if ask_server:
+            try:
+                updater.check(db)
+            except Exception as e:
+                raise api.ApiError(f'Не получилось спросить сервер: {e}')
+        return {'frozen': updater.is_frozen(), 'update': updater.banner(db)}
+    finally:
+        db.close()
+
+
+def update_install():
+    from services import updater
+    from webui import launcher
+    db = api._db()
+    try:
+        return updater.install(db, before_exit=launcher.close_windows)
+    except updater.UpdateError as e:
+        raise api.ApiError(str(e))
     finally:
         db.close()
 
@@ -348,7 +405,15 @@ def start(port=0):
             _server.daemon_threads = True
             threading.Thread(target=_server.serve_forever, name='webui', daemon=True).start()
             log.info(f'Новый вид: сервер на 127.0.0.1:{_server.server_address[1]}')
-    return f'http://127.0.0.1:{_server.server_address[1]}/orders#token={TOKEN}'
+    # Новая точка (30.11.2026): сначала мастер первого запуска
+    page = 'orders'
+    try:
+        from webui import welcome_api
+        if welcome_api.pending():
+            page = 'welcome'
+    except Exception as e:
+        log.error(f'Мастер первого запуска не проверен: {e}')
+    return f'http://127.0.0.1:{_server.server_address[1]}/{page}#token={TOKEN}'
 
 
 def stop():

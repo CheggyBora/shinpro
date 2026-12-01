@@ -49,7 +49,10 @@ HISTORY_DAYS = 730
 # Куда стучаться с кодом подключения, если адрес сервера ещё не задан.
 # Код из 8 цифр выдают в дашборде («Заказчики» или «Точки»), по нему
 # сервер сам отдаёт ключ обмена — вписывать его руками не нужно
-DEFAULT_URL = 'https://admin.rif-service.ru'
+# Адрес «Заезда» (01.12.2026): setup.ДОМЕН есть на сервере всегда, там же
+# страница ввода кода. Подключённые раньше точки хранят свой адрес в
+# настройках — их это не касается
+DEFAULT_URL = 'https://setup.zaezd.app'
 
 
 class SyncError(Exception):
@@ -967,6 +970,33 @@ class SyncService:
             self.db.rollback()
             log.warning(f"Бот организации не принят: {e}")
 
+    def _adopt_call_usage(self, calls):
+        """Сколько входов по звонку за месяц — для строки у ключа flashcall."""
+        if not isinstance(calls, dict) or 'count' not in calls:
+            return
+        try:
+            self._settings().set('call_usage', json.dumps(
+                {key: calls.get(key) for key in ('month', 'count', 'sum')}, ensure_ascii=False))
+        except Exception as e:
+            self.db.rollback()
+            log.debug(f"Расход звонков не сохранён: {e}")
+
+    def _adopt_plan(self, plan):
+        """Тариф организации (30.11.2026): что открыто в программе."""
+        from services import tariff, directions
+        try:
+            changed = tariff.adopt(self.db, plan)
+        except Exception as e:
+            self.db.rollback()
+            log.warning(f"Тариф не принят: {e}")
+            return
+        if changed and directions.ON_CHANGE is not None:
+            # Открылось или закрылось — окно перерисовывает разделы
+            try:
+                directions.ON_CHANGE()
+            except Exception:
+                pass
+
     def _adopt_staff_reports(self, plan):
         """
         Кому из «Доступа» дашборда какие отчёты слать. Если среди них есть
@@ -1177,6 +1207,8 @@ class SyncService:
         adopted = self._adopt_settings(pushed.get('from_server'))
         self._adopt_org_bot(pushed)
         self._adopt_staff_reports(pushed.get('staff_reports'))
+        self._adopt_plan(pushed.get('plan'))
+        self._adopt_call_usage(pushed.get('calls'))
 
         requests = self._call('GET', '/sync/storage-requests')
         acks = self.apply_pull(requests)

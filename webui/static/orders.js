@@ -650,16 +650,20 @@ async function pickServices(o, direction) {
   const fill = async () => {
     const data = await act(() => api('GET', `/api/order/${o.id}/services?direction=${direction}&q=${enc(search.value)}`));
     if (!data) return;
-    list.replaceChildren(...(data.services.length ? data.services.map((s) => {
+    let lastGroup = null;
+    list.replaceChildren(...(data.services.length ? data.services.flatMap((s) => {
+      // Группы услуг: «Мойка», «Детейлинг» — заголовком перед первой услугой группы
+      const head = s.group && s.group !== lastGroup ? h('p', {class: 'muted small', style: 'margin:8px 0 2px;font-weight:600'}, s.group) : null;
+      lastGroup = s.group;
       const box = h('input', {type: 'checkbox', id: 's' + s.id, checked: chosen.has(s.id),
         onchange: (e) => { if (e.target.checked) chosen.set(s.id, s); else chosen.delete(s.id); }});
       // Плавающая цена — её вписывают в наряде
       const price = s.editable ? (s.price ? `${money(s.price)} (можно изменить)` : 'цена в наряде') : money(s.price);
-      return h('label', {class: 'opt', for: 's' + s.id}, box, h('span', {}, s.name), h('span', {class: 'r'}, price));
+      return [head, h('label', {class: 'opt', for: 's' + s.id}, box, h('span', {}, s.name), h('span', {class: 'r'}, price))].filter(Boolean);
     }) : [h('p', {class: 'muted'}, 'Ничего не нашлось')]));
   };
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 200); });
-  win(`Услуги: ${TITLES[direction].toLowerCase()}`, [search, list,
+  win(`Услуги: ${((navData && direction === 'wash' && (navData.directions.find((d) => d.key === 'wash') || {}).title) || TITLES[direction]).toLowerCase()}`, [search, list,
     h('div', {class: 'acts2'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'),
       h('button', {type: 'button', class: 'btn lg accent', onclick: async () => {
         closeModal();
@@ -896,7 +900,7 @@ async function payDialog(o) {
     review ? h('label', {class: 'check', for: 'review'}, review, 'Предложить оставить отзыв (через час — в кабинет клиента)') : null,
     h('div', {class: 'acts2'},
       h('button', {type: 'button', class: 'btn', onclick: () => act(async () => toast((await api('POST', `/api/order/${o.id}/receipt`, {})).message))}, 'Просмотр чека'),
-      h('button', {type: 'button', class: 'btn', title: 'Показать клиенту: отзыв на картах или сайте', onclick: showQr}, 'QR для отзыва')),
+      check.review_qr === false ? null : h('button', {type: 'button', class: 'btn', title: 'Показать клиенту: отзыв на картах или сайте', onclick: showQr}, 'QR для отзыва')),
     qrSlot, pay));
 }
 
@@ -968,7 +972,8 @@ async function createDialog(plate, arrivalId) {
       : [h('p', {class: 'muted small', style: 'margin:0'}, res.state)]));
   };
   query.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
-  form.append(h('div', {class: 'full sep'}, h('b', {}, 'Клиент'),
+  // «Старт» (01.12.2026): наряд без клиента — блока «Клиент» нет
+  if (f.clients !== false) form.append(h('div', {class: 'full sep'}, h('b', {}, 'Клиент'),
     h('button', {type: 'button', class: 'btn sm', onclick: () => { searchRow.hidden = !searchRow.hidden; if (!searchRow.hidden) query.focus(); }}, 'Найти клиента')),
   searchRow, h('label', {}, 'Телефон'), phone, h('label', {}, 'Имя'), name, status);
   const submit = h('button', {type: 'submit', class: 'btn lg accent wide full'}, 'Создать наряд');

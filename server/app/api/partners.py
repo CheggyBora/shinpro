@@ -16,11 +16,12 @@ from sqlalchemy.orm import Session
 from app.api.photos import WEB_DIR, _device
 from app.database import get_db
 from app.models import PartnerMessage, StaffUser, PERM_PARTNERS, PERM_PARTNERS_EDIT
-from app.security import require
+from app.security import require, need
 from app.services import master, partners, tenancy
 from app.services.partners import PartnerError
 
-router = APIRouter(prefix='/dashboard/partners', tags=['Дашборд: работы у партнёров'])
+router = APIRouter(prefix='/dashboard/partners', tags=['Дашборд: работы у партнёров'],
+                   dependencies=[Depends(need('partners'))])
 cabinet_router = APIRouter(prefix='/m/partners', tags=['Кабинет: работы у партнёров'])
 quote_router = APIRouter(tags=['Цена работы клиенту'])
 

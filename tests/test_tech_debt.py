@@ -26,9 +26,22 @@ db = SessionLocal()
 settings = SettingsService(db)
 settings.ensure_defaults()
 
-print('=== Реквизиты заводятся со значениями по умолчанию ===')
-check('реквизиты попали в настройки',
-      settings.get('company_inn') == COMPANY_DEFAULTS['company_inn'],
+print('=== Новая точка: чужих реквизитов нет ===')
+check('в новой базе реквизиты пустые',
+      settings.get_raw('company_inn') == '' and settings.get_raw('company_name') == '',
+      repr(settings.get_raw('company_inn')))
+check('ничего от «РИФа» в шапке чека', not get_company(db).header_lines(), str(get_company(db).header_lines()))
+
+print('\n=== Работавшая точка: прежние реквизиты остаются ===')
+from models import Settings as _Row, WorkOrder as _Order
+from services.company_service import LEGACY_COMPANY
+db.query(_Row).filter(_Row.key.like('company_%')).delete(synchronize_session=False)
+from services import OrderService as _OS
+_OS(db).create_order('А001АА77', 'R16', create_client=False)
+db.commit()
+settings.ensure_defaults()
+db.commit()
+check('реквизиты заведены прежние', settings.get('company_inn') == LEGACY_COMPANY['company_inn'],
       settings.get('company_inn'))
 
 company = get_company(db)
@@ -36,6 +49,10 @@ check('название читается', company.name == 'Шиномонтаж
 check('ИНН попадает в шапку', 'ИНН 770208926387' in company.header_lines())
 check('телефон попадает в шапку',
       any('Телефон' in line for line in company.header_lines()))
+settings.set('company_name', '')
+settings.ensure_defaults()
+check('пустое поле, заданное владельцем, не возвращается', settings.get_raw('company_name') == '')
+settings.set('company_name', LEGACY_COMPANY['company_name'])
 
 print('\n=== Длинный адрес разбивается на две строки ===')
 lines = company.header_lines()

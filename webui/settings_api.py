@@ -21,6 +21,7 @@ ui/queue_settings_editor.py, ui/service_buttons_dialog.py):
 отдаётся по кнопке «Показать». Токен бота старый экран не показывал —
 не показываем и здесь. В журнал и в тексты ошибок ключи не попадают.
 """
+import json
 import os
 import secrets
 import threading
@@ -367,6 +368,7 @@ def _form(db):
     form['sync_server_key'] = sync.get_key()      # старый экран показывает его открыто
     form['sms_sender'] = settings.get('sms_sender', '') or ''
     form['brand_name'] = settings.get('brand_name', '') or ''
+    form['wash_title'] = settings.get('wash_title', '') or ''
     for key, _title in COMPANY_FIELDS:
         value = settings.get_raw(key)
         form[key] = value if value is not None else (settings.get(key, '') or '')
@@ -381,6 +383,7 @@ def _labels(db):
     for key, title in COMPANY_FIELDS:
         labels[key] = ['company', title]
     labels['brand_name'] = ['company', 'Коротко — для шапки']
+    labels['wash_title'] = ['what', 'Как называется: мойка, детейлинг']
     for key, title in SECRETS.items():
         labels[key] = ['verify', title]
     return labels
@@ -490,6 +493,14 @@ def save(key, values, secret_values=None, create_folder=None):
                 bad('brand_name', f'{len(brand)} знаков — для шапки не длиннее {BRAND_MAX}')
             else:
                 settings.set('brand_name', brand, commit=False)
+        # Второе направление — своё название (01.12.2026): «Детейлинг» и т. п.
+        if 'wash_title' in values:
+            from services.directions import WASH_TITLE_MAX
+            wash_title = ' '.join(text('wash_title').split())
+            if len(wash_title) > WASH_TITLE_MAX:
+                bad('wash_title', f'{len(wash_title)} знаков — не длиннее {WASH_TITLE_MAX}')
+            else:
+                settings.set('wash_title', wash_title, commit=False)
         for name in ('label_size', 'thermal_receipt_width', 'sms_sender'):
             if name in values:
                 settings.set(name, text(name), commit=False)
@@ -539,12 +550,51 @@ def _money_text(value):
     return f'{value:,.0f} ₽'.replace(',', ' ')
 
 
+def _call_usage(settings):
+    """Входы по звонку за месяц (сервер присылает при обмене) — строкой."""
+    try:
+        data = json.loads(settings.get('call_usage', '') or '{}')
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get('count') is None:
+        return None
+    total = f"{float(data.get('sum') or 0):.2f}".replace('.', ',')
+    return f"За {data.get('month') or 'месяц'}: {int(data['count'])} входов по звонку ≈ {total} ₽ (по 20 копеек)"
+
+
+def _plan(db):
+    """Тариф точки — что сказал сервер при последнем обмене (30.11.2026)."""
+    from services import tariff
+    data = tariff.summary(db)
+    if data is None:
+        return None
+    if not data['name']:
+        # Тариф не подтверждён (нет связи, часы) — так и говорим
+        data['line'] = data['state_title'] + ' · сейчас как «Старт»'
+    elif data['own']:
+        data['line'] = 'Свой — всё открыто'
+    else:
+        parts = [f"Тариф «{data['name']}»", data['state_title']]
+        if data.get('balance') is not None and data['state'] != 'free':
+            parts.append(f"на балансе {data['balance']:,.2f} ₽".replace(',', ' ').replace('.', ','))
+        if data.get('until') and data['state'] == 'active':
+            day = data['until']
+            parts.append(f'хватит до {day[8:10]}.{day[5:7]}.{day[:4]}')
+        data['line'] = ' · '.join(p for p in parts if p)
+    return data
+
+
 def _what(db):
     from services.settings_service import SettingsService
     settings = SettingsService(db)
+    from services import tariff
+    # Тариф (30.11.2026): закрытое — с замочком «Есть в тарифе …» вместо галочки
+    locks = {key: (None if tariff.allowed(db, key) else tariff.lock_text(db, key))
+             for key in ('wash', 'shop', 'stock', 'master', 'posts', 'plates')}
     return {'tire': directions.tire_on(db), 'wash': directions.wash_on(db), 'shop': directions.shop_on(db),
             'stock': settings.get('stock_enabled') == '1', 'stock_negative': directions.stock_negative(db),
-            'photo': {d: settings.get(f'arrival_photo_{d}') == '1' for d in ('tire', 'wash')}}
+            'photo': {d: settings.get(f'arrival_photo_{d}') == '1' for d in ('tire', 'wash')},
+            'locks': locks}
 
 
 def _queue(db):
@@ -741,6 +791,7 @@ def state(key):
             'label_sizes': list(LABEL_SIZES), 'default_export': get_default_exports_dir(),
             'autoclose_times': sorted([f'{h:02d}:00' for h in range(24)] + ['09:05']),
             'secrets': {name: bool((settings.get(name, '') or '').strip()) for name in SECRETS},
+            'call_usage': _call_usage(settings),
             'what': _what(db),
             'queue': _queue(db) if flags['tire'] else None,
             'tire_hours': _tire_hours(db) if flags['tire_posts'] else None,
@@ -752,6 +803,7 @@ def state(key):
             'sections': _sections(db), 'section_where': list(WHERE.values()) if flags['wash'] else None,
             'telegram': _telegram(db),
             'sync_last': f'Последний обмен: {last:%d.%m.%Y %H:%M}' if last else '',
+            'plan': _plan(db),
         }
     return _run(key, work, changed=False)
 

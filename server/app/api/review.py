@@ -19,7 +19,7 @@ from app.api.photos import WEB_DIR
 from app.database import get_db
 from app.models import Account
 from app.security import require_sync_key
-from app.services import branding, reviews, tenancy
+from app.services import branding, plans, reviews, tenancy
 
 router = APIRouter(tags=['Отзыв по QR'])
 
@@ -40,6 +40,8 @@ def page(slug: str):
 @router.get('/public/review/{slug}', include_in_schema=False)
 def data(slug: str, db: Session = Depends(get_db)):
     shop = _shop(db, slug)
+    # Отзывы — в тарифе вместе с кабинетом клиента (30.11.2026)
+    plans.require(db, shop.account_id, 'cabinet')
     account = db.get(Account, shop.account_id) if shop.account_id else None
     brand = branding.brand_of(db, account, shop)
     links = reviews.links_of(account)
@@ -52,5 +54,10 @@ def link(request: Request, shop=Depends(require_sync_key), db: Session = Depends
     host = tenancy.our_names(account).get('lk') if account is not None else None
     if not host:
         host = (request.headers.get('x-forwarded-host') or request.headers.get('host') or '').split(',')[0].strip()
+    if not plans.has(db, shop.account_id, 'cabinet'):
+        where = plans.which_plan_has(db, 'cabinet')
+        return {'url': None, 'has_links': False,
+                'closed': 'QR для отзыва нет в вашем тарифе'
+                          + (f'. Есть в тарифе «{where}»' if where else '')}
     return {'url': f'https://{host}/otzyv/{shop.slug}',
             'has_links': bool(reviews.links_of(account))}

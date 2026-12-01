@@ -105,14 +105,23 @@ def _keep(response: Response, token: str, request: Request):
         path='/m')
 
 
-def _device(request: Request, db: Session, response: Response = None):
-    """Телефон, который уже заходил."""
+def _device(request: Request, db: Session, response: Response = None,
+            features=('master',)):
+    """
+    Телефон, который уже заходил. features — что из тарифа открывает
+    этот запрос: наряд по фото (plates) или кабинет мастера (master).
+    """
     token = _token_of(request)
     device = photos.device_by_token(db, token)
     if device is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                             detail='Телефон не подключён. Отсканируйте QR-код '
                                    'в цеху ещё раз')
+    # Кабинет мастера — по тарифу (30.11.2026)
+    from app.services import plans
+    shop = db.get(Shop, device.shop_id)
+    if shop is not None and not any(plans.has(db, shop.account_id, key) for key in features):
+        plans.require(db, shop.account_id, features[0])
 
     # Заходит — продлеваем. Иначе через год пропуск кончился бы у
     # того, кто пользуется страницей каждый день
@@ -303,7 +312,7 @@ async def arrival_recognize(request: Request, response: Response,
     """
     from fastapi.concurrency import run_in_threadpool
 
-    device = _device(request, db, response)
+    device = _device(request, db, response, features=('plates', 'master'))
     shop = db.query(Shop).filter(Shop.id == device.shop_id).first()
 
     if not shop_settings.arrival_photo_directions(db, shop):
@@ -317,7 +326,11 @@ async def arrival_recognize(request: Request, response: Response,
     except photos.PhotoError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    plate, confidence = await run_in_threadpool(plates.recognize, data)
+    from app.services import plans
+    if plans.has_shop(db, shop, 'plates') or plans.has_shop(db, shop, 'master'):
+        plate, confidence = await run_in_threadpool(plates.recognize, data)
+    else:
+        plate, confidence = None, 0.0
     if plate:
         # Регион не прочитался — дополняем по базе, если машина одна
         plate = arrivals.complete_plate(db, shop, plate)
@@ -349,7 +362,7 @@ async def arrival_recognize(request: Request, response: Response,
 def arrival_hints(payload: dict, request: Request, response: Response,
                   db: Session = Depends(get_db)):
     """«Есть в базе» и «записан на …» для номера, который поправили."""
-    device = _device(request, db, response)
+    device = _device(request, db, response, features=('plates', 'master'))
     shop = db.query(Shop).filter(Shop.id == device.shop_id).first()
     plate = plates.normalize((payload or {}).get('plate'))
     return arrivals.hints(db, shop, plate)
@@ -364,7 +377,7 @@ def arrival_create(payload: dict, request: Request, response: Response,
     Наряд создаёт приёмщик: цех заберёт машину при ближайшем обмене и
     откроет окно создания наряда с номером и снимком.
     """
-    device = _device(request, db, response)
+    device = _device(request, db, response, features=('plates', 'master'))
     shop = db.query(Shop).filter(Shop.id == device.shop_id).first()
     payload = payload or {}
 

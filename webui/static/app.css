@@ -171,3 +171,7 @@ select.field{padding:0 8px}
 .dep-row{cursor:pointer}
 .dep-row:hover td{background:var(--sub)}
 .dep-hist .tone-ok{color:var(--ok-text)} .dep-hist .tone-bad,.dep-hist td.tone-bad{color:var(--bad-text)}
+
+/* Новая версия программы (30.11.2026) */
+.update-strip{flex:none;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 20px;background:var(--sub);border-bottom:1px solid var(--line)}
+.update-strip .muted{flex:1 1 200px}

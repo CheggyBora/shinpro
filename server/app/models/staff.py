@@ -164,6 +164,12 @@ class StaffUser(Base):
     pin_failures = Column(Integer, default=0, nullable=False)
     pin_blocked_at = Column(DateTime, nullable=True)
     phone_verified_at = Column(DateTime, nullable=True)
+    # Вход по почте и паролю (30.11.2026): первый раз — код из письма,
+    # потом свой пароль (app/services/staff_mail_login.py)
+    email = Column(String(200), nullable=True, index=True)
+    password_hash = Column(String(255), nullable=True)
+    password_failures = Column(Integer, default=0, nullable=False, server_default='0')
+    password_set_at = Column(DateTime, nullable=True)
 
     is_active = Column(Boolean, default=True, nullable=False)
 

@@ -1,0 +1,8 @@
+[Unit]
+Description=Сервер по лицензии: обновление с нашего сервера
+After=network-online.target tire-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/tire-src/server/deploy/self_update.sh
+SyslogIdentifier=tire-selfupdate

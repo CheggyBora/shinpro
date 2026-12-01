@@ -76,12 +76,17 @@ ADMIN = host('admin.rif-test.ru')
 EXE = b'MZ' + b'\x90' * (9 * 1024 * 1024)      # 9 МБ — три куска по 4
 
 
+from _signing import sign  # noqa: E402
+
+
 with TestClient(app) as client:
     db = SessionLocal()
     rif, rif_shop, _ = tenancy.create_account(db, 'Шиномонтаж «РИФ»', 'РИФ')
     rif_shop.last_sync_at = shop_now()
     db.commit()
     me = StaffService(db, rif.id).ensure_owner(OWNER, 'Владелец')
+    from _tiers import old_layout
+    old_layout(db)
     StaffService(db, rif.id).set_pin(me, '2580')
     # Второй человек — админ. Не через ensure_owner: тот не заводит
     # второго владельца, когда первый уже есть
@@ -116,7 +121,7 @@ with TestClient(app) as client:
 
     answer = client.post('/platform/accounts', headers=auth, json={
         'name': 'Сеть «Колесо»', 'owner_phone': '+7 916 000-00-12', 'slug': 'koleso',
-        'shop_name': 'Колесо на Ленина', 'paid_until': '2026-11-30'})
+        'shop_name': 'Колесо на Ленина', 'paid_until': '2027-11-30'})
     check('заведён', answer.status_code == 200, answer.text[:300])
     body = answer.json()
     code = body['code']
@@ -129,7 +134,7 @@ with TestClient(app) as client:
     check('адреса koleso. и koleso-admin.',
           account['lk_url'] == 'https://koleso.rif-test.ru'
           and account['admin_url'] == 'https://koleso-admin.rif-test.ru', str(account))
-    check('оплачено до 30.11', account['billing']['paid_until'].startswith('2026-11-30'),
+    check('оплачено до 30.11', account['billing']['paid_until'].startswith('2027-11-30'),
           str(account['billing']))
     db.expire_all()
     koleso = db.query(Account).filter(Account.slug == 'koleso').first()
@@ -175,8 +180,17 @@ with TestClient(app) as client:
     again = client.post('/platform/program/part', headers=auth,
                         params={'upload': start['upload'], 'offset': 0}, content=b'xx')
     check('кусок не по порядку — отказ', again.status_code == 400, again.text)
+    unsigned = client.post('/platform/program/finish', headers=auth,
+                           params={'upload': start['upload'], 'size': len(EXE), 'sig': sign(EXE[:-1])})
+    check('без верной подписи — отказ', unsigned.status_code == 400 and 'Подпись' in unsigned.text, unsigned.text)
+    start = client.post('/platform/program/start', headers=auth).json()
+    offset = 0
+    while offset < len(EXE):
+        offset = client.post('/platform/program/part', headers=auth,
+                             params={'upload': start['upload'], 'offset': offset},
+                             content=EXE[offset:offset + step]).json()['size']
     done = client.post('/platform/program/finish', headers=auth,
-                       params={'upload': start['upload'], 'size': len(EXE)})
+                       params={'upload': start['upload'], 'size': len(EXE), 'sig': sign(EXE)})
     check('принят целиком', done.status_code == 200 and done.json()['size'] == len(EXE), done.text)
 
     start = client.post('/platform/program/start', headers=auth).json()
@@ -193,9 +207,9 @@ with TestClient(app) as client:
     check('чужой путь вместо номера загрузки — отказ', bad_id.status_code == 400, bad_id.text)
 
     answer = client.post('/setup/download', data={'code': code['code']})
-    check('по коду скачивается программа',
+    check('по коду скачивается программа «Заезд»',
           answer.status_code == 200 and answer.content[:2] == b'MZ'
-          and 'TireShop.exe' in answer.headers.get('content-disposition', ''),
+          and 'Zaezd.exe' in answer.headers.get('content-disposition', ''),
           str(answer.status_code))
     answer = client.post('/setup/download', data={'code': '12345678'})
     check('без верного кода — не скачать', answer.status_code == 400 and answer.content[:2] != b'MZ')
@@ -279,7 +293,7 @@ with TestClient(app) as client:
     paid = client.post(f'/platform/accounts/{koleso.id}/pay', headers=auth,
                        json={'amount': 3000, 'months': 1})
     check('оплата продлевает от 30.11',
-          paid.status_code == 200 and paid.json()['billing']['paid_until'].startswith('2026-12-30'),
+          paid.status_code == 200 and paid.json()['billing']['paid_until'].startswith('2027-12-30'),
           paid.text[:200])
     closed = client.post(f'/platform/accounts/{koleso.id}/block', headers=auth, json={'reason': 'тест'})
     check('закрыт', closed.json()['billing']['state'] == 'blocked')
@@ -290,6 +304,15 @@ with TestClient(app) as client:
     own = client.post(f'/platform/accounts/{rif.id}/block', headers=auth, json={})
     check('свою организацию закрыть нельзя', own.status_code == 400, own.text)
 
+    # Тарифы (30.11.2026): заказчик начинает с «Лайт», там одна точка
+    refused = client.post(f'/platform/accounts/{koleso.id}/shops', headers=auth,
+                          json={'name': 'Колесо на Мира'})
+    check('на «Лайт» вторую точку не завести', refused.status_code == 400
+          and 'Лайт' in refused.json()['detail'], refused.text[:200])
+    pro = [p for p in client.get('/platform/plans', headers=auth).json()['plans'] if p['code'] == 'pro'][0]
+    moved = client.post(f'/platform/accounts/{koleso.id}/plan', headers=auth, json={'plan_id': pro['id']})
+    check('перевели на «Про»', moved.status_code == 200
+          and moved.json()['tariff']['plan']['code'] == 'pro', moved.text[:200])
     added = client.post(f'/platform/accounts/{koleso.id}/shops', headers=auth,
                         json={'name': 'Колесо на Мира'})
     check('вторая точка — сразу с кодом',

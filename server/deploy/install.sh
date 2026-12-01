@@ -41,6 +41,17 @@ fi
 
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Сборка «сервер для клиента» (лицензия, единоразовая покупка): код в
+# собранном виде под ту же версию Python, что у нас, — проверяем сразу
+CLIENT_PACKAGE=""
+if [ -f "$SOURCE_DIR/CLIENT_PACKAGE.json" ]; then
+    CLIENT_PACKAGE=1
+    NEED_PY="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["python"])' "$SOURCE_DIR/CLIENT_PACKAGE.json")"
+    HAVE_PY="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    [ "$NEED_PY" = "$HAVE_PY" ] || fail "Сборка для Python $NEED_PY, а здесь $HAVE_PY. Нужна Ubuntu 24.04"
+    CENTRAL_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("central_url",""))' "$SOURCE_DIR/CLIENT_PACKAGE.json")"
+fi
+
 say "Ставим пакеты"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -58,7 +69,7 @@ mkdir -p "$APP_DIR"
 rsync -a --delete \
     --exclude '.git' --exclude '__pycache__' --exclude '*.db' \
     --exclude '.env' --exclude 'venv' \
-    --exclude '/photos/' --exclude '/plate-models/' \
+    --exclude '/photos/' --exclude '/plate-models/' --exclude '/downloads/' \
     "$SOURCE_DIR"/ "$APP_DIR"/
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
@@ -134,6 +145,15 @@ SERVER_CORS_ORIGINS=https://$DOMAIN,https://$ADMIN_DOMAIN
 # Оплата пользования: выключена, пока заказчик один
 SERVER_BILLING_ENFORCE=0
 ENV
+    if [ -n "$CLIENT_PACKAGE" ]; then
+        cat >> "$APP_DIR/.env" <<ENV
+
+# Сервер по лицензии: файл лицензии ставит manage.py license-install,
+# обновления — с нашего сервера (tire-selfupdate, ночью)
+SERVER_LICENSE_FILE=$APP_DIR/downloads/license.json
+SERVER_CENTRAL_URL=$CENTRAL_URL
+ENV
+    fi
     chmod 600 "$APP_DIR/.env"
     chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
 fi
@@ -219,6 +239,21 @@ install -m 644 "$APP_DIR/deploy/tire-notify.service" /etc/systemd/system/tire-no
 install -m 644 "$APP_DIR/deploy/tire-notify.timer" /etc/systemd/system/tire-notify.timer
 systemctl daemon-reload
 systemctl enable --now tire-notify.timer
+
+if [ -n "$CLIENT_PACKAGE" ]; then
+    say "Обновления с нашего сервера"
+    # Код для root — в /opt/tire-src (пишет только root), как при раскатке
+    mkdir -p /opt/tire-src
+    rm -rf /opt/tire-src/server
+    cp -a "$SOURCE_DIR" /opt/tire-src/server
+    chown -R root:root /opt/tire-src/server
+    install -m 644 "$APP_DIR/deploy/tire-selfupdate.service" /etc/systemd/system/tire-selfupdate.service
+    install -m 644 "$APP_DIR/deploy/tire-selfupdate.timer" /etc/systemd/system/tire-selfupdate.timer
+    systemctl daemon-reload
+    systemctl enable --now tire-selfupdate.timer
+    echo "Ключ этого сервера для лицензии:"
+    sudo -u "$APP_USER" bash -c "cd '$APP_DIR' && set -a && . ./.env && set +a && ./venv/bin/python manage.py plan-key"
+fi
 
 say "Сеть"
 ufw allow OpenSSH >/dev/null 2>&1 || true

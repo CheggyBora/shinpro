@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime, timedelta
 
 import jwt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -181,6 +181,36 @@ def check_paid(db, account_id):
                'Цех работает как обычно, а онлайн откроется после оплаты')
 
 
+def need(feature, skip=()):
+    """
+    Зависимость для разделов дашборда: функция есть в тарифе организации.
+
+    Проверяется на сервере, а не только прятанием вкладки: спрятанный
+    раздел обходится прямым запросом (решение владельца 30.11.2026).
+    """
+    def check(request: Request, authorization: str = Header(default=''),
+              db: Session = Depends(get_db)):
+        # Общее для всего дашборда (список точек, рабочий день) и снимки по
+        # подписанной ссылке — без тарифа. «/…/» в конце — всё, что под ним
+        path = request.url.path
+        if any(path == s or (s.endswith('/') and path.startswith(s)) for s in skip):
+            return None
+        staff = current_staff(authorization, db)
+        from app.services import plans
+        plans.require(db, staff.account_id, feature)
+        return staff
+
+    return check
+
+
+def client_feature(db, account_id):
+    """Кабинет клиента: открыт, если в тарифе кабинет или онлайн-запись."""
+    from app.services import plans
+    if plans.has(db, account_id, 'cabinet') or plans.has(db, account_id, 'booking'):
+        return
+    plans.require(db, account_id, 'cabinet')
+
+
 def current_client(authorization: str = Header(default=''),
                    db: Session = Depends(get_db)):
     """Клиент, приславший запрос. Без действующего токена — отказ."""
@@ -203,10 +233,33 @@ def current_client(authorization: str = Header(default=''),
                             detail='Доступ закрыт, обратитесь в шиномонтаж')
 
     check_paid(db, client.account_id)
+    client_feature(db, client.account_id)
 
     client.last_seen_at = shop_now()
     db.commit()
     return client
+
+
+def create_signup_token(email, minutes=60):
+    """
+    Пропуск на второй шаг регистрации на сайте (30.11.2026): почта
+    подтверждена кодом из письма. Ни в кабинет, ни в дашборд не пускает.
+    """
+    payload = {'sub': email, 'kind': 'org_signup',
+               'exp': datetime.utcnow() + timedelta(minutes=minutes),
+               'iat': datetime.utcnow()}
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
+
+
+def signup_email(token):
+    """Почта из пропуска регистрации или None."""
+    try:
+        payload = jwt.decode(token or '', settings.SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    if payload.get('kind') != 'org_signup' or not payload.get('sub'):
+        return None
+    return payload['sub']
 
 
 def create_staff_token(staff):

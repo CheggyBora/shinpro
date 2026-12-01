@@ -318,7 +318,9 @@ class OrderPaymentMixin:
         # Отзыв — только с пометкой (решение владельца 13.11.2026): клиенту,
         # подключённому к кабинету или боту, придут ссылки на карты и сайт
         review_var = tk.BooleanVar(value=False)
-        if self.order.client_id:
+        from services import tariff
+        review_on = tariff.allowed(self.db, 'cabinet')
+        if self.order.client_id and review_on:
             ttk.Checkbutton(content, text="Предложить оставить отзыв (через час — в кабинет клиента)",
                             variable=review_var).pack(anchor='w', pady=(4, 0))
         button_frame = ttk.Frame(content, style='White.TFrame')
@@ -330,6 +332,7 @@ class OrderPaymentMixin:
         # QR для отзыва (решение владельца 13.11.2026): показать клиенту на
         # экране — он сканирует и оставляет отзыв на картах или сайте
         from ui.review_qr import show as show_review_qr
-        styles.create_button(content, "QR для отзыва — показать клиенту",
-                             lambda: show_review_qr(dialog, self.db),
-                             'Secondary.TButton').pack(fill='x', pady=(8, 0))
+        if review_on:
+            styles.create_button(content, "QR для отзыва — показать клиенту",
+                                 lambda: show_review_qr(dialog, self.db),
+                                 'Secondary.TButton').pack(fill='x', pady=(8, 0))

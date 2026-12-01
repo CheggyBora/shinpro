@@ -42,6 +42,45 @@ FAILS_PER_ADDRESS = 10
 FAILS_TOTAL = 300
 
 PROGRAM_FILE = 'TireShop.exe'
+# Под этим именем программу скачивает человек (страница setup.) — «Заезд»
+DOWNLOAD_NAME = 'Zaezd.exe'
+# Новая версия до выпуска всем: её получают только точки «на пробу»
+NEXT_FILE = 'TireShop-next.exe'
+RELEASE_FILE = 'release.json'
+# Открытая половина ключа подписи версий (tools/release_key.py). Без
+# подписи этим ключом новую версию не загрузить: войди кто-то в
+# «Заказчики» под владельцем — подменить программу точкам он не сможет
+RELEASE_KEY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'release_key.pub')
+SIGN_PREFIX = b'tireshop-release:'
+
+
+def check_signature(sha256_hex, signature_text):
+    """
+    Подписан ли файл ключом сборки. Подпись — «версия:подпись»
+    (tools/release_key.py). Возвращает номер версии; ошибка —
+    OnboardingError с понятным текстом.
+    """
+    import base64
+    version, _, signature_b64 = (signature_text or '').strip().partition(':')
+    if not version.isdigit() or not signature_b64:
+        raise OnboardingError('Нет подписи версии. Подпишите сборку: tools/release_key.py sign '
+                              'dist/TireShop.exe и выберите .exe вместе с .sig')
+    try:
+        with open(RELEASE_KEY_FILE, encoding='ascii') as file:
+            public = base64.b64decode(file.read().strip())
+    except (OSError, ValueError):
+        raise OnboardingError('На сервере нет ключа подписи — загрузка закрыта')
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        Ed25519PublicKey.from_public_bytes(public).verify(
+            base64.b64decode(signature_b64, validate=True),
+            SIGN_PREFIX + f'{int(version)}:{sha256_hex}'.encode('ascii'))
+    except (InvalidSignature, ValueError, TypeError):
+        raise OnboardingError('Подпись не подходит к этому файлу. Подпишите сборку: '
+                              'tools/release_key.py sign dist/TireShop.exe и выберите .exe вместе с .sig')
+    return int(version)
 # Больше — это не наша программа: сейчас она весит около 40 МБ
 PROGRAM_MAX_BYTES = 200 * 1024 * 1024
 PART_MAX_BYTES = 4 * 1024 * 1024
@@ -316,7 +355,8 @@ def check_slug(db, slug):
     slug = (slug or '').strip().lower()
     if not _SLUG_RE.match(slug):
         raise OnboardingError('Короткое имя: латинские буквы, цифры и дефис. Пример: koleso')
-    if not tenancy._slug_fits_address(slug):
+    if not tenancy._slug_fits_address(slug) or slug.startswith('xn--') \
+            or slug == os.environ.get('SERVER_HOME_ACCOUNT', '').strip().lower():
         raise OnboardingError('Это имя занято под служебный адрес, выберите другое')
     if slug in tenancy.taken_slugs(db):
         raise OnboardingError('Это имя уже занято')
@@ -329,6 +369,9 @@ def create_customer(db, name, owner_phone, slug=None, shop_name=None,
     Новая организация: первая точка без ключа (ключ даст код), владелец
     для входа в дашборд и код подключения. Возвращает (аккаунт, точка, код).
     """
+    from app.services import license
+    if license.mode():
+        raise OnboardingError('Сервер работает по лицензии одной организации — заказчиков на нём нет')
     name = re.sub(r'\s+', ' ', name or '').strip()
     if not name:
         raise OnboardingError('Впишите название')
@@ -340,7 +383,10 @@ def create_customer(db, name, owner_phone, slug=None, shop_name=None,
     from app.services.staff_service import StaffService
 
     account, shop, _key = tenancy.create_account(db, name[:200], (shop_name or name)[:200],
-                                                 slug=wanted)
+                                                 slug=wanted, own=False)
+    # Заказчик начинает с бесплатного тарифа (решение владельца 30.11.2026)
+    from app.services import plans
+    account.tariff = plans.lite(db)
     # Ключа нет ни у кого: его получит программа по коду
     shop.sync_key_hash = None
     shop.sync_key_set_at = None
@@ -359,6 +405,11 @@ def add_point(db, account, name, staff_id=None):
     name = re.sub(r'\s+', ' ', name or '').strip()
     if not name:
         raise OnboardingError('Впишите название точки')
+    from app.services import plans
+    try:
+        plans.check_new_shop(db, account)
+    except plans.PlanError as e:
+        raise OnboardingError(str(e))
     shop, _key = tenancy.add_shop(db, account, name[:200])
     shop.sync_key_hash = None
     shop.sync_key_set_at = None
@@ -383,7 +434,35 @@ def point_out(db, shop):
         # Копия базы цеха на сервере (13.11.2026): когда пришла последняя
         'backup_at': shop_settings.get(db, 'backup_last_at', shop=shop),
         'code': code_out(db, shop, row),
+        'version': version_of(db, shop),
     }
+
+
+TOPUP_KEY = 'platform_topup_note'
+
+
+def topup_note(db):
+    """Как заказчику пополнить баланс — пишет владелец сервера."""
+    home = tenancy.home_account(db)
+    shop = home.shops[0] if home is not None and home.shops else None
+    return shop_settings.get(db, TOPUP_KEY, shop=shop) if shop is not None else ''
+
+
+def set_topup_note(db, text):
+    home = tenancy.home_account(db)
+    if home is None or not home.shops:
+        raise OnboardingError('Нет своей организации на сервере')
+    shop_settings.set_value(db, TOPUP_KEY, (text or '').strip()[:1000], shop=home.shops[0])
+
+
+def _tariff_out(db, account):
+    from app.services import plans
+    return plans.account_plan_out(db, account, with_moves=True)
+
+
+def _signup_address(db, account):
+    shops = sorted(account.shops, key=lambda row: row.id)
+    return shop_settings.get(db, 'signup_address', shop=shops[0]) if shops else None
 
 
 def account_out(db, account):
@@ -402,7 +481,13 @@ def account_out(db, account):
         'lk_url': places.get(ROLE_LK),
         'admin_url': places.get(ROLE_ADMIN),
         'owners': [format_phone(person.phone) for person in owners(db, account)],
+        # Регистрация на сайте (30.11.2026): почта и адрес точки
+        'email': account.email,
+        'address': _signup_address(db, account),
+        'site_url': account.site_url,
         'shops': [point_out(db, shop) for shop in sorted(account.shops, key=lambda s: s.id)],
+        # Тариф и баланс (30.11.2026)
+        'tariff': _tariff_out(db, account),
         'payments': [{
             'amount': payment.amount,
             'paid_at': payment.paid_at.isoformat(),
@@ -429,7 +514,14 @@ def program_path():
 
 
 def program_info():
-    path = program_path()
+    return _file_info(program_path())
+
+
+def next_path():
+    return os.path.join(_dir(), NEXT_FILE)
+
+
+def _file_info(path):
     if not os.path.isfile(path):
         return {'exists': False}
     meta = {}
@@ -443,6 +535,9 @@ def program_info():
         'size': os.path.getsize(path),
         'uploaded_at': meta.get('uploaded_at'),
         'sha256': meta.get('sha256'),
+        'note': meta.get('note') or '',
+        'sig': meta.get('sig') or '',
+        'version': meta.get('version') or 0,
     }
 
 
@@ -490,7 +585,7 @@ def add_part(upload_id, offset, data):
     return size + len(data)
 
 
-def finish_upload(upload_id, size):
+def finish_upload(upload_id, size, note='', signature=''):
     path = _part_path(upload_id)
     if not os.path.isfile(path):
         raise OnboardingError('Загрузка не найдена, начните заново')
@@ -509,9 +604,108 @@ def finish_upload(upload_id, size):
     if head != b'MZ':
         os.remove(path)
         raise OnboardingError('Это не программа Windows (.exe)')
+    try:
+        version = check_signature(digest.hexdigest(), signature)
+        # Версия должна быть новее той, что у всех: иначе это откат
+        current = program_info()
+        if current.get('exists') and version <= int(current.get('version') or 0):
+            raise OnboardingError('Эта версия не новее той, что уже у точек. Соберите и подпишите новую')
+    except OnboardingError:
+        os.remove(path)
+        raise
 
-    os.replace(path, program_path())
-    with open(program_path() + '.json', 'w', encoding='utf-8') as file:
-        json.dump({'uploaded_at': shop_now().isoformat(),
-                   'sha256': digest.hexdigest()}, file)
-    return program_info()
+    # Первая версия — сразу всем (точкам больше нечего скачать). Дальше
+    # новая ложится рядом и ждёт: сначала на пробу одной точке, потом всем
+    target = next_path() if os.path.isfile(program_path()) else program_path()
+    os.replace(path, target)
+    with open(target + '.json', 'w', encoding='utf-8') as file:
+        json.dump({'uploaded_at': shop_now().isoformat(), 'sha256': digest.hexdigest(),
+                   'note': (note or '').strip()[:300], 'sig': (signature or '').strip(),
+                   'version': version}, file)
+    if target == next_path():
+        _save_release({'pilot': []})
+    return release_state()
+
+
+# ----------------------------------------------------------------------
+# Выпуск новой версии: на пробу → всем (решение владельца 30.11.2026)
+# ----------------------------------------------------------------------
+
+def _release():
+    try:
+        with open(os.path.join(_dir(), RELEASE_FILE), encoding='utf-8') as file:
+            data = json.load(file)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_release(data):
+    os.makedirs(_dir(), exist_ok=True)
+    with open(os.path.join(_dir(), RELEASE_FILE), 'w', encoding='utf-8') as file:
+        json.dump(data, file)
+
+
+def release_state():
+    nxt = _file_info(next_path())
+    return {**program_info(), 'next': nxt if nxt.get('exists') else None,
+            'pilot': [int(x) for x in _release().get('pilot', []) if str(x).isdigit()]}
+
+
+def set_pilot(shop_ids):
+    if not os.path.isfile(next_path()):
+        raise OnboardingError('Новой версии нет — сначала загрузите её')
+    _save_release({'pilot': sorted({int(x) for x in shop_ids or []})})
+    return release_state()
+
+
+def release_next():
+    """Новая версия — всем: она становится той, что скачивают и ставят."""
+    if not os.path.isfile(next_path()):
+        raise OnboardingError('Новой версии нет')
+    os.replace(next_path(), program_path())
+    if os.path.isfile(next_path() + '.json'):
+        os.replace(next_path() + '.json', program_path() + '.json')
+    _save_release({'pilot': []})
+    return release_state()
+
+
+def drop_next():
+    for path in (next_path(), next_path() + '.json'):
+        if os.path.isfile(path):
+            os.remove(path)
+    _save_release({'pilot': []})
+    return release_state()
+
+
+def program_for(shop):
+    """Какую версию ставить этой точке: (путь, сведения) или (None, None)."""
+    nxt = _file_info(next_path())
+    if nxt.get('exists') and shop is not None and shop.id in release_state()['pilot']:
+        return next_path(), nxt
+    main = program_info()
+    if main.get('exists'):
+        return program_path(), main
+    return None, None
+
+
+def note_version(db, shop, sha):
+    """Программа сказала, какая версия у неё стоит."""
+    sha = (sha or '').strip().lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', sha):
+        return
+    if shop_settings.get(db, 'program_sha', shop=shop) != sha:
+        shop_settings.set_value(db, 'program_sha', sha, shop=shop)
+
+
+def version_of(db, shop):
+    """Для «Заказчиков»: какая версия стоит у точки."""
+    sha = shop_settings.get(db, 'program_sha', shop=shop)
+    if not sha:
+        return None
+    state = release_state()
+    if state.get('sha256') == sha:
+        return 'последняя'
+    if state.get('next') and state['next'].get('sha256') == sha:
+        return 'новая, на пробе'
+    return 'старая'
