@@ -278,6 +278,15 @@ def set_car(order_id, body):
         db.close()
 
 
+def car_models(brand):
+    from services import car_catalog
+    db = _db()
+    try:
+        return {'models': car_catalog.models(db, brand or '')}
+    finally:
+        db.close()
+
+
 def car_brands():
     from services.order_service import OrderService
     db = _db()

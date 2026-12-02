@@ -739,6 +739,27 @@ function moreButton(o) {
 }
 document.addEventListener('click', () => { for (const m of document.querySelectorAll('.o-menu')) m.hidden = true; });
 
+// Модели выбранной марки — подсказкой в поле «Модель» (справочник + вписанные раньше)
+function modelHints(brand, model) {
+  const id = 'models-' + Math.random().toString(36).slice(2);
+  const list = h('datalist', {id});
+  model.setAttribute('list', id);
+  let last = null, timer = null;
+  const load = async () => {
+    const b = brand.value.trim();
+    if (b === last) return;
+    last = b;
+    if (!b) { list.replaceChildren(); return; }
+    const res = await api('GET', `/api/orders/models?brand=${enc(b)}`).catch(() => null);
+    if (res && brand.value.trim() === b) list.replaceChildren(...res.models.map((m) => h('option', {value: m})));
+  };
+  brand.addEventListener('change', load);
+  brand.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
+  model.addEventListener('focus', load);
+  load();
+  return list;
+}
+
 // Марка и модель машины из открытого наряда (02.12.2026)
 async function carDialog(o) {
   const res = await act(() => api('GET', '/api/orders/brands'));
@@ -755,8 +776,8 @@ async function carDialog(o) {
     if (data && data.id) closeModal();
   }},
   h('label', {}, 'Марка'), brand, h('label', {}, 'Модель'), model,
-  h('datalist', {id: list}, ((res && res.brands) || []).map((b) => h('option', {value: b}))),
-  h('p', {class: 'muted small full', style: 'margin:0'}, 'Марку и модель запомним за машиной — в следующий раз подставятся сами. Стереть марку — убрать обе.'),
+  h('datalist', {id: list}, ((res && res.brands) || []).map((b) => h('option', {value: b}))), modelHints(brand, model),
+  h('p', {class: 'muted small full', style: 'margin:0'}, 'Начните печатать — выберите из списка. Нет в списке — впишите сами, запомним. Стереть марку — убрать обе.'),
   save);
   win(`Марка и модель · ${o.plate}`, form, 'mid');
   brand.focus();
@@ -1077,13 +1098,13 @@ async function createDialog(plate, arrivalId) {
   form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, 'Тип транспорта'), vehicle);
   // Марка и модель — по желанию (02.12.2026): добавили — марка обязательна
   const brandList = 'brands-' + Date.now();
-  const brand = h('input', {class: 'field', value: f.brand || '', maxlength: 40, list: brandList, placeholder: 'Например, BMW', 'aria-label': 'Марка'});
-  const model = h('input', {class: 'field', value: f.model || '', maxlength: 60, placeholder: 'Например, X6 — можно не писать', 'aria-label': 'Модель'});
+  const brand = h('input', {class: 'field', value: f.brand || '', maxlength: 40, list: brandList, placeholder: 'Начните печатать: «то» — Toyota', 'aria-label': 'Марка'});
+  const model = h('input', {class: 'field', value: f.model || '', maxlength: 60, placeholder: 'Выберите или впишите — можно не писать', 'aria-label': 'Модель'});
   let brandOn = !!f.brand;
   // display:contents — поля встают в общую сетку окна, ровно под остальными
   const brandBox = h('div', {hidden: !brandOn, style: 'display:contents'},
     h('label', {}, 'Марка'), brand, h('label', {}, 'Модель'), model,
-    h('datalist', {id: brandList}, (f.brands || []).map((b) => h('option', {value: b}))));
+    h('datalist', {id: brandList}, (f.brands || []).map((b) => h('option', {value: b}))), modelHints(brand, model));
   const brandLink = h('button', {type: 'button', class: 'link full', hidden: brandOn, style: 'justify-self:start',
     onclick: () => { brandOn = true; brandBox.hidden = false; brandLink.hidden = true; brand.focus(); }}, '+ Марка и модель');
   form.append(brandLink, brandBox);

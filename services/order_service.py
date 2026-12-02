@@ -467,11 +467,17 @@ class OrderService:
         model = _re.sub(r'\s+', ' ', str(model or '')).strip()[:60]
         if not brand and model:
             raise ValueError("Впишите марку машины — модель без марки не сохранить")
+        if brand:
+            from services.car_catalog import canonical_brand
+            brand = canonical_brand(brand)
         car.brand = brand or None
         car.model = model or None
 
     def car_brands(self, limit=60):
-        """Подсказка марок: уже встречавшиеся у машин и самые частые."""
+        """Марки для поиска: ваши и из справочника (services/car_catalog)."""
+        from services import car_catalog
+        if car_catalog.catalog():
+            return car_catalog.brands(self.db)
         from sqlalchemy import func
         seen = [b for (b,) in self.db.query(Car.brand).filter(Car.brand.isnot(None))
                 .group_by(Car.brand).order_by(func.count(Car.id).desc()).limit(limit).all()]
