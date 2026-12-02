@@ -255,6 +255,27 @@ def client_pick(client_id, plate):
         db.close()
 
 
+def set_client(order_id, body):
+    """«+ Клиент» / «Сменить клиента» в открытом наряде (02.12.2026)."""
+    _need_clients()
+    from services.order_service import OrderService
+    from webui.api import _order_json, _order
+    db = _db()
+    try:
+        cid = body.get('client_id')
+        cid = int(cid) if str(cid or '').isdigit() else None
+        try:
+            order = OrderService(db).set_client(_int(order_id, 'Наряд'), client_id=cid,
+                                                name=body.get('name'), phone=body.get('phone'))
+        except ValueError as e:
+            db.rollback()
+            raise ApiError(str(e))
+        db.refresh(order)
+        return _order_json(db, order)
+    finally:
+        db.close()
+
+
 def create(body):
     """«Создать наряд» — те же проверки и шаги, что в create_new_order старого экрана."""
     from models import Client

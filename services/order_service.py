@@ -455,6 +455,37 @@ class OrderService:
             self.db.rollback()
             raise
     
+    def set_client(self, order_id, client_id=None, name=None, phone=None):
+        """
+        Прикрепить клиента к уже открытому наряду (решение владельца 02.12.2026):
+        выбранного (client_id) или по телефону/имени — найдём или заведём.
+        Машина закрепляется за ним, если ещё ничья; автоскидка — как при
+        создании наряда (известны имя и телефон).
+        """
+        order = self.db.query(WorkOrder).filter(WorkOrder.id == order_id).first()
+        if order is None or order.is_deleted:
+            raise ValueError("Наряд не найден")
+        if order.status == 'paid':
+            raise ValueError("Наряд уже оплачен — клиента не поменять")
+        if client_id is not None:
+            client = self.db.query(Client).filter(Client.id == client_id).first()
+            if client is None:
+                raise ValueError("Клиент не найден")
+        else:
+            name = (name or '').strip() or None
+            phone = (phone or '').strip() or None
+            if not phone and not name:
+                raise ValueError("Впишите телефон или имя клиента")
+            client, _ = self.client_service.get_or_create(name=name, phone=phone)
+        order.client_id = client.id
+        car = order.car
+        if car is not None and car.client_id is None:
+            car.client_id = client.id
+        order.auto_discount = bool(client.name and client.phone)
+        self._apply_order_discounts(order)
+        self.db.commit()
+        return order
+
     def _apply_order_discounts(self, order):
         """
         Пересчитать скидку по всем позициям наряда.

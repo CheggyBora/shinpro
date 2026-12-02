@@ -261,7 +261,9 @@ function drawHead(o) {
     o.warranty ? h('span', {class: 'pill warn'}, o.warranty) : null,
     h('div', {class: 'right'},
       o.client ? h('button', {type: 'button', class: 'btn', title: 'Карточка клиента: телефон, машины, история',
-        onclick: () => go('clients', `client=${o.client.id}`)}, 'Клиент') : null,
+        onclick: () => go('clients', `client=${o.client.id}`)}, 'Клиент')
+        : (o.paid ? null : h('button', {type: 'button', class: 'btn', title: 'Прикрепить клиента к наряду',
+          onclick: () => clientDialog(o)}, '+ Клиент')),
       moreButton(o)));
   head.append(row);
   if (o.client) {
@@ -717,6 +719,7 @@ function moreButton(o) {
     onclick: () => { menu.hidden = true; fn(); }}, text);
   const items = [];
   if (o.client) items.push(item('Сообщить, что готово', () => tellReady(o)), item('Фото от мастеров', () => photosDialog(o)));
+  if (o.client && !o.paid) items.push(item('Сменить клиента', () => clientDialog(o)));
   items.push(item('Всё по машине', () => go('calendar', `open=car-${enc(o.plate)}`)));
   if (o.directions.includes('tire')) {
     items.push(h('hr'), item('Принять на хранение', () => go('storage', `order=${o.id}`)));
@@ -733,6 +736,54 @@ function moreButton(o) {
   return h('div', {class: 'more'}, button, menu);
 }
 document.addEventListener('click', () => { for (const m of document.querySelectorAll('.o-menu')) m.hidden = true; });
+
+// Клиент к уже открытому наряду (02.12.2026): телефон и имя — найдём или
+// заведём; «Найти» — по телефону, имени, номеру машины
+function clientDialog(o) {
+  let picked = null;
+  const phone = h('input', {class: 'field', inputmode: 'tel', placeholder: '+7…', 'aria-label': 'Телефон клиента'});
+  const name = h('input', {class: 'field', maxlength: 200, 'aria-label': 'Имя клиента'});
+  const status = h('span', {class: 'muted small'});
+  const show = (c) => {
+    picked = c && c.known && c.id ? c.id : null;
+    if (c && c.phone && !phone.value.trim()) phone.value = c.phone;
+    if (c && c.name && !name.value.trim()) name.value = c.name;
+    status.textContent = c ? (c.status || '') : '';
+    status.classList.toggle('ok', !!(c && c.known));
+  };
+  phone.addEventListener('change', async () => {
+    picked = null;
+    const c = await act(() => api('GET', `/api/orders/client?phone=${enc(phone.value)}&plate=${enc(o.plate)}`));
+    if (c) { name.value = c.known ? (c.name || name.value) : name.value; show(c); }
+  });
+  const query = h('input', {class: 'field', placeholder: 'Телефон, имя или номер машины', 'aria-label': 'Найти клиента'});
+  const found = h('div', {class: 'pick-list small-list'});
+  const doSearch = async () => {
+    const res = await act(() => api('GET', `/api/orders/clients?q=${enc(query.value)}&plate=${enc(o.plate)}`));
+    if (!res) return;
+    found.replaceChildren(...(res.rows.length ? res.rows.map((r) => h('button', {type: 'button', class: 'opt',
+      onclick: () => { phone.value = r.phone === '—' ? '' : r.phone; name.value = r.name === 'без имени' ? '' : r.name;
+        picked = r.id; status.textContent = 'Выбран: ' + r.name; status.classList.add('ok'); found.replaceChildren(); }},
+      h('span', {class: 'grow'}, h('b', {}, r.name), ' · ' + r.phone), h('span', {class: 'r muted small'}, r.plates)))
+      : [h('p', {class: 'muted small', style: 'margin:0'}, res.state)]));
+  };
+  query.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+  name.addEventListener('input', () => { picked = null; });
+  const save = h('button', {type: 'submit', class: 'btn lg accent wide full'}, o.client ? 'Сменить клиента' : 'Прикрепить клиента');
+  const form = h('form', {class: 'form create-form', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    if (!picked && !phone.value.trim() && !name.value.trim()) { toast('Впишите телефон или найдите клиента', true); phone.focus(); return; }
+    save.disabled = true;
+    const data = await refreshAfter(api('POST', `/api/order/${o.id}/client`,
+      picked ? {client_id: picked} : {phone: phone.value, name: name.value}));
+    save.disabled = false;
+    if (data && data.id) { closeModal(); toast('Клиент в наряде'); }
+  }},
+  h('div', {class: 'full search-box'}, h('div', {class: 'row'}, query, h('button', {type: 'button', class: 'btn', onclick: doSearch}, 'Найти')), found),
+  h('label', {}, 'Телефон'), phone, h('label', {}, 'Имя'), name, h('div', {class: 'full'}, status), save);
+  win(`${o.client ? 'Сменить клиента' : 'Клиент'} · ${o.plate}`, form, 'mid');
+  query.focus();
+}
 
 function orderFromWarehouse(o) {
   if (o.stored.length === 1) { go('storage', `call=${o.stored[0].id}`); return; }

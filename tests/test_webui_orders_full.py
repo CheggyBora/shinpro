@@ -345,5 +345,24 @@ db.close()
 code, order = call('GET', f'/api/order/{BARE}')
 check('начатый наряд без поста открывается', code == 200 and order.get('id') == BARE, str(order)[:200])
 
+# Клиент к уже открытому наряду (02.12.2026)
+check('наряд создан без клиента', order.get('client') is None)
+code, res = call('POST', f'/api/order/{BARE}/client', {})
+check('пусто — понятный отказ', code == 400 and 'телефон' in res.get('error', '').lower(), str(res))
+code, order = call('POST', f'/api/order/{BARE}/client', {'phone': '+7 999 555-44-33', 'name': 'Пётр Смирнов'})
+check('клиент прикреплён по телефону и имени', code == 200 and order['client'] and order['client']['name'] == 'Пётр Смирнов',
+      str(order.get('client')))
+db = SessionLocal()
+bare = db.get(WorkOrder, BARE)
+check('машина закреплена за клиентом, автоскидка', bare.car.client_id == bare.client_id and bare.auto_discount)
+other = OrderService(db).client_service.get_or_create(name='Анна', phone='+79995554400')[0]
+OTHER = other.id
+db.commit()
+db.close()
+code, order = call('POST', f'/api/order/{BARE}/client', {'client_id': OTHER})
+check('сменили клиента выбором из поиска', code == 200 and order['client']['id'] == OTHER, str(order.get('client')))
+code, res = call('POST', f'/api/order/{OID}/client', {'client_id': OTHER})
+check('к оплаченному наряду клиента не прикрепить', code == 400 and 'оплачен' in res.get('error', ''), str(res))
+
 server.stop()
 finish()
