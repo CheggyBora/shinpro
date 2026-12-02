@@ -779,8 +779,8 @@ def _telegram(db):
                         'ok': bool(telegram.chat_of(party.telegram)),
                         'state': ('✓ подключён — задачи придут лично' if telegram.chat_of(party.telegram)
                                   else '✗ ещё не нажал «Старт» — отправьте ему «Ссылку на бота»')})
-    bot = telegram.org_bot()
-    return {'bot': bot,
+    bot = telegram.bot_name()
+    return {'bot': bot, 'bot_local': bool(telegram.local_bot()) and not telegram.org_bot(),
             'people': [{'index': i, 'name': r.name or '—', 'nick': ('@' + r.username) if r.username else '—',
                         'gets': what(r.chat_id), 'chat': r.chat_id, 'title': r.title,
                         'raw_name': r.name} for i, r in enumerate(recipients)],
@@ -1610,7 +1610,7 @@ def tg_fetch(key):
 
     def work(db):
         telegram = TelegramService(db)
-        if not telegram.org_bot():
+        if not telegram.bot_name():
             raise _no_bot()
         try:
             added, seen = telegram.fetch_people()
@@ -1632,7 +1632,7 @@ def tg_link(key):
 
     def work(db):
         telegram = TelegramService(db)
-        if not telegram.org_bot():
+        if not telegram.bot_name():
             raise _no_bot()
         try:
             link = telegram.bot_link()
@@ -1735,15 +1735,28 @@ def tg_connect(key, body):
         if not token:
             return {'ok': False, 'message': 'Вставьте токен от @BotFather — длинная строка вида 123456:ABC…'}
         sync = SyncService(db)
-        if not sync.is_enabled():
-            return {'ok': False, 'message': 'Программа не на связи с сервером — бот живёт на сервере. '
-                                            'Сначала «Связь с сервером».'}
+        problem = None
+        if sync.is_enabled():
+            try:
+                answer = sync.connect_bot(token)
+                return {'ok': True, 'message': f"✓ Бот @{answer.get('username') or '—'} подключён на сервере. Дальше — "
+                                               f"«2. Люди»: «Ссылка на бота» → человек жмёт «Старт» → «Обновить список»."}
+            except SyncError as e:
+                problem = _scrub(e, token)
+                # Сервер ответил, что токен неверный, — отсюда тоже не выйдет
+                if 'Unauthorized' in problem or 'Not Found' in problem:
+                    return {'ok': False, 'message': 'Телеграм не принял токен — проверьте, что скопировали его целиком'}
+        # Сервер не достаёт до Telegram (или нет связи) — бот работает прямо
+        # из программы на этом компьютере (02.12.2026)
+        from services import TelegramService, TelegramError
         try:
-            answer = sync.connect_bot(token)
-        except SyncError as e:
-            return {'ok': False, 'message': _scrub(e, token)}
-        return {'ok': True, 'message': f"✓ Бот @{answer.get('username') or '—'} подключён. Дальше — «2. Люди»: "
-                                       f"«Ссылка на бота» → человек жмёт «Старт» → «Обновить список»."}
+            name = TelegramService(db).connect_local(token)
+        except TelegramError as e:
+            return {'ok': False, 'message': 'Не удалось подключить бота: ' + _scrub(e, token)
+                                            + (f' (сервер: {problem})' if problem else '')}
+        return {'ok': True, 'message': f'✓ Бот @{name} подключён к программе на этом компьютере: сервер не достаёт до '
+                                       f'Telegram, поэтому сообщения уходят отсюда, пока программа открыта. Дальше — '
+                                       f'«2. Люди»: «Ссылка на бота» → человек жмёт «Старт» → «Обновить список».'}
     return _run(key, work)
 
 
@@ -1751,6 +1764,11 @@ def tg_disconnect(key):
     from services.sync_service import SyncService, SyncError
 
     def work(db):
+        from services import TelegramService
+        telegram = TelegramService(db)
+        if telegram.local_bot() and not telegram.org_bot():
+            telegram.disconnect_local()
+            return {'ok': True, 'message': 'Бот отключён. Сообщения в Telegram не уходят, пока не подключите снова.'}
         sync = SyncService(db)
         try:
             sync.disconnect_bot()
@@ -1765,7 +1783,7 @@ def tg_test(key):
 
     def work(db):
         telegram = TelegramService(db)
-        if not telegram.org_bot():
+        if not telegram.bot_name():
             # Бота ещё нет — попросим сервер об обмене: вдруг его только подключили
             _nudge('проверка бота')
             return {'ok': False, 'message': 'Бот не подключён. Вставьте токен от @BotFather выше и нажмите '

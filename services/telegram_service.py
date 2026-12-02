@@ -42,6 +42,9 @@ STAFF_REPORTS_KEY = 'telegram_staff_reports'
 # программа телеграм не опрашивает: сообщения забирает сервер
 ORG_BOT_KEY = 'telegram_org_bot'
 SERVER_PEOPLE_KEY = 'telegram_server_people'
+# Бот прямо из программы (02.12.2026): сервер не достаёт до Telegram —
+# программа сама спрашивает бота и сама шлёт, пока она открыта
+LOCAL_BOT_KEY = 'telegram_local_bot'
 
 
 class TelegramError(Exception):
@@ -342,6 +345,43 @@ class TelegramService:
             return
         self._settings().set(TOKEN_KEY, (token or '').strip())
 
+    def local_bot(self):
+        """Имя бота, подключённого прямо к программе; иначе пусто."""
+        return (self._settings().get(LOCAL_BOT_KEY, '') or '').strip()
+
+    def bot_name(self):
+        """Бот есть — на сервере или в программе: его имя."""
+        return self.org_bot() or self.local_bot()
+
+    def connect_local(self, token):
+        """
+        Подключить бота к программе на этом компьютере: проверить токен у
+        телеграма отсюда и запомнить. Не вышло — как было.
+        """
+        settings = self._settings()
+        before = settings.get(TOKEN_KEY, '') or ''
+        settings.set(TOKEN_KEY, (token or '').strip())
+        try:
+            who = self._call('getMe', {}) or {}
+            try:
+                # Вебхук от прежних попыток мешал бы спрашивать бота отсюда
+                self._call('deleteWebhook', {'drop_pending_updates': 'false'})
+            except TelegramError:
+                pass
+        except TelegramError:
+            settings.set(TOKEN_KEY, before)
+            raise
+        name = who.get('username') or 'бот'
+        settings.set(LOCAL_BOT_KEY, name, commit=False)
+        settings.set(OFFSET_KEY, 0, commit=False)
+        self.db.commit()
+        return name
+
+    def disconnect_local(self):
+        settings = self._settings()
+        settings.set(LOCAL_BOT_KEY, '', commit=False)
+        settings.set(TOKEN_KEY, '')
+
     def org_bot(self):
         """Имя бота организации на сервере, если он там; иначе пусто."""
         return (self._settings().get(ORG_BOT_KEY, '') or '').strip()
@@ -353,6 +393,9 @@ class TelegramService:
         """
         settings = self._settings()
         if bot and bot.get('token'):
+            # Сервер теперь держит бота — программа сама его больше не опрашивает
+            if settings.get(LOCAL_BOT_KEY, ''):
+                settings.set(LOCAL_BOT_KEY, '', commit=False)
             if settings.get(TOKEN_KEY, '') != bot['token']:
                 settings.set(TOKEN_KEY, bot['token'], commit=False)
             settings.set(ORG_BOT_KEY, bot.get('username') or 'бот', commit=False)

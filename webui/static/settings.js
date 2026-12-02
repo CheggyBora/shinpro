@@ -1212,7 +1212,7 @@ function pageTelegram() {
   const token = h('input', {class: 'field', type: 'password', autocomplete: 'off', style: 'flex:1;max-width:460px;min-width:220px', placeholder: t.bot ? 'Новый токен — если меняете бота' : 'Токен от @BotFather: 123456:ABC…', 'aria-label': 'Токен бота'});
   const tgSay = (res) => { const el = $('tgStatus'); el.textContent = res.message; el.className = 'st-status ' + (res.ok ? 'ok' : 'bad'); };
   out.push(card('bot', '1. Бот',
-    hint(t.bot ? 'Бот подключён и живёт на сервере — сообщения уходят, даже когда компьютер выключен. Сменить бота — вставьте новый токен.'
+    hint(t.bot ? (t.bot_local ? 'Бот подключён к программе на этом компьютере. Сменить бота — вставьте новый токен.' : 'Бот подключён и живёт на сервере — сообщения уходят, даже когда компьютер выключен. Сменить бота — вставьте новый токен.')
       : 'Создайте бота у @BotFather в Telegram (команда /newbot), он пришлёт токен — вставьте его сюда и нажмите «Подключить».'),
     h('div', {class: 'st-inline'}, token, btn(t.bot ? 'Сменить бота' : 'Подключить', async () => {
       if (!token.value.trim()) { toast('Вставьте токен от @BotFather', true); token.focus(); return; }
@@ -1233,7 +1233,8 @@ function pageTelegram() {
       if (!res) { el.textContent = ''; return; }
       el.textContent = res.message; el.className = 'st-status ' + (res.ok ? 'ok' : 'bad');
     })),
-    h('p', {class: 'st-status' + (t.bot ? ' ok' : ''), id: 'tgStatus'}, t.bot ? `✓ Бот @${t.bot} работает на сервере.` : 'Бот ещё не подключён.')));
+    h('p', {class: 'st-status' + (t.bot ? ' ok' : ''), id: 'tgStatus'}, t.bot ? (t.bot_local ? `✓ Бот @${t.bot} работает из программы на этом компьютере — сообщения уходят, пока программа открыта.`
+      : `✓ Бот @${t.bot} работает на сервере.`) : 'Бот ещё не подключён.')));
   out.push(card('people', '2. Люди — кто нажал «Старт» у бота',
     hint('Дайте человеку «Ссылку на бота», он нажмёт «Старт» — и появится здесь после «Обновить список». Номера чатов вводить не нужно.'),
     h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},

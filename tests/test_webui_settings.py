@@ -493,6 +493,26 @@ code, res, _ = post('/api/settings/tg/connect', {'token': '123:GOOD'})
 check('подключён из программы', res['ok'] and '@shop_bot' in res['message'], str(res))
 check('бот виден на странице, токен — нет', state()['telegram']['bot'] == 'shop_bot'
       and '123:GOOD' not in json.dumps(state(), ensure_ascii=False))
+# Сервер не достаёт до Telegram — бот прямо в программе (02.12.2026)
+from services.telegram_service import TelegramService as _TG
+_db_tg = SessionLocal()
+_TG(_db_tg).adopt_org_bot({}, [])
+_db_tg.commit()
+_db_tg.close()
+def _no_net(self, token):
+    raise _SyncError('Сервер отклонил запрос: Телеграм не принял бота: Не удалось обратиться к телеграму: '
+                     '<urlopen error [Errno 101] Network is unreachable>')
+_Sync.connect_bot = _no_net
+_was_call = _TG._call
+_TG._call = lambda self, method, fields, files=None: {'username': 'local_bot'} if method == 'getMe' else True
+code, res, _ = post('/api/settings/tg/connect', {'token': '777:LOCAL'})
+check('сервер не достаёт до Telegram — бот подключён к программе', res['ok'] and '@local_bot' in res['message']
+      and 'этом компьютере' in res['message'], str(res))
+tg_state = state()['telegram']
+check('на странице — бот в программе', tg_state['bot'] == 'local_bot' and tg_state['bot_local'] is True, str(tg_state.get('bot')))
+code, res, _ = post('/api/settings/tg/disconnect', {})
+check('отключили бота в программе', res['ok'] and not state()['telegram']['bot'], str(res))
+_TG._call = _was_call
 _Sync.is_enabled, _Sync.connect_bot = _was
 code, res, _ = post('/api/settings/tg/recipient', {'name': 'Хозяин', 'chat_id': ''})
 check('без номера чата — отказ', code == 400 and 'обязателен' in res['error'])
