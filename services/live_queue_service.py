@@ -43,6 +43,13 @@ SPRING_FROM_KEY = 'live_queue_spring_from'
 SPRING_FROM_DEFAULT = '01.04'
 SEASON_DAYS_KEY = 'live_queue_season_days'
 SEASON_DAYS_DEFAULT = 45
+# Решение владельца 02.12.2026: живой очереди больше нет, есть только
+# запись. У шиномонтажа два выключателя: посты (вкл/выкл) и запись
+# (всегда / по сезону — даты сезона прежние, AUTUMN_FROM_KEY и т.д.).
+# Старое «Посты и очередь всегда / по сезону / без постов» переводится
+# в них один раз (config.migrate_posts_mode)
+POSTS_KEY = 'tire_posts_enabled'
+BOOKING_SEASON_KEY = 'booking_season'
 # Наряд старше этого считается забытым черновиком, а не машиной на посту:
 # иначе вчерашний неоплаченный наряд держал бы пост вечно
 STALE_HOURS = 18
@@ -644,10 +651,19 @@ class LiveQueueService:
         if post is None:
             post = appointment.called_post
         if post is None and self.enabled():
-            free = [s['post'] for s in self.posts() if s['state'] == 'free']
-            post = free[0] if free else None
-        # Без постов (или очередь выключена по сезону) машина на пост не
-        # встаёт: её принимают мастера, кто свободен
+            # Свой пост записи (02.12.2026). Там ещё доделывают предыдущую —
+            # свободный, где успеет до чужой записи; нет такого — всё равно
+            # свой: встанет за той машиной, отсчёт пойдёт после её «Готово»
+            own = self.booking_post(appointment)
+            states = {s['post']: s for s in self.posts()}
+            if own is not None and states.get(own, {}).get('state') == 'free':
+                post = own
+            else:
+                post = self.first_free_post(self.package_minutes(appointment.wheels_assembled)) or own
+                if post is None:
+                    free = [p for p, s in states.items() if s['state'] == 'free']
+                    post = free[0] if free else (1 if self.posts_total() else None)
+        # Без постов машина на пост не встаёт: её принимают мастера, кто свободен
 
         wheels = appointment.wheels_assembled
         orders = OrderService(self.db)
@@ -669,35 +685,45 @@ class LiveQueueService:
 
     def no_posts(self):
         """
-        Режим «Без постов — только запись» (решение владельца 28.10.2026):
-        постов нет совсем, запись — N машин в час, машину принимают мастера.
-        Отличается от «По сезону» вне сезона: там посты просто отдыхают.
+        Без постов (решение владельца 28.10.2026, выключатель — 02.12.2026):
+        постов нет совсем, время не считается, запись — N машин в час,
+        машину принимают мастера.
         """
         return self.mode() == 'off'
 
     def mode(self):
-        """'on', 'off' или 'season'. Посты не в тарифе — всегда «без постов»."""
+        """'on' — работаем с постами, 'off' — без. Посты не в тарифе — всегда «без постов»."""
         from services import tariff
         if not tariff.allowed(self.db, 'posts'):
             return 'off'
-        raw = str(self._settings().get(ENABLED_KEY) or '').strip().lower()
-        if raw == SEASON:
-            return SEASON
-        return 'on' if self._settings().is_on(ENABLED_KEY) else 'off'
+        # Как прежний выключатель: нет строки вовсе — включено; новая точка
+        # получает «0» из настроек по умолчанию (без постов — базовый режим)
+        return 'on' if self._settings().is_on(POSTS_KEY) else 'off'
 
     def set_mode(self, mode):
-        self._settings().set(ENABLED_KEY, {'on': '1', 'off': '0'}.get(mode, SEASON))
+        self._settings().set(POSTS_KEY, '1' if mode == 'on' else '0')
 
     def enabled(self, today=None):
-        # Очередь — только у шиномонтажа: на объекте без шиномонтажа она
-        # не звала бы никого и не принимала места по QR (ревью 26.10.2026)
+        """Посты шиномонтажа включены: наряд встаёт на пост, время на посту считается."""
         from services import directions
         if not directions.tire_on(self.db):
             return False
-        mode = self.mode()
-        if mode == SEASON:
-            return self.in_season(today)
-        return mode == 'on'
+        return self.mode() == 'on'
+
+    @staticmethod
+    def live_queue_on():
+        """Живой очереди нет (решение владельца 02.12.2026): по QR не встать, «Я на месте» нет."""
+        return False
+
+    def booking_season(self):
+        return self._settings().get(BOOKING_SEASON_KEY, '0') == '1'
+
+    def set_booking_season(self, on):
+        self._settings().set(BOOKING_SEASON_KEY, '1' if on else '0')
+
+    def booking_open_now(self, today=None):
+        """Запись «по сезону» — только в сезон; «всегда» — всегда."""
+        return (not self.booking_season()) or self.in_season(today)
 
     def season_windows(self, today=None):
         """Окна ажиотажа вокруг сегодняшнего дня: [(с, по), ...]."""
@@ -719,7 +745,8 @@ class LiveQueueService:
         return any(start <= today <= end for start, end in self.season_windows(today))
 
     def auto_call_enabled(self):
-        return self._settings().is_on(AUTO_CALL_KEY)
+        # Живой очереди нет (02.12.2026) — звать некого
+        return False
 
     def auto_call(self, now=None):
         """
@@ -743,9 +770,73 @@ class LiveQueueService:
                 continue
         return called
 
-    def first_free_post(self):
-        free = [s['post'] for s in self.posts() if s['state'] == 'free']
-        return free[0] if free else None
+    # ------------------------------------------------------------------
+    # Запись держит свой пост (решение владельца 02.12.2026): машина с
+    # улицы встаёт на пост, только если успевает до ближайшей записи на
+    # нём; запись, ставшая нарядом, встаёт на свой пост
+    # ------------------------------------------------------------------
+
+    def booking_post(self, appointment):
+        """На каком посту стоит запись — там, где её рисует «График постов»."""
+        column = int(getattr(appointment, 'post_column', 0) or 0)
+        post = column + 1
+        return post if 1 <= post <= self.posts_total() else None
+
+    def reserved(self, post, now=None):
+        """Записи на этот пост, которые ещё впереди или идут: [(начало, конец, запись)]."""
+        now = now or as_naive(get_moscow_time())
+        rows = []
+        for a in self._today_bookings(now):
+            if a.status != Appointment.STATUS_SCHEDULED or self.booking_post(a) != post:
+                continue
+            begin = as_naive(a.scheduled_at)
+            end = begin + timedelta(minutes=int(a.duration_minutes or 60))
+            if end > now:
+                rows.append((begin, end, a))
+        return sorted(rows, key=lambda r: r[0])
+
+    def fits(self, post, minutes, now=None, free_at=None):
+        """
+        Успеет ли машина на minutes минут на этом посту до ближайшей
+        записи: (да/нет, запись-помеха). free_at — когда пост освободится.
+        """
+        now = now or as_naive(get_moscow_time())
+        start = max(now, free_at or now)
+        finish = start + timedelta(minutes=max(1, int(minutes or 0)))
+        for begin, end, appointment in self.reserved(post, now):
+            if begin < finish and start < end:
+                return False, appointment
+        return True, None
+
+    def walkin_minutes(self):
+        """Сколько закладываем на машину с улицы, пока состав не забит: базовое время наряда."""
+        return max(10, self._settings().get_int('order_base_minutes', 10))
+
+    def first_free_post(self, minutes=None, now=None):
+        """Свободный пост, на котором машина успеет до записи. Нет такого — None."""
+        minutes = minutes or self.walkin_minutes()
+        for state in self.posts(now):
+            if state['state'] == 'free' and self.fits(state['post'], minutes, now)[0]:
+                return state['post']
+        return None
+
+    def booking_conflict(self, order, now=None):
+        """
+        Наряд на посту не успевает до записи — текст для приёмщика, иначе
+        None. Считается по плановому времени: сколько осталось работы.
+        """
+        if not order.post_number or order.paid_at or not self.enabled():
+            return None
+        now = now or as_naive(get_moscow_time())
+        free_at = self.order_free_at(order, now)
+        for begin, end, appointment in self.reserved(order.post_number, now):
+            if begin < free_at:
+                plate = appointment.license_plate or 'клиент'
+                better = self.first_free_post(max(1, int((free_at - now).total_seconds() // 60)), now)
+                tail = f' Свободен и успевает Пост {better}.' if better else ''
+                return (f'Не успеете: на Посту {order.post_number} в {begin:%H:%M} запись {plate}, '
+                        f'а работа закончится ≈ {free_at:%H:%M}.{tail}')
+        return None
 
     def set_order_post(self, order_id, post, queue_behind=False):
         """
@@ -766,6 +857,15 @@ class LiveQueueService:
             if state['state'] != 'free' and not queue_behind and not (
                     state['state'] == 'busy' and state['order'].id == order.id):
                 raise QueueError(f'Пост {post} занят')
+            # Пост держит запись (02.12.2026): не успевает до неё — не ставим
+            if post != order.post_number:
+                from services.order_service import OrderService
+                minutes = order.planned_minutes or OrderService(self.db).calculate_planned_minutes(order.id) or self.walkin_minutes()
+                ok, appointment = self.fits(post, minutes, free_at=state.get('free_at'))
+                if not ok:
+                    begin = as_naive(appointment.scheduled_at)
+                    raise QueueError(f'На Посту {post} в {begin:%H:%M} запись {appointment.license_plate or ""}'.rstrip()
+                                     + f' — машина не успеет (≈ {minutes} мин). Выберите другой пост')
         order.post_number = post
         self.db.commit()
         entry = self.db.query(LiveQueueEntry).filter(

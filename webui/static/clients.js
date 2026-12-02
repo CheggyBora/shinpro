@@ -43,7 +43,7 @@ function askText(title, label, opts) {
   });
 }
 
-function goOrder(id) { location.href = `/orders#token=${encodeURIComponent(TOKEN)}&order=${id}`; }
+function goOrder(id) { nav(`/orders#token=${encodeURIComponent(TOKEN)}&order=${id}`); }
 
 // --- Шапка и подвкладки ----------------------------------------------------------
 function drawHeader() {
@@ -142,6 +142,7 @@ function closeCard() {
   if ($('cardBack').hidden) return;
   $('cardBack').hidden = true;
   cl.cardId = null;
+  if (EMBED) return;
   // Клиенту могли добавить машину или поправить телефон — список свежий
   loadClients();
 }
@@ -429,7 +430,9 @@ $('hDelete').addEventListener('click', () => { const id = selectedOrder(); if (i
   showPage(cl.page);
   // Адрес может сразу открыть карточку клиента или наряд из истории
   const client = Number(PARAMS.get('client'));
-  if (client) openCard(client);
+  // В рамке (из наряда) — только карточка: закрыли её — закрылось окно
+  embedWatch($('cardBack'));
+  if (client) { await openCard(client); if (EMBED && $('cardBack').hidden) embedClosed(); }
   const order = Number(PARAMS.get('details'));
   if (order) { if (cl.page !== 'history') showPage('history'); cl.hSelected = order; details(order); }
   const back = Number(PARAMS.get('refund'));

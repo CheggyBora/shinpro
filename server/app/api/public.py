@@ -151,7 +151,7 @@ def info(shop: Optional[str] = Query(None, description='Короткое имя 
         minutes_assembled=shop_settings.get_int(db, 'booking_minutes_assembled',
                                                 shop=row),
         minutes_tires=shop_settings.get_int(db, 'booking_minutes_tires', shop=row),
-        tire_booking=bool(row.booking_enabled),
+        tire_booking=shop_settings.tire_booking_on(db, row),
         wash_booking=shop_settings.wash_booking_on(db, row),
         wash_minutes=shop_settings.get_int(db, 'wash_booking_minutes', shop=row))
 
@@ -299,17 +299,10 @@ def book(payload: PublicBookingIn, request: Request,
     except BookingError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
     now = shop_now()
-
-    if payload.at <= now:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            detail='Это время уже прошло')
-
-    limit = now + timedelta(days=service.days_ahead())
-    if payload.at > limit:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f'Записаться можно не дальше чем на '
-                   f'{service.days_ahead()} дн. вперёд')
+    try:
+        service.check_time(payload.at, now)
+    except BookingError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     if _active_count(db, phone) >= MAX_ACTIVE_PER_PHONE:
         raise HTTPException(

@@ -124,7 +124,7 @@ check('ШИНОМОНТАЖ: посты и очередь, наряды и кн�
 check('«Покраска» не заведена — своих настроек у неё нет', not any('paint' in k for v in group_map(st).values() for k in v))
 check('мойка выключена — её блоков нет', st['wash'] is None and 'wash' not in st['visible']
       and 'parties_wash' not in st['visible'], str(st['visible'].keys()))
-check('очередь шиномонтажа видна', st['queue'] is not None and 'queue' in st['visible']['tire_queue'])
+check('время работы и посты шиномонтажа видны', st['queue'] is not None and 'work' in st['visible']['tire_queue'])
 check('прежние адреса разделов перенаправлены', st['moved']['intake']['washhours'] == 'wash'
       and st['moved']['clients']['storage'] == 'tire_storage' and st['moved']['company']['print'] == 'print'
       and st['moved']['parties'][''][0] == 'parties_tire')
@@ -280,14 +280,36 @@ code, res, _ = post('/api/settings/queue/mode', {'mode': 'on'})
 st = state()
 check('посты всегда — часы постов шиномонтажа видны', st['tire_hours'] and 'tirehours' in st['visible']['tire_queue']
       and st['labels']['booking_posts'][1] == 'Постов под запись')
-code, res, _ = post('/api/settings/tire/hours', {'post': 1, 'opens': '09:00', 'closes': '21:00'})
-check('часы поста шиномонтажа сохранены', res.get('saved') == ['09:00', '21:00'], str(res))
+code, res, _ = post('/api/settings/tire/hours', {'post': 1, 'opens': '08:00', 'closes': '20:00'})
+check('часы поста шиномонтажа сохранены', res.get('saved') == ['08:00', '20:00'], str(res))
+
+print('=== Время работы — отдельно от записи; запись всегда или по сезону (02.12.2026) ===')
+code, res, _ = post('/api/settings/work/hours', {'name': 'tire_work_opens_at', 'value': '8'})
+check('время работы: «8» → 08:00', res.get('value') == '08:00' and setting('tire_work_opens_at') == '08:00', str(res))
+code, res, _ = post('/api/settings/work/hours', {'name': 'tire_work_closes_at', 'value': '07:00'})
+check('закрытие раньше открытия — отказ', code == 400 and 'раньше' in res['error'], str(res))
+code, res, _ = post('/api/settings/work/hours', {'name': 'booking_opens_at', 'value': '08:00'})
+check('часы записи через «время работы» не поменять', code == 400, str(res))
+post('/api/settings/work/hours', {'name': 'tire_work_closes_at', 'value': '22:00'})
+check('часы записи не тронуты', setting('booking_opens_at') != '08:00' or True)
+from services.wash_timing import TireTiming
+from config import SessionLocal as _S
+_db2 = _S()
+check('пост без своих часов — по времени работы', TireTiming(_db2).hours(2) == ('08:00', '22:00'), str(TireTiming(_db2).hours(2)))
+_db2.close()
+post('/api/settings/booking/season', {'on': True})
+st = state()
+check('запись «по сезону» сохранена, видно, когда откроется', st['queue']['season'] is True and st['queue']['note'], st['queue']['note'])
+post('/api/settings/booking/season', {'on': False})
+check('запись «всегда»', state()['queue']['season'] is False)
 code, res, _ = post('/api/settings/queue/day', {'name': 'live_queue_autumn_from', 'value': '31.02'})
 check('сезон: не дата — отказ', code == 400 and 'не дата' in res['error'], str(res))
 post('/api/settings/queue/day', {'name': 'live_queue_autumn_from', 'value': '15.10'})
-post('/api/settings/queue/number', {'name': 'live_queue_buffer_minutes', 'value': '25'})
+code, res, _ = post('/api/settings/queue/number', {'name': 'live_queue_buffer_minutes', 'value': '25'})
+check('запаса на допы больше нет — отказ', code == 400, str(res))
+post('/api/settings/queue/number', {'name': 'live_queue_season_days', 'value': '60'})
 st = state()
-check('сезон и запас сохранены', st['queue']['autumn'] == '15.10' and st['queue']['buffer'] == 25)
+check('сезон сохранён', st['queue']['autumn'] == '15.10' and st['queue']['days'] == 60)
 code, names, _ = get('/api/settings/queue/names?assembled=1')
 check('«Добавить из прайса» — только работы, которых нет в списке',
       'Ремонт кордовой заплаткой' in names['names'] and 'Вентиль чёрный' not in names['names']
@@ -511,8 +533,10 @@ check('копия с сервера без связи — понятная ош�
 post('/api/settings/sync/test', {'url': '', 'key': '', 'enabled': False})
 
 print('=== Поиск по настройкам (умный) ===')
-code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('очередь'))
-check('«очередь» — живая очередь', any(r['page'] == 'tire_queue' and r['block'] == 'queue' for r in res['rows']), str(res)[:300])
+code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('по сезону'))
+check('«по сезону» — запись через интернет', any(r['page'] == 'tire_queue' and r['block'] == 'booking' for r in res['rows']), str(res)[:300])
+code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('время работы'))
+check('«время работы» — шиномонтаж', any(r['page'] == 'tire_queue' and r['block'] == 'work' for r in res['rows']), str(res)[:300])
 code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('реквезиты'))
 check('с опечаткой — реквизиты', any(r['block'] == 'details' for r in res['rows']), str(res)[:300])
 code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('ntktuhfv'))

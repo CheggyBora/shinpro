@@ -300,6 +300,27 @@ def _cover_thumb(db, order, width, height):
     return _thumb(path, width, height) if path else None
 
 
+def _post_warning(db, order, paid):
+    """
+    Пост держит запись (02.12.2026): наряд не успевает до записи на своём
+    посту или ему не нашлось поста — сказать приёмщику прямо в наряде.
+    """
+    if paid or 'tire' not in (order.directions or 'tire').split(','):
+        return None
+    try:
+        from services.live_queue_service import LiveQueueService
+        queue = LiveQueueService(db)
+        if not queue.enabled():
+            return None
+        if not order.post_number:
+            return ('Поста нет: свободные посты заняты или ждут запись. '
+                    'Выберите пост («Пост ▾»), когда освободится тот, где машина успеет до записи.')
+        return queue.booking_conflict(order)
+    except Exception:
+        db.rollback()
+        return None
+
+
 def _order_json(db, order):
     from services import tariff as _tariff
     staff_on = _tariff.allowed(db, 'staff')
@@ -467,6 +488,7 @@ def _order_json(db, order):
             'told': as_naive(told).strftime('%H:%M') if told else None,
             'recommendations': order.recommendations or '',
             'tasks': _car_tasks(db, order), 'stored': _stored(db, order),
+            'post_warning': _post_warning(db, order, paid),
             'can_delete': order.status == 'draft',
             'directions': dirs, 'can_add': [] if sale else [d for d in directions.enabled(db)
                                                             if d not in dirs and d in (directions.TIRE, directions.WASH)],

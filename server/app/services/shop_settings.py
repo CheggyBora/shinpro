@@ -74,6 +74,14 @@ DEFAULTS = {
     # Посты и живая очередь на сезон. Выключено — по QR встать нельзя,
     # «Я на месте» в кабинете не показывается. Присылает цех
     'live_queue_enabled': '1',
+    # Запись шиномонтажа «по сезону» (решение владельца 02.12.2026): вне
+    # сезона кабинет её не предлагает. Даты — те же, что у сезона в цеху
+    'booking_season': '0',
+    # Записаться на шиномонтаж — не раньше чем за столько часов (02.12.2026)
+    'booking_lead_hours': '2',
+    'live_queue_autumn_from': '01.10',
+    'live_queue_spring_from': '01.04',
+    'live_queue_season_days': '45',
     # Работает ли точка ещё и мойкой. Присылает цех; по умолчанию нет —
     # у шиномонтажа без мойки лишний переключатель в календаре только
     # путает (docs/calendar.md)
@@ -234,6 +242,38 @@ def tire_on(db, shop):
 def shop_on(db, shop):
     """Работает ли у точки магазин (08.11.2026). Пустое — выключено."""
     return is_on(get(db, 'direction_shop', shop=shop) or '0')
+
+
+def booking_in_season(db, shop, today=None):
+    """
+    Запись шиномонтажа «всегда» — всегда да; «по сезону» — только с
+    «осенью с» и «весной с» столько-то дней (как в программе цеха).
+    """
+    from datetime import date, timedelta
+    if not is_on(get(db, 'booking_season', shop=shop) or '0'):
+        return True
+    today = today or shop_now().date()
+    try:
+        days = max(1, int(get(db, 'live_queue_season_days', shop=shop) or 45))
+    except ValueError:
+        days = 45
+    for key, default in (('live_queue_autumn_from', '01.10'), ('live_queue_spring_from', '01.04')):
+        raw = str(get(db, key, shop=shop) or default)
+        for year in (today.year - 1, today.year):
+            try:
+                day, month = (int(x) for x in raw.split('.')[:2])
+                start = date(year, month, day)
+            except (ValueError, TypeError):
+                day, month = (int(x) for x in default.split('.'))
+                start = date(year, month, day)
+            if start <= today <= start + timedelta(days=days - 1):
+                return True
+    return False
+
+
+def tire_booking_on(db, shop, today=None):
+    """Принимает ли точка запись на шиномонтаж прямо сейчас: включена и в сезон."""
+    return bool(shop is not None and shop.booking_enabled and booking_in_season(db, shop, today))
 
 
 def wash_booking_on(db, shop):

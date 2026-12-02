@@ -195,13 +195,13 @@ GROUPS = [
         ('verify', 'Вход по звонку', 'Подтверждение номера в дашборде и на сайте записи'),
     ]),
     ('Шиномонтаж', 'tire', [
-        ('tire_queue', 'Посты и очередь', 'Живая очередь, часы постов, запись через интернет'),
+        ('tire_queue', 'Время работы, посты и запись', 'Время работы шиномонтажа, посты, запись через интернет'),
         ('tire_orders', 'Наряды и кнопки', 'Как ведётся наряд, порядок кнопок услуг, выбор колеса'),
         ('tire_storage', 'Хранение шин', 'Срок хранения, вызов со склада, сезонная перекидка'),
         ('parties_tire', 'Контрагенты', 'Поставщики шин, правка дисков, партнёры шиномонтажа'),
     ]),
     ('Мойка', 'wash', [
-        ('wash', 'Посты и запись', 'Посты мойки, их часы, запись на мойку'),
+        ('wash', 'Время работы, посты и запись', 'Время работы мойки, посты и их часы, запись на мойку'),
         ('parties_wash', 'Контрагенты', 'Поставщики химии и расходников мойки'),
     ]),
     ('Магазин', 'shop', [
@@ -256,14 +256,13 @@ BLOCKS = [
     ('telegram', 'quick', '5. Быстрые кнопки', 'быстрые кнопки покраска хранение забрать отвезти привезти шаблон текст задача одной кнопкой', None),
     ('verify', 'call', 'Подтверждение номера звонком', 'flashcall ключ звонок пробный вход', None),
     ('verify', 'sms', 'Код в SMS — запасной путь', 'sms.ru ключ имя отправителя код', None),
-    ('tire_queue', 'queue', 'Живая очередь',
-     'посты очередь без постов по сезону всегда осенью весной запас на допы позвали ждём машину '
-     'звать автоматически колёса в сборе только шины услуги в наряд', 'tire'),
+    ('tire_queue', 'work', 'Время работы и посты',
+     'время работы шиномонтаж работает с до часы точки посты работаем с постами без постов выключить', 'tire'),
     ('tire_queue', 'tirehours', 'Шиномонтаж — посты', 'часы поста работает с до', 'tire_posts'),
     ('tire_queue', 'booking', 'Запись через интернет',
-     'принимать запись часы записывать с до постов под запись машин в час шаг окон колёса в сборе '
-     'шины россыпью не выяснили минут', 'tire'),
-    ('tire_orders', 'main', 'Наряды и очередь', 'базовое время наряда запас к прогнозу очереди автосохранение', 'tire'),
+     'принимать запись всегда по сезону осенью весной сезон часы записывать с до постов под запись машин в час '
+     'шаг окон колёса в сборе шины россыпью не выяснили минут услуги за комплект', 'tire'),
+    ('tire_orders', 'main', 'Наряды', 'базовое время наряда автосохранение', 'tire'),
     ('tire_orders', 'buttons', 'Кнопки услуг в наряде', 'порядок кнопок колонка раскладка', 'tire'),
     ('tire_orders', 'wheels', 'Выбор колеса', 'схема машины колёса ремонт жгутом правка диска', 'tire'),
     ('tire_storage', 'storage', 'Хранение и сезон',
@@ -273,7 +272,7 @@ BLOCKS = [
      'фото колёс диски снимки повреждения хранение кабинет мастера телефон показывать клиенту личный кабинет',
      'tire'),
     ('wash', 'wash', 'Мойка', 'постов мойки прайс мойки', 'wash'),
-    ('wash', 'washhours', 'Мойка — посты', 'часы постов мойки принимает запись', 'wash'),
+    ('wash', 'washhours', 'Мойка — посты', 'часы постов мойки принимает запись время работы мойки с до', 'wash'),
     ('wash', 'washbooking', 'Запись на мойку', 'запись на мойку личный кабинет шаг окон сколько занимает', 'wash'),
     ('parties_tire', 'main', 'Контрагенты шиномонтажа', 'шины диски контрагент поставщик партнёр услуги партнёра работа у партнёра задача telegram ник инн телефон почта', 'tire'),
     ('parties_wash', 'main', 'Контрагенты мойки', 'мойка химия контрагент поставщик партнёр услуги партнёра работа у партнёра задача telegram ник инн телефон почта', 'wash'),
@@ -315,6 +314,8 @@ def search(key, query):
 NUMERIC = [
     ('booking_posts', 'tire_queue', 'Постов под запись'),
     ('booking_slot_step', 'tire_queue', 'Шаг окон, мин'),
+    # Записаться — не раньше чем за N часов (02.12.2026); шаг — всегда час
+    ('booking_lead_hours', 'tire_queue', 'Записывать не позже чем за, ч'),
     ('booking_minutes_assembled', 'tire_queue', 'На колёса в сборе, мин'),
     ('booking_minutes_tires', 'tire_queue', 'На шины россыпью, мин'),
     ('booking_minutes_unknown', 'tire_queue', 'Если не выяснили, мин'),
@@ -602,30 +603,34 @@ def _what(db):
 
 
 def _queue(db):
-    from services.live_queue_service import (LiveQueueService, BUFFER_KEY, BUFFER_DEFAULT, CALL_WAIT_KEY,
-                                             CALL_WAIT_DEFAULT, SEASON, AUTUMN_FROM_KEY, AUTUMN_FROM_DEFAULT,
+    """
+    Посты и запись шиномонтажа (решение владельца 02.12.2026): живой
+    очереди нет; посты — вкл/выкл; запись — всегда или по сезону.
+    """
+    from services.live_queue_service import (LiveQueueService, AUTUMN_FROM_KEY, AUTUMN_FROM_DEFAULT,
                                              SPRING_FROM_KEY, SPRING_FROM_DEFAULT, SEASON_DAYS_KEY,
                                              SEASON_DAYS_DEFAULT)
     from utils import as_naive, get_moscow_time
     service = LiveQueueService(db)
     settings = service._settings()
-    on = service.enabled()
-    note = ('Сейчас включены: наряды встают на посты, программа зовёт сама.' if on else
-            'Сейчас выключены: наряды как обычно, без постов; по QR встать нельзя, '
-            '«Я на месте» в кабинете не показывается.')
-    if service.mode() == SEASON:
+    season = service.booking_season()
+    note = ''
+    if season:
         today = as_naive(get_moscow_time()).date()
-        windows = [(s, e) for s, e in service.season_windows(today) if e >= today]
+        from datetime import timedelta as _td
+        # И окна следующего года: в декабре ближайший сезон — весной
+        both = service.season_windows(today) + service.season_windows(today + _td(days=366))
+        windows = sorted({(s, e) for s, e in both if e >= today})
+        now = service.in_season(today)
         if windows:
             start, end = windows[0]
-            note += f'\nСезон: {start:%d.%m} — {end:%d.%m}.'
-    return {'mode': service.mode(), 'note': note,
+            note = (f'Сейчас сезон — запись открыта до {end:%d.%m}.' if now
+                    else f'Сейчас не сезон — запись через интернет закрыта. Откроется {start:%d.%m}.')
+    return {'posts': service.mode() == 'on', 'season': season, 'note': note,
             'autumn': settings.get(AUTUMN_FROM_KEY, AUTUMN_FROM_DEFAULT) or AUTUMN_FROM_DEFAULT,
             'spring': settings.get(SPRING_FROM_KEY, SPRING_FROM_DEFAULT) or SPRING_FROM_DEFAULT,
             'days': settings.get_int(SEASON_DAYS_KEY, SEASON_DAYS_DEFAULT),
-            'buffer': settings.get_int(BUFFER_KEY, BUFFER_DEFAULT),
-            'call_wait': settings.get_int(CALL_WAIT_KEY, CALL_WAIT_DEFAULT),
-            'auto': service.auto_call_enabled(),
+            'work': {k: settings.get(k) or '' for k in ('tire_work_opens_at', 'tire_work_closes_at')},
             'kits': {'assembled': service.kit(True), 'tires': service.kit(False)}}
 
 
@@ -647,6 +652,7 @@ def _wash(db):
             'hours': [{'post': n, 'opens': timing.hours(n)[0], 'closes': timing.hours(n)[1],
                        'takes': timing.takes_booking(n)} for n in range(1, directions.wash_posts(db) + 1)],
             'booking': settings.get('wash_booking_enabled') == '1',
+            'work': {k: settings.get(k) or '' for k in ('wash_work_opens_at', 'wash_work_closes_at')},
             'fields': {k: settings.get(k) or '' for k in ('wash_booking_opens_at', 'wash_booking_closes_at',
                                                            'wash_booking_slot_step', 'wash_booking_minutes')}}
 
@@ -898,13 +904,49 @@ def set_switch(key, name, value):
 # ----------------------------------------------------------------------
 
 def queue_mode(key, mode):
-    from services.live_queue_service import LiveQueueService, SEASON
-    if mode not in ('off', 'on', SEASON):
+    """«Работаем с постами»: 'on' или 'off' (02.12.2026)."""
+    from services.live_queue_service import LiveQueueService
+    if mode not in ('off', 'on'):
         raise ApiError('Такого режима нет')
 
     def work(db):
         LiveQueueService(db).set_mode(mode)
     return _run(key, work)
+
+
+def booking_season(key, on):
+    """Запись шиномонтажа: всегда или по сезону (02.12.2026)."""
+    from services.live_queue_service import LiveQueueService
+    return _run(key, lambda db: LiveQueueService(db).set_booking_season(bool(on)))
+
+
+WORK_HOURS = ('tire_work_opens_at', 'tire_work_closes_at', 'wash_work_opens_at', 'wash_work_closes_at')
+
+
+def work_hours(key, name, value):
+    """Время работы шиномонтажа и мойки — отдельно от часов записи (02.12.2026)."""
+    if name not in WORK_HOURS:
+        raise ApiError('Такой настройки нет')
+    text = str(value or '').strip().replace('.', ':')
+    if text and ':' not in text and text.isdigit():
+        text = f'{int(text):02d}:00'
+    parts = text.split(':')
+    if len(parts) != 2 or not all(p.isdigit() for p in parts) or not (
+            0 <= int(parts[0]) <= 24 and 0 <= int(parts[1]) < 60) or (int(parts[0]) == 24 and int(parts[1])):
+        raise ApiError(f'«{value}» — не время. Нужно ЧЧ:ММ, например 09:00 (полночь — 24:00)')
+    text = f'{int(parts[0]):02d}:{parts[1]:0>2}'
+
+    def work(db):
+        from services.settings_service import SettingsService
+        settings = SettingsService(db)
+        pair = name.rsplit('_', 2)[0]
+        opens = text if name.endswith('opens_at') else settings.get(f'{pair}_opens_at')
+        closes = text if name.endswith('closes_at') else settings.get(f'{pair}_closes_at')
+        if opens and closes and _minutes_of(closes) <= _minutes_of(opens):
+            raise ApiError(f'с {opens} до {closes} — закрытие раньше открытия; круглосуточно — с 00:00 до 24:00')
+        settings.set(name, text)
+        return {'ok': True, 'value': text}
+    return _run(key, work, changed=True)
 
 
 def queue_day(key, name, value):
@@ -918,8 +960,8 @@ def queue_day(key, name, value):
 
 
 def queue_number(key, name, value):
-    from services.live_queue_service import LiveQueueService, BUFFER_KEY, CALL_WAIT_KEY, SEASON_DAYS_KEY
-    if name not in (BUFFER_KEY, CALL_WAIT_KEY, SEASON_DAYS_KEY):
+    from services.live_queue_service import LiveQueueService, SEASON_DAYS_KEY
+    if name not in (SEASON_DAYS_KEY,):
         raise ApiError('Такой настройки нет')
     number = max(0, _int(value, 'Минуты' if name != SEASON_DAYS_KEY else 'Дни'))
     if name == SEASON_DAYS_KEY:
@@ -1965,6 +2007,8 @@ ROUTES = [
     ('POST', S + ('switch',), lambda p, b, q: set_switch(b.get('key'), b.get('name'), b.get('value'))),
     # Приём машин
     ('POST', S + ('queue', 'mode'), lambda p, b, q: queue_mode(b.get('key'), b.get('mode'))),
+    ('POST', S + ('booking', 'season'), lambda p, b, q: booking_season(b.get('key'), b.get('on'))),
+    ('POST', S + ('work', 'hours'), lambda p, b, q: work_hours(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('queue', 'day'), lambda p, b, q: queue_day(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('queue', 'number'), lambda p, b, q: queue_number(b.get('key'), b.get('name'), b.get('value'))),
     ('GET', S + ('queue', 'names'), lambda p, b, q: kit_names(q.get('key'), q.get('assembled') == '1', q.get('q', ''))),

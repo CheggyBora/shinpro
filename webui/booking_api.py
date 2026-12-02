@@ -129,8 +129,8 @@ def day(direction='tire', day_text=None):
 
 
 def _queue_tab_visible(db, direction):
-    from services.live_queue_service import LiveQueueService
-    return direction != 'wash' and not LiveQueueService(db).no_posts()
+    # Живой очереди нет (02.12.2026) — и вкладки «Очередь» тоже
+    return False
 
 
 def set_posts(direction, day_text, days, posts):
@@ -353,8 +353,8 @@ def _scheduled_row(db, booking, key):
 
 def arrived(key, direction='tire'):
     """
-    «Приехал». Мойка — сразу наряд мойки. Шиномонтаж: свободного поста нет —
-    «на месте», позовём первым; есть — отметка и наряд по записи.
+    «Приехал». Мойка — сразу наряд мойки. Шиномонтаж — отметка и наряд по
+    записи (свободный пост, если посты включены; нет свободного — без поста).
     """
     from services.live_queue_service import LiveQueueService
     from webui.api import _shift_open
@@ -385,19 +385,10 @@ def arrived(key, direction='tire'):
                 db.rollback()
                 raise ApiError(f'Отмечено, но наряд мойки не открылся: {e}')
             return {'ok': True, 'order_id': order.id, 'message': f'{plate}: наряд мойки открыт'}
+        # Живой очереди нет (02.12.2026): позвать «на ближайший пост» некому.
+        # Постов свободных нет — наряд всё равно открывается, без поста:
+        # пост выбирают в наряде, когда освободится
         queue = LiveQueueService(db)
-        if queue.enabled() and queue.first_free_post() is None:
-            appointment.on_site = True
-            db.commit()
-            if booking.is_remote and appointment.server_id:
-                try:
-                    booking.update(appointment.server_id, on_site=True)
-                except Exception:
-                    from services.booking_api import BookingApi
-                    BookingApi(db).remember(appointment, on_site=True)
-            _changed('queue')
-            return {'ok': True, 'message': f"{plate or 'Клиент'} отмечен «на месте». Свободных постов нет — "
-                                           f"он первый на ближайший пост, программа позовёт его сама."}
         try:
             booking.mark_arrived(booking.key_of(appointment))
         except Exception as e:
@@ -473,7 +464,7 @@ def queue():
     db = _db()
     try:
         service = LiveQueueService(db)
-        if not service.enabled():
+        if not service.live_queue_on():
             return {'enabled': False}
         try:
             if service.expire_calls():

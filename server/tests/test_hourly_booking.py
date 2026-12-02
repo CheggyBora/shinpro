@@ -65,8 +65,8 @@ with TestClient(app) as http:
     service = BookingService(db, shop)
     check('режим постов — пока цех не сказал «без постов»', not service.hourly())
     slots = free_at(service)
-    check('1 пост, запись 10:00 на 30 минут: 10:00 занято, 10:30 свободно',
-          '10:00' not in slots and '10:30' in slots, str(sorted(slots))[:200])
+    check('1 пост, запись 10:00: 10:00 занято, 11:00 свободно; окна — только на целый час (02.12.2026)',
+          '10:00' not in slots and '11:00' in slots and all(x.endswith(':00') for x in slots), str(sorted(slots))[:200])
 
     print('\n=== Без постов: N машин в час ===')
     http.post('/sync/push', headers=KEY, json={'settings': {'booking_mode': 'hourly'}})
@@ -84,7 +84,7 @@ with TestClient(app) as http:
     shop_settings.set_value(db, 'booking_posts', '2', shop=shop)
     db.commit()
     service = BookingService(db, BookingService(db, shop).shop)
-    check('2 машины в час: в 10:30 ещё место есть', '10:30' in free_at(service))
+    check('2 машины в час: в 10:00 ещё место есть', '10:00' in free_at(service))
 
     wash = BookingService(db, shop, direction='wash')
     check('мойку режим не трогает — у неё свои посты', not wash.hourly())

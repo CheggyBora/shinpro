@@ -96,6 +96,10 @@ def service_for(db, shop, direction=None):
                            'шиномонтаж или мойка')
     if cleaned == WASH and not shop_settings.wash_booking_on(db, shop):
         raise BookingError(WASH_OFF)
+    # Запись «по сезону» (02.12.2026): вне сезона шиномонтаж не записывает
+    if cleaned == TIRE and not shop_settings.booking_in_season(db, shop):
+        raise BookingError('Запись на шиномонтаж сейчас закрыта — откроется в сезон. '
+                           'Позвоните нам, пожалуйста')
     return BookingService(db, shop, cleaned)
 
 
@@ -260,12 +264,16 @@ class BookingService:
         step = timedelta(minutes=max(1, self.slot_step()))
         busy = self._busy_at(day)
         posts = settings['posts']
+        # Шиномонтаж — строго на целый час (решение владельца 02.12.2026)
+        if not self.is_wash and opens.minute:
+            opens = opens.replace(minute=0) + timedelta(hours=1)
+        earliest = self.earliest(now)
 
         slots = []
         moment = opens
         while moment + timedelta(minutes=duration_minutes) <= closes:
-            if moment <= now:
-                # Записаться на прошедшее время нельзя, даже сегодня
+            if moment <= now or moment < earliest:
+                # Прошедшее и ближе, чем за N часов, — нельзя
                 moment += step
                 continue
 
@@ -278,9 +286,39 @@ class BookingService:
         return slots
 
     def slot_step(self):
-        """Шаг сетки окон: у мойки свой, короче — мойка быстрее."""
-        key = 'wash_booking_slot_step' if self.is_wash else 'booking_slot_step'
-        return shop_settings.get_int(self.db, key, shop=self.shop)
+        """
+        Шаг сетки окон: у мойки свой, короче — мойка быстрее. Шиномонтаж —
+        строго каждый час (решение владельца 02.12.2026): машину с улицы
+        берут, только если она успевает до часа записи.
+        """
+        if not self.is_wash:
+            return 60
+        return shop_settings.get_int(self.db, 'wash_booking_slot_step', shop=self.shop)
+
+    def lead_hours(self):
+        """Записаться на шиномонтаж — не раньше чем за N часов (по умолчанию 2)."""
+        if self.is_wash:
+            return 0
+        try:
+            return max(0, int(shop_settings.get(self.db, 'booking_lead_hours', shop=self.shop) or 2))
+        except ValueError:
+            return 2
+
+    def earliest(self, now=None):
+        return (now or shop_now()) + timedelta(hours=self.lead_hours())
+
+    def check_time(self, at, now=None):
+        """Время записи от клиента: не прошло, не ближе N часов, на целый час, не слишком далеко."""
+        now = now or shop_now()
+        if at <= now:
+            raise BookingError('Это время уже прошло')
+        if not self.is_wash and (at.minute or at.second):
+            raise BookingError('Запись на шиномонтаж — только на целый час: 10:00, 11:00…')
+        if at < self.earliest(now):
+            raise BookingError(f'Записаться можно не раньше чем за {self.lead_hours()} ч. '
+                               f'Если нужно сейчас — приезжайте, возьмём, если есть место, или позвоните')
+        if at > now + timedelta(days=self.days_ahead()):
+            raise BookingError(f'Записаться можно не дальше чем на {self.days_ahead()} дн. вперёд')
 
     def days_ahead(self):
         return max(1, shop_settings.get_int(self.db, 'booking_days_ahead', shop=self.shop))
@@ -419,14 +457,7 @@ class BookingService:
         if not plate:
             raise BookingError('Не указан номер автомобиля')
 
-        if at <= now:
-            raise BookingError('Это время уже прошло')
-
-        limit = now + timedelta(days=self.days_ahead())
-        if at > limit:
-            raise BookingError(
-                f'Записаться можно не дальше чем на '
-                f'{self.days_ahead()} дн. вперёд')
+        self.check_time(at, now)
 
         # Машина могла ни разу не быть в цеху — тогда заводим её здесь
         # и привязываем к клиенту; при обмене цех подхватит

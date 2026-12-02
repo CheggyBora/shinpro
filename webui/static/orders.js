@@ -268,7 +268,7 @@ function drawHead(o) {
     o.warranty ? h('span', {class: 'pill warn'}, o.warranty) : null,
     h('div', {class: 'right'},
       o.client ? h('button', {type: 'button', class: 'btn', title: 'Карточка клиента: телефон, машины, история',
-        onclick: () => go('clients', `client=${o.client.id}`)}, 'Клиент')
+        onclick: () => framePopup('/clients', `client=${o.client.id}&mode=${state.mode}`, () => openOrder(o.id))}, 'Клиент')
         : (o.paid ? null : h('button', {type: 'button', class: 'btn', title: 'Прикрепить клиента к наряду',
           onclick: () => clientDialog(o)}, '+ Клиент')),
       moreButton(o)));
@@ -290,6 +290,8 @@ function drawHead(o) {
         (t.partner ? go('cash', `open=card-${t.id}&order=${o.id}`) : go('calendar', `open=task-${t.id}`))}, t.text),
       t.partner ? null : h('button', {type: 'button', class: 'btn sm', onclick: () => taskDone(t)}, 'Сделано')));
   }
+  // Пост держит запись (02.12.2026): не успевает до записи или поста нет
+  if (o.post_warning) head.append(h('p', {class: 'banner warn'}, o.post_warning));
   // Быстрые кнопки (02.12.2026): «Забрать на покраску» — номер и размер из наряда
   const quick = (state.quick || []).filter(() => !o.paid);
   if (quick.length) {
@@ -740,7 +742,7 @@ function moreButton(o) {
   if (o.client) items.push(item('Сообщить, что готово', () => tellReady(o)), item('Фото от мастеров', () => photosDialog(o)));
   if (o.client && !o.paid) items.push(item('Сменить клиента', () => clientDialog(o)));
   items.push(item(o.car_title ? 'Марка и модель: ' + o.car_title : 'Марка и модель…', () => carDialog(o)));
-  items.push(item('Всё по машине', () => go('calendar', `open=car-${enc(o.plate)}`)));
+  items.push(item('Всё по машине', () => framePopup('/calendar', `open=car-${enc(o.plate)}&mode=${state.mode}`, () => openOrder(o.id))));
   if (o.directions.includes('tire')) {
     items.push(h('hr'), item('Принять на хранение', () => go('storage', `order=${o.id}`)));
     // Выдавать и заказывать — только то, что лежит

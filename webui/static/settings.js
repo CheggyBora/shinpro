@@ -395,40 +395,50 @@ function hoursTable(rows, save, takes) {
 }
 
 // --- Шиномонтаж: посты и очередь ------------------------------------------------
+// Время работы — часы точки; к записи не относятся (решение владельца 02.12.2026)
+function workHours(prefix, title) {
+  const w = (name, label) => liveField(st.d[prefix === 'tire' ? 'queue' : 'wash'].work[name],
+    (v) => sapi('POST', '/api/settings/work/hours', {name, value: v}), {'aria-label': label, placeholder: 'ЧЧ:ММ'});
+  return h('div', {class: 'st-inline'}, h('span', {}, title + ' с'), w(`${prefix}_work_opens_at`, 'Работает с'),
+    h('span', {}, 'до'), w(`${prefix}_work_closes_at`, 'Работает до'));
+}
+
 function pageTireQueue() {
   const out = [];
   const q = st.d.queue;
-  if (shown('queue') && q) {
-    const day = (name, value) => liveField(value, (v) => sapi('POST', '/api/settings/queue/day', {name, value: v}), {'aria-label': name, placeholder: 'дд.мм'});
-    const number = (name, value, label) => liveField(value, (v) => sapi('POST', '/api/settings/queue/number', {name, value: v}), {'aria-label': label, inputmode: 'numeric'});
-    out.push(card('queue', 'Живая очередь',
-      hint('Освободившийся пост сначала идёт записанным. Машину из очереди программа зовёт, только если ближайшая запись останется обеспечена постами: её работа вместе с запасом на допы закончится раньше, чем пост понадобится. Чем больше запас, тем реже записанные ждут, но тем чаще посты простаивают перед часом записи.'),
-      hint('Наряд из очереди открывается сразу с услугами за комплект — по тому, что клиент выбрал: колёса в сборе или только шины. Время пакетов (на дисках — 30 минут, только шины — час) общее с записью и задаётся в разделе «Запись». Правки здесь сохраняются сразу.'),
-      (st.d.what && st.d.what.locks && st.d.what.locks.posts)
-        ? lockLine('Посты, график и живая очередь', st.d.what.locks.posts)
-        : line('Как принимаем машины:', seg([['off', 'Без постов — только запись'], ['season', 'Посты и очередь по сезону'], ['on', 'Посты и очередь всегда']],
-          q.mode, (m) => run('POST', '/api/settings/queue/mode', {mode: m}), 'Как принимаем машины')),
-      h('div', {class: 'st-inline'}, h('span', {}, 'Осенью с'), day('live_queue_autumn_from', q.autumn), h('span', {}, 'весной с'),
-        day('live_queue_spring_from', q.spring), h('span', {}, 'длится'), number('live_queue_season_days', q.days, 'Сколько дней длится сезон'), h('span', {}, 'дней')),
-      h('p', {class: 'st-note', id: 'queueNote'}, q.note),
-      h('div', {class: 'st-grid'}, h('label', {}, 'Запас на допы, мин'), number('live_queue_buffer_minutes', q.buffer, 'Запас на допы, мин'),
-        h('label', {}, 'Позвали — ждём машину, мин'), number('live_queue_call_wait_minutes', q.call_wait, 'Позвали — ждём машину, мин')),
-      check('Звать на освободившийся пост автоматически', q.auto, (v) => run('POST', '/api/settings/switch', {name: 'live_queue_auto_call', value: v})),
-      h('div', {class: 'st-cols'}, kitBox(true, 'Колёса в сборе'), kitBox(false, 'Только шины'))));
+  if (shown('work') && q) {
+    const lock = st.d.what && st.d.what.locks && st.d.what.locks.posts;
+    out.push(card('work', 'Время работы и посты',
+      workHours('tire', 'Шиномонтаж работает'),
+      hint('Это часы точки. К записи они не относятся: когда принимать запись — ниже, в «Запись через интернет». Сохраняется сразу.'),
+      lock ? lockLine('Посты и график постов', lock)
+        : check('Работаем с постами', q.posts, (v) => run('POST', '/api/settings/queue/mode', {mode: v ? 'on' : 'off'})),
+      lock ? null : hint(q.posts
+        ? 'Наряд встаёт на пост, время на посту считается: сколько машине осталось, «График постов». Запись раскладывается по постам. Часы каждого поста — ниже; не заданы — время работы шиномонтажа.'
+        : 'Постов нет: наряд открывается без поста, время на постах не считается, машину принимают мастера. Запись — «N машин в час».')));
   }
   if (shown('tirehours') && st.d.tire_hours) {
     out.push(card('tirehours', 'Шиномонтаж — посты', hoursTable(st.d.tire_hours, '/api/settings/tire/hours', false),
-      hint('Не задано — общие часы записи. Время на посту идёт только в часы поста: ночью пауза.')));
+      hint('Не задано — время работы шиномонтажа. Время на посту идёт только в часы поста: ночью пауза.')));
   }
   const noPosts = st.d.no_posts;
+  const day = (name, value) => liveField(value, (v) => sapi('POST', '/api/settings/queue/day', {name, value: v}), {'aria-label': name, placeholder: 'дд.мм'});
+  const number = (name, value, label) => liveField(value, (v) => sapi('POST', '/api/settings/queue/number', {name, value: v}), {'aria-label': label, inputmode: 'numeric'});
   out.push(card('booking', 'Запись через интернет',
     flagOf('booking_enabled', 'Принимать запись через интернет'),
-    hint('Выключите, если точка закрыта, работает только по звонку или вы ещё не готовы пускать клиентов. Выключение доходит до приложения при ближайшем обмене, в течение десяти минут.\nУже записанные при этом никуда не денутся — они останутся в ленте, и их надо либо принять, либо обзвонить.'),
+    q ? line('Когда:', seg([['always', 'Всегда'], ['season', 'По сезону']], q.season ? 'season' : 'always',
+      (m) => run('POST', '/api/settings/booking/season', {on: m === 'season'}), 'Когда принимать запись')) : null,
+    q && q.season ? h('div', {class: 'st-inline'}, h('span', {}, 'Осенью с'), day('live_queue_autumn_from', q.autumn), h('span', {}, 'весной с'),
+      day('live_queue_spring_from', q.spring), h('span', {}, 'длится'), number('live_queue_season_days', q.days, 'Сколько дней длится сезон'), h('span', {}, 'дней')) : null,
+    q && q.note ? h('p', {class: 'st-note'}, q.note) : null,
+    hint('Выключите, если точка закрыта или вы ещё не готовы пускать клиентов. Выключение доходит до приложения при ближайшем обмене, в течение десяти минут.\nУже записанные никуда не денутся — они останутся в ленте, и их надо либо принять, либо обзвонить.'),
     grid([['booking_opens_at', timeOf('booking_opens_at')], ['booking_closes_at', timeOf('booking_closes_at')],
       ['booking_posts', numOf('booking_posts'), noPosts ? 'Машин в час под запись' : 'Постов под запись'],
-      ['booking_slot_step', numOf('booking_slot_step')], ['booking_minutes_assembled', numOf('booking_minutes_assembled')],
+      ['booking_lead_hours', numOf('booking_lead_hours')], ['booking_minutes_assembled', numOf('booking_minutes_assembled')],
       ['booking_minutes_tires', numOf('booking_minutes_tires')], ['booking_minutes_unknown', numOf('booking_minutes_unknown')]]),
-    hint('Это общие настройки — по ним считаются все дни. Отдельный день правится в разделе «Запись», прямо в ленте: настроенный день главнее общего числа, потому что приёмщик знает, кто в тот день работает.\nПриём записи, посты и часы владелец может поменять и из дашборда. Если поменяли с двух сторон, останется то, что поставили позже.')));
+    hint('Запись — строго на целый час: 9:00, 10:00… Ближе чем за указанные часы записаться нельзя — машину с улицы берут на пост, только если она успевает до записи.\nЧасы записи — только для записи, время работы точки задаётся выше. Отдельный день правится в разделе «Запись», прямо в ленте: настроенный день главнее общего числа.\nПриём записи, посты и часы записи владелец может поменять и из дашборда. Если поменяли с двух сторон, останется то, что поставили позже.'),
+    q ? h('div', {class: 'st-col-t'}, 'Наряд из записи открывается сразу с услугами за комплект:') : null,
+    q ? h('div', {class: 'st-cols'}, kitBox(true, 'Колёса в сборе'), kitBox(false, 'Только шины')) : null));
   return out;
 }
 
@@ -439,16 +449,18 @@ function pageWash() {
   if (shown('wash') && w) {
     const posts = h('input', {class: 'field st-num', type: 'number', min: 1, max: 20, value: w.posts, 'aria-label': 'Постов мойки',
       onchange: (e) => run('POST', '/api/settings/wash/posts', {count: e.target.value})});
-    out.push(card('wash', 'Мойка', line('Постов мойки:', posts),
+    out.push(card('wash', 'Мойка', workHours('wash', 'Мойка работает'),
+      hint('Это часы мойки. К записи на мойку они не относятся — её часы ниже. Сохраняется сразу.'),
+      line('Постов мойки:', posts),
       hint('Прайс мойки — в разделе «Прайс», кнопка «Мойка». Ставки мойки — в «Сотрудниках», «Изменить ставку».')));
     out.push(card('washhours', 'Мойка — посты', hoursTable(w.hours, '/api/settings/wash/hours', true),
-      hint('Это постоянные часы. Заболел или выходной — пост закрывают на весь день в «Сотрудниках» → «Посты мойки…» или над графиком на «Нарядах».\nПост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
+      hint('Не задано — время работы мойки. Это постоянные часы. Заболел или выходной — пост закрывают на весь день в «Сотрудниках» → «Посты мойки…» или над графиком на «Нарядах».\nПост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
     const wf = (name, label, ph) => [h('label', {}, label), liveField(w.fields[name], (v) => sapi('POST', '/api/settings/wash/booking', {name, value: v}), {'aria-label': label, placeholder: ph || null})];
     out.push(card('washbooking', 'Запись на мойку',
       check('Принимать запись на мойку через личный кабинет', w.booking, (v) => run('POST', '/api/settings/switch', {name: 'wash_booking_enabled', value: v})),
       h('div', {class: 'st-grid'}, wf('wash_booking_opens_at', 'Запись с', 'ЧЧ:ММ'), wf('wash_booking_closes_at', 'Запись до', 'ЧЧ:ММ'),
         wf('wash_booking_slot_step', 'Шаг окон, мин'), wf('wash_booking_minutes', 'Сколько занимает мойка, мин')),
-      hint('Живой очереди у мойки нет: клиент записывается на время, «Я на месте» у мойки не показывается. Поля сохраняются сразу.')));
+      hint('Клиент записывается на время. Часы записи — свои, время работы мойки — выше. Поля сохраняются сразу.')));
   }
   return out;
 }
@@ -457,8 +469,8 @@ function pageWash() {
 function pageTireOrders() {
   const wh = st.d.wheels;
   return [
-    card('main', 'Наряды и очередь', grid([['order_base_minutes', numOf('order_base_minutes')],
-      ['queue_buffer_percent', numOf('queue_buffer_percent')], ['order_autosave_minutes', numOf('order_autosave_minutes')]])),
+    card('main', 'Наряды', grid([['order_base_minutes', numOf('order_base_minutes')],
+      ['order_autosave_minutes', numOf('order_autosave_minutes')]])),
     card('buttons', 'Кнопки услуг в наряде',
       hint('Кнопки берутся из прайс-листа: новая услуга получает кнопку сама. Здесь задаётся только порядок — что в какой колонке и на каком месте.'),
       btns(btn('Настроить порядок кнопок', openLayout))),

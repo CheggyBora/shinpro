@@ -209,7 +209,7 @@ with TestClient(app) as client:
     print('=== Отменённая запись пост освобождает ===')
     relax()
     freed = client.post('/public/book', json={
-        'at': at(16, 15).isoformat(),
+        'at': at(16, 0).isoformat(),
         'license_plate': 'Н888НН77',
         'client_phone': '79160000001'})
     check('на освободившееся время клиент записался',

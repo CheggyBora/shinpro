@@ -92,7 +92,7 @@ function openItem(it) {
   taskForm(it.id);
 }
 // Работа у партнёра — своя карточка (раздел «Касса»), как в старом окне
-function openJob(id) { location.href = `/cash#token=${encodeURIComponent(TOKEN)}&open=card-${id}`; }
+function openJob(id) { nav(`/cash#token=${encodeURIComponent(TOKEN)}&open=card-${id}`); }
 
 function rowEl(it) {
   const tags = [];
@@ -563,7 +563,7 @@ async function carInfo(plate, fromForm) {
     h('div', {class: 'cl-foot'},
       h('button', {type: 'button', class: 'btn accent', onclick: () => newOrder(d.plate)}, 'Создать наряд'),
       d.client_id ? h('button', {type: 'button', class: 'btn', onclick: () => {
-        location.href = `/clients#token=${encodeURIComponent(TOKEN)}&client=${d.client_id}`;
+        nav(`/clients#token=${encodeURIComponent(TOKEN)}&client=${d.client_id}`);
       }}, 'Карточка клиента') : null,
       h('span', {class: 'grow'}),
       h('button', {type: 'button', class: 'btn cl-close', onclick: () => backModal()}, cl.saved ? 'Назад к задаче' : 'Закрыть'))];
@@ -586,7 +586,7 @@ async function bigPhoto(orderId, plate) {
 
 // Как open_plate старого экрана: окно создания наряда с данными машины и клиентом
 function newOrder(plate) {
-  location.href = `/orders#token=${encodeURIComponent(TOKEN)}&mode=${cl.mode}&open=create-${encodeURIComponent(plate)}`;
+  nav(`/orders#token=${encodeURIComponent(TOKEN)}&mode=${cl.mode}&open=create-${encodeURIComponent(plate)}`);
 }
 
 // --- Разделы задач (ui/task_sections_editor.py) ----------------------------------
@@ -674,7 +674,7 @@ $('sectionsBtn').addEventListener('click', () => sectionsEditor());
   else if (open === 'choose') choose({due_date: cl.day});
   else if (open === 'sections') sectionsEditor();
   else if (open && open.startsWith('task-')) taskForm(Number(open.slice(5)));
-  else if (open && open.startsWith('car-')) carInfo(open.slice(4));
+  else if (open && open.startsWith('car-')) { embedWatch($('modal')); carInfo(open.slice(4)).then(() => { if (EMBED && $('modal').hidden) embedClosed(); }); }
   // Задачи приходят и из дашборда — календарь обновляется сам, пока на него смотрят
   setInterval(() => { if ($('modal').hidden && !document.hidden) load().then(drawSlot); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('modal').hidden) load().then(drawSlot); });

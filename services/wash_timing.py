@@ -173,8 +173,9 @@ class WashTiming:
             return {}
 
     def _default_hours(self):
-        return (self.settings.get('wash_booking_opens_at') or DEFAULT_OPEN,
-                self.settings.get('wash_booking_closes_at') or DEFAULT_CLOSE)
+        # Время работы мойки (02.12.2026) — отдельно от часов записи
+        return (self.settings.get('wash_work_opens_at') or DEFAULT_OPEN,
+                self.settings.get('wash_work_closes_at') or DEFAULT_CLOSE)
 
     def hours(self, post):
         """Часы поста: ('08:00', '22:00'). Не задано — общие часы мойки."""
@@ -515,8 +516,9 @@ class TireTiming(WashTiming):
         return OrderService(self.db).calculate_planned_minutes(order.id)
 
     def _default_hours(self):
-        return (self.settings.get('booking_opens_at') or DEFAULT_OPEN,
-                self.settings.get('booking_closes_at') or DEFAULT_CLOSE)
+        # Время работы шиномонтажа (02.12.2026) — отдельно от часов записи
+        return (self.settings.get('tire_work_opens_at') or DEFAULT_OPEN,
+                self.settings.get('tire_work_closes_at') or DEFAULT_CLOSE)
 
     def takes_booking(self, post):
         return True

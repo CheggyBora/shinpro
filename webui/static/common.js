@@ -6,6 +6,41 @@
 const PARAMS = new URLSearchParams(location.hash.slice(1));
 const TOKEN = PARAMS.get('token') || '';
 
+// --- Окно поверх страницы (решение владельца 02.12.2026) ----------------------------
+// Карточка клиента и «Всё по машине» из наряда открываются окном, а не
+// переходом на другую страницу: та же страница в рамке (#embed=1) — видно
+// только её окно; закрыли окно — рамка закрылась, наряд на месте
+const EMBED = PARAMS.get('embed') === '1';
+if (EMBED) document.documentElement.classList.add('embed');
+function embedClosed() {
+  try { parent.postMessage({zaezd: 'close'}, location.origin); } catch (e) { /* не в рамке */ }
+}
+// Окно страницы в рамке спрятали — закрыть рамку
+function embedWatch(el) {
+  if (!EMBED || !el) return;
+  new MutationObserver(() => { if (el.hidden) embedClosed(); }).observe(el, {attributes: true, attributeFilter: ['hidden']});
+}
+// Переход со страницы в рамке: в наряды — во всём окне, остальное — в той же рамке
+function nav(url) {
+  if (EMBED && url.startsWith('/orders')) { top.location.href = url; return; }
+  location.href = EMBED ? url + `&embed=1&theme=${document.documentElement.dataset.theme || 'light'}` : url;
+}
+function framePopup(path, params, onClose) {
+  const back = h('div', {class: 'frame-back loading'});
+  const frame = h('iframe', {class: 'frame-win', title: 'Окно', src: `${path}#token=${encodeURIComponent(TOKEN)}&embed=1&theme=${document.documentElement.dataset.theme || 'light'}&${params || ''}`});
+  frame.addEventListener('load', () => back.classList.remove('loading'));
+  back.append(frame);
+  document.body.append(back);
+  const done = () => {
+    window.removeEventListener('message', onMsg);
+    back.remove();
+    if (onClose) onClose();
+  };
+  const onMsg = (e) => { if (e.origin === location.origin && e.data && e.data.zaezd === 'close') done(); };
+  window.addEventListener('message', onMsg);
+  return done;
+}
+
 // Название в кавычках, если своих нет: «Ромашка», но ООО «Ромашка»
 const qn = (name) => (/[«»"]/.test(name || '') ? name : `«${name}»`);
 function localGet(key) { try { return localStorage.getItem('rif.' + key); } catch (e) { return null; } }

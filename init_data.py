@@ -13,6 +13,7 @@ def initialize_data():
     # запас к прогнозу, автосохранение состава
     from services.settings_service import SettingsService
     SettingsService(db).ensure_defaults()
+    migrate_posts_mode(db)
 
     # Хранение — не в календаре (решение владельца 13.11.2026): открытые
     # задачи «Отвезти на склад» / «Привезти со склада» — в списки вкладки
@@ -313,3 +314,34 @@ if __name__ == "__main__":
     from config import init_db
     init_db()
     initialize_data()
+
+
+def migrate_posts_mode(db):
+    """
+    Один раз (решение владельца 02.12.2026): живой очереди больше нет.
+    «Посты и очередь всегда» → посты включены, запись всегда; «по сезону» →
+    посты включены, запись по сезону с теми же датами; «без постов» →
+    посты выключены. Время работы — из нынешних часов записи, дальше
+    они живут отдельно.
+    """
+    from models import Settings
+    from services.settings_service import SettingsService
+    marker = 'migrated_posts_mode'
+    settings = SettingsService(db)
+    if settings.get(marker) == '1':
+        return
+    row = db.query(Settings).filter(Settings.key == 'live_queue_enabled').first()
+    raw = str(row.value if row is not None and row.value is not None else '0').strip().lower()
+    settings.set('tire_posts_enabled', '0' if raw in ('', '0', 'false', 'no', 'off') else '1')
+    settings.set('booking_season', '1' if raw == 'season' else '0')
+
+    def saved(key):
+        found = db.query(Settings).filter(Settings.key == key).first()
+        return found.value if found is not None and found.value else None
+    for work, booking, close in (('tire_work', 'booking', '21:00'), ('wash_work', 'wash_booking', '21:00')):
+        opens, closes = saved(f'{booking}_opens_at'), saved(f'{booking}_closes_at')
+        if opens:
+            settings.set(f'{work}_opens_at', opens)
+        if closes:
+            settings.set(f'{work}_closes_at', closes)
+    settings.set(marker, '1')

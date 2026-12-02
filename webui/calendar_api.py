@@ -303,8 +303,9 @@ def _day_list(service, day, categories, direction, now, wash):
 def _hours(db, tasks):
     """Сетка — по часам работы точки, но так, чтобы влезли все записи."""
     settings = _settings(db)
-    start = _hour(settings.get('booking_opens_at', '09:00'), 9)
-    end = _hour(settings.get('booking_closes_at', '21:00'), 21)
+    # Сетка — по времени работы точки (02.12.2026), а не по часам записи
+    start = _hour(settings.get('tire_work_opens_at') or '09:00', 9)
+    end = _hour(settings.get('tire_work_closes_at') or '21:00', 21)
     if end <= start:
         start, end = 9, 21
     for task in tasks:

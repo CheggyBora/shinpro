@@ -317,7 +317,7 @@ class SyncService:
         from services.live_queue_service import LiveQueueService
 
         queue = LiveQueueService(self.db)
-        enabled = queue.enabled()
+        enabled = queue.live_queue_on()
         answer = self._call('POST', '/sync/live',
                             {'entries': queue.server_payload(), 'enabled': enabled})
         added = queue.apply_server(answer)
@@ -828,9 +828,9 @@ class SyncService:
         return LiveQueueService(self.db).no_posts()
 
     def _live_queue_on(self):
-        """Посты и живая очередь сейчас — с учётом «по сезону»."""
+        """Живой очереди нет (02.12.2026): сервер прячет «Я на месте» и место по QR."""
         from services.live_queue_service import LiveQueueService
-        return LiveQueueService(self.db).enabled()
+        return LiveQueueService.live_queue_on()
 
     def _collect_settings(self):
         """Настройки, по которым приложение должно считать так же, как цех."""
@@ -852,6 +852,7 @@ class SyncService:
             'booking_minutes_tires': settings.get('booking_minutes_tires'),
             'booking_minutes_unknown': settings.get('booking_minutes_unknown'),
             'booking_slot_step': settings.get('booking_slot_step'),
+            'booking_lead_hours': settings.get('booking_lead_hours') or '2',
             'booking_opens_at': settings.get('booking_opens_at'),
             'booking_closes_at': settings.get('booking_closes_at'),
 
@@ -872,6 +873,11 @@ class SyncService:
             # заканчивается хранение и что пора переобуваться. Считать
             # их должен цех — сроки и сезон у каждого свои
             'booking_enabled': settings.get('booking_enabled'),
+            # Запись «по сезону» (02.12.2026): вне сезона сервер её не принимает
+            'booking_season': settings.get('booking_season') or '0',
+            'live_queue_autumn_from': settings.get('live_queue_autumn_from') or '01.10',
+            'live_queue_spring_from': settings.get('live_queue_spring_from') or '01.04',
+            'live_queue_season_days': settings.get('live_queue_season_days') or '45',
             # Посты и живая очередь на сезон: выключено — по QR не встать,
             # «Я на месте» в кабинете не показывается
             'live_queue_enabled': '1' if self._live_queue_on() else '0',

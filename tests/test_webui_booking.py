@@ -6,7 +6,7 @@
   · запись клиента: клиент по номеру, занятое время — отказ, ошибки — текстом;
   · подробности, «Изменить», «Не приехал»;
   · «Приехал»: шиномонтаж — вопрос про наряд; мойка — сразу наряд мойки;
-  · график мойки с ключами записей; живая очередь: добавить, «Ушёл».
+  · график мойки с ключами записей; живой очереди нет (02.12.2026).
 """
 import json
 import os
@@ -153,20 +153,11 @@ code, order = call('GET', f"/api/order/{res['order_id']}")
 check('наряд мойки: класс — джип', order['directions'] == ['wash'] and order['blocks'][0]['note'] == 'Джип',
       str(order.get('blocks')))
 
-print('\n=== Живая очередь ===')
+print('\n=== Живой очереди нет (02.12.2026) ===')
 code, q = call('GET', '/api/queue')
-check('очередь включена, посты видны', code == 200 and q['enabled'] and len(q['posts']) == 2, str(q)[:300])
-code, res = call('POST', '/api/queue/add', {'plate': 'р555рр77', 'phone': '', 'diameter': 'R15', 'wheels': 'tires'})
-check('добавили в очередь', code == 200, str(res))
-code, q = call('GET', '/api/queue')
-row = next((r for r in q['rows'] if r['plate'] == 'Р555РР77'), None)
-check('в очереди: номер, R15, только шины', row is not None and row['r'] == 'R15'
-      and row['wheels'] == 'только шины', str(q['rows']))
-code, res = call('POST', '/api/queue/add', {'plate': '', 'phone': '', 'diameter': '', 'wheels': ''})
-check('без номера — понятная ошибка', code == 400 and res.get('error'), str(res))
-code, res = call('POST', f"/api/queue/{row['id']}/leave", {})
-code, q = call('GET', '/api/queue')
-check('«Ушёл» — убран', all(r['plate'] != 'Р555РР77' for r in q['rows']), str(q['rows']))
+check('очередь выключена', code == 200 and q == {'enabled': False}, str(q)[:200])
+code, d = call('GET', '/api/booking/day')
+check('вкладки «Очередь» в записи нет', code == 200 and not d.get('queue'), str(d.get('queue')))
 
 server.stop()
 finish()
