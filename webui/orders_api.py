@@ -202,6 +202,9 @@ def create_form(plate, arrival_id=None):
                 'diameters': DIAMETERS, 'diameter': (prefill or {}).get('diameter') or '',
                 'vehicles': VEHICLES, 'vehicle_type': (prefill or {}).get('vehicle_type') or 'car',
                 'wheels_options': WHEELS, 'wheels': wheels,
+                'brand': (car.brand or '') if car is not None else '',
+                'model': (car.model or '') if car is not None else '',
+                'brands': service.car_brands(),
                 'client': _client_json(db, owner, license) if owner is not None else _client_json(db, None, license),
                 'arrival': {'id': arrival['id'], 'photo': bool(arrival.get('photo'))} if arrival else None}
     finally:
@@ -251,6 +254,35 @@ def client_pick(client_id, plate):
         if client is None:
             raise ApiError('Клиент не найден')
         return _client_json(db, client, normalize_plate(plate or ''))
+    finally:
+        db.close()
+
+
+def set_car(order_id, body):
+    """Марка и модель машины из открытого наряда (02.12.2026)."""
+    from services.order_service import OrderService
+    from webui.api import _order_json, _order
+    db = _db()
+    try:
+        order = _order(db, _int(order_id, 'Наряд'))
+        if order.car is None:
+            raise ApiError('У наряда нет машины')
+        try:
+            OrderService.set_car_title(order.car, body.get('brand'), body.get('model'))
+        except ValueError as e:
+            raise ApiError(str(e))
+        db.commit()
+        db.refresh(order)
+        return _order_json(db, order)
+    finally:
+        db.close()
+
+
+def car_brands():
+    from services.order_service import OrderService
+    db = _db()
+    try:
+        return {'brands': OrderService(db).car_brands()}
     finally:
         db.close()
 
@@ -307,6 +339,9 @@ def create(body):
             if allowed and directions.TIRE in chosen and not performers:
                 raise ApiError('Отметьте, кто будет делать шиномонтаж')
         vehicle_type = body.get('vehicle_type') if body.get('vehicle_type') in dict(VEHICLES) else 'car'
+        # Марку добавили — она обязательна, модель нет (02.12.2026)
+        if 'car_brand' in body and not str(body.get('car_brand') or '').strip():
+            raise ApiError('Впишите марку машины или уберите «Марку и модель»')
         wheels = {'assembled': True, 'tires': False}.get(body.get('wheels'))
         name = (body.get('client_name') or '').strip() or None
         phone = (body.get('client_phone') or '').strip() or None
@@ -326,7 +361,9 @@ def create(body):
             order = service.create_order(license, diameter, vehicle_type, client_name=name, client_phone=phone,
                                          client_id=client_id, wheels_assembled=wheels, directions=chosen,
                                          wash_class=wash_class,
-                                         create_client=tariff.allowed(db, 'clients'))
+                                         create_client=tariff.allowed(db, 'clients'),
+                                         car_brand=body.get('car_brand') if 'car_brand' in body else None,
+                                         car_model=body.get('car_model'))
             if performers:
                 service.set_order_masters(order.id, performers)
             # Машина встаёт на пост: без номера поста программа считала бы

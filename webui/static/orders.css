@@ -236,3 +236,6 @@ body{overflow:hidden}
   .o-foot .left{flex-basis:100%}
   .o-foot .total{font-size:22px}
 }
+
+/* Марка и модель рядом с номером (02.12.2026) */
+.o-head .car-title{font-weight:700;font-size:15px;color:var(--ink2);padding:2px 10px;border-radius:999px;background:var(--sub)}

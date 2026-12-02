@@ -25,6 +25,15 @@ class Car(Base):
     # Спрашиваем один раз и запоминаем
     wash_class = Column(String(16), nullable=True)
 
+    # Марка и модель (решение владельца 02.12.2026): по желанию. Добавили —
+    # марка обязательна, модель нет: «BMW» можно, «BMW X6» тоже
+    brand = Column(String(40), nullable=True)
+    model = Column(String(60), nullable=True)
+
+    @property
+    def title(self):
+        return ' '.join(x for x in (self.brand, self.model) if x)
+
     # Владелец машины. Один клиент может иметь несколько машин.
     # nullable=True: машину можно обслужить и без указания клиента.
     client_id = Column(Integer, ForeignKey('clients.id'), nullable=True, index=True)

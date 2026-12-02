@@ -364,5 +364,23 @@ check('сменили клиента выбором из поиска', code == 
 code, res = call('POST', f'/api/order/{OID}/client', {'client_id': OTHER})
 check('к оплаченному наряду клиента не прикрепить', code == 400 and 'оплачен' in res.get('error', ''), str(res))
 
+# Марка и модель (02.12.2026): добавили — марка обязательна, модель нет
+car_body = {'directions': ['tire'], 'diameter': 'R17', 'performers': [1], 'vehicle_type': 'car'}
+code, res = call('POST', '/api/orders/create', dict(car_body, plate='К700КК77', car_brand='  ', car_model='X6'))
+check('добавили марку и не вписали — нельзя', code == 400 and 'марку' in res.get('error', ''), str(res))
+code, res = call('POST', '/api/orders/create', dict(car_body, plate='К700КК77', car_brand='BMW'))
+check('только марка — можно', code == 200 and res.get('id'), str(res))
+code, order = call('GET', f"/api/order/{res['id']}")
+check('марка видна в наряде', order.get('car_title') == 'BMW', order.get('car_title'))
+code, order = call('POST', f"/api/order/{res['id']}/car", {'brand': 'BMW', 'model': ' X6 '})
+check('модель дописали из наряда', code == 200 and order.get('car_title') == 'BMW X6', str(order.get('car_title')))
+code, res2 = call('POST', f"/api/order/{res['id']}/car", {'brand': '', 'model': 'X6'})
+check('модель без марки — нельзя', code == 400, str(res2))
+code, form = call('GET', '/api/orders/form?plate=' + urllib.parse.quote('К700КК77'))
+check('знакомая машина — марка и модель подставятся', form.get('brand') == 'BMW' and form.get('model') == 'X6'
+      and 'BMW' in form.get('brands', []), str({k: form.get(k) for k in ('brand', 'model')}))
+code, res = call('POST', '/api/orders/create', dict(car_body, plate='Т100ТТ77'))
+check('без марки — как раньше', code == 200 and res.get('id'), str(res))
+
 server.stop()
 finish()

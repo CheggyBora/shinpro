@@ -256,6 +256,7 @@ function drawHead(o) {
     o.cover ? h('button', {type: 'button', class: 'cover', title: 'Фото машины крупно', onclick: () => coverBig(o)},
       h('img', {src: o.cover, alt: 'Фото машины'})) : null,
     h('h1', {}, o.plate),
+    o.car_title ? h('span', {class: 'car-title'}, o.car_title) : null,
     h('span', {class: 'meta'}, `Наряд №${o.id} · ${o.stamp}`),
     // Гарантийная переделка — видно сразу, почему услуги по 0 ₽
     o.warranty ? h('span', {class: 'pill warn'}, o.warranty) : null,
@@ -720,6 +721,7 @@ function moreButton(o) {
   const items = [];
   if (o.client) items.push(item('Сообщить, что готово', () => tellReady(o)), item('Фото от мастеров', () => photosDialog(o)));
   if (o.client && !o.paid) items.push(item('Сменить клиента', () => clientDialog(o)));
+  items.push(item(o.car_title ? 'Марка и модель: ' + o.car_title : 'Марка и модель…', () => carDialog(o)));
   items.push(item('Всё по машине', () => go('calendar', `open=car-${enc(o.plate)}`)));
   if (o.directions.includes('tire')) {
     items.push(h('hr'), item('Принять на хранение', () => go('storage', `order=${o.id}`)));
@@ -736,6 +738,29 @@ function moreButton(o) {
   return h('div', {class: 'more'}, button, menu);
 }
 document.addEventListener('click', () => { for (const m of document.querySelectorAll('.o-menu')) m.hidden = true; });
+
+// Марка и модель машины из открытого наряда (02.12.2026)
+async function carDialog(o) {
+  const res = await act(() => api('GET', '/api/orders/brands'));
+  const list = 'brands-dlg';
+  const brand = h('input', {class: 'field', value: o.car_brand || '', maxlength: 40, list, placeholder: 'Например, BMW', 'aria-label': 'Марка'});
+  const model = h('input', {class: 'field', value: o.car_model || '', maxlength: 60, placeholder: 'Можно не писать', 'aria-label': 'Модель'});
+  const save = h('button', {type: 'submit', class: 'btn lg accent wide full'}, 'Сохранить');
+  const form = h('form', {class: 'form', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    if (!brand.value.trim() && model.value.trim()) { toast('Впишите марку — модель без марки не сохранить', true); brand.focus(); return; }
+    save.disabled = true;
+    const data = await refreshAfter(api('POST', `/api/order/${o.id}/car`, {brand: brand.value, model: model.value}));
+    save.disabled = false;
+    if (data && data.id) closeModal();
+  }},
+  h('label', {}, 'Марка'), brand, h('label', {}, 'Модель'), model,
+  h('datalist', {id: list}, ((res && res.brands) || []).map((b) => h('option', {value: b}))),
+  h('p', {class: 'muted small full', style: 'margin:0'}, 'Марку и модель запомним за машиной — в следующий раз подставятся сами. Стереть марку — убрать обе.'),
+  save);
+  win(`Марка и модель · ${o.plate}`, form, 'mid');
+  brand.focus();
+}
 
 // Клиент к уже открытому наряду (02.12.2026): телефон и имя — найдём или
 // заведём; «Найти» — по телефону, имени, номеру машины
@@ -1050,6 +1075,18 @@ async function createDialog(plate, arrivalId) {
   // «Колёса в сборе» в наряде ни на что не влияет — не спрашиваем (решение
   // владельца 02.12.2026); это знает запись и карточка машины
   form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, 'Тип транспорта'), vehicle);
+  // Марка и модель — по желанию (02.12.2026): добавили — марка обязательна
+  const brandList = 'brands-' + Date.now();
+  const brand = h('input', {class: 'field', value: f.brand || '', maxlength: 40, list: brandList, placeholder: 'Например, BMW', 'aria-label': 'Марка'});
+  const model = h('input', {class: 'field', value: f.model || '', maxlength: 60, placeholder: 'Например, X6 — можно не писать', 'aria-label': 'Модель'});
+  let brandOn = !!f.brand;
+  // display:contents — поля встают в общую сетку окна, ровно под остальными
+  const brandBox = h('div', {hidden: !brandOn, style: 'display:contents'},
+    h('label', {}, 'Марка'), brand, h('label', {}, 'Модель'), model,
+    h('datalist', {id: brandList}, (f.brands || []).map((b) => h('option', {value: b}))));
+  const brandLink = h('button', {type: 'button', class: 'link full', hidden: brandOn, style: 'justify-self:start',
+    onclick: () => { brandOn = true; brandBox.hidden = false; brandLink.hidden = true; brand.focus(); }}, '+ Марка и модель');
+  form.append(brandLink, brandBox);
   // Клиент: телефон — сразу проверяем, знаем ли; «Найти» — по имени, телефону, номеру
   let clientId = f.client.id;
   const phone = h('input', {class: 'field', inputmode: 'tel', value: f.client.phone, 'aria-label': 'Телефон клиента', placeholder: '+7…'});
@@ -1095,6 +1132,7 @@ async function createDialog(plate, arrivalId) {
     const res = await act(() => api('POST', '/api/orders/create', {plate: f.plate, directions: [...chosen],
       performers: [...performers], wash_class: washClass ? washClass.value : '', diameter: diameter.value,
       vehicle_type: vehicle.value, client_id: clientId, client_phone: phone.value,
+      ...(brandOn ? {car_brand: brand.value, car_model: model.value} : {}),
       client_name: name.value, arrival_id: f.arrival ? f.arrival.id : null}));
     submit.disabled = false;
     if (!res) return;

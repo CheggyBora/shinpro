@@ -19,7 +19,8 @@ class OrderService:
                      create_client: bool = True,
                      wheels_assembled: Optional[bool] = None,
                      directions: Optional[list] = None,
-                     wash_class: Optional[str] = None) -> WorkOrder:
+                     wash_class: Optional[str] = None,
+                     car_brand: Optional[str] = None, car_model: Optional[str] = None) -> WorkOrder:
         """
         Создать наряд.
 
@@ -66,6 +67,9 @@ class OrderService:
                 self.db.flush()
             if _directions.WASH in chosen and not (wash_class or car.wash_class):
                 raise ValueError("Для мойки выберите класс машины")
+
+            if car_brand is not None:
+                self.set_car_title(car, car_brand, car_model)
 
             # Колёса в сборе запоминаем за машиной. Если в этот раз не
             # выясняли, ранее известное значение не затираем.
@@ -455,6 +459,28 @@ class OrderService:
             self.db.rollback()
             raise
     
+    @staticmethod
+    def set_car_title(car, brand, model=None):
+        """Марка обязательна, модель — нет (02.12.2026). Пустая марка — убрать обе."""
+        import re as _re
+        brand = _re.sub(r'\s+', ' ', str(brand or '')).strip()[:40]
+        model = _re.sub(r'\s+', ' ', str(model or '')).strip()[:60]
+        if not brand and model:
+            raise ValueError("Впишите марку машины — модель без марки не сохранить")
+        car.brand = brand or None
+        car.model = model or None
+
+    def car_brands(self, limit=60):
+        """Подсказка марок: уже встречавшиеся у машин и самые частые."""
+        from sqlalchemy import func
+        seen = [b for (b,) in self.db.query(Car.brand).filter(Car.brand.isnot(None))
+                .group_by(Car.brand).order_by(func.count(Car.id).desc()).limit(limit).all()]
+        common = ['Toyota', 'Kia', 'Hyundai', 'Lada', 'Volkswagen', 'Skoda', 'Renault', 'Nissan', 'BMW',
+                  'Mercedes-Benz', 'Audi', 'Mazda', 'Mitsubishi', 'Lexus', 'Honda', 'Ford', 'Chevrolet',
+                  'Haval', 'Chery', 'Geely', 'Changan', 'Exeed', 'Tank', 'Omoda', 'Jetour', 'Land Rover',
+                  'Porsche', 'Volvo', 'Subaru', 'Infiniti', 'Opel', 'Peugeot', 'Citroen', 'Suzuki', 'УАЗ', 'ГАЗ']
+        return list(dict.fromkeys(seen + common))
+
     def set_client(self, order_id, client_id=None, name=None, phone=None):
         """
         Прикрепить клиента к уже открытому наряду (решение владельца 02.12.2026):

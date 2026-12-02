@@ -452,6 +452,8 @@ def _order_json(db, order):
         stamp += f' · пробит {short_stamp(order.paid_at)}'
     told = getattr(order, 'client_told_at', None)
     return {'customer': _customer(db, order, paid), 'id': order.id, 'plate': order.car.license_plate if order.car else '—',
+            'car_title': order.car.title if order.car else '',
+            'car_brand': (order.car.brand or '') if order.car else '', 'car_model': (order.car.model or '') if order.car else '',
             'created': as_naive(order.created_at).strftime('%H:%M') if order.created_at else '',
             'stamp': stamp, 'status': order.status, 'paid': paid, 'sale': sale,
             'vehicle_type': order.vehicle_type or 'car',
