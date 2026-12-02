@@ -937,8 +937,9 @@ async function createDialog(plate, arrivalId) {
   if (washClass) form.append(h('label', {}, 'Класс для мойки'), washClass);
   const diameter = select([['', '— выберите —'], ...f.diameters.map((d) => [d, d])], f.diameter, 'Диаметр колеса');
   const vehicle = select(f.vehicles, f.vehicle_type, 'Тип транспорта');
-  const wheels = select(f.wheels_options, f.wheels, 'Колёса');
-  form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, 'Тип транспорта'), vehicle, h('label', {}, 'Колёса'), wheels);
+  // «Колёса в сборе» в наряде ни на что не влияет — не спрашиваем (решение
+  // владельца 02.12.2026); это знает запись и карточка машины
+  form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, 'Тип транспорта'), vehicle);
   // Клиент: телефон — сразу проверяем, знаем ли; «Найти» — по имени, телефону, номеру
   let clientId = f.client.id;
   const phone = h('input', {class: 'field', inputmode: 'tel', value: f.client.phone, 'aria-label': 'Телефон клиента', placeholder: '+7…'});
@@ -983,7 +984,7 @@ async function createDialog(plate, arrivalId) {
     submit.disabled = true;
     const res = await act(() => api('POST', '/api/orders/create', {plate: f.plate, directions: [...chosen],
       performers: [...performers], wash_class: washClass ? washClass.value : '', diameter: diameter.value,
-      vehicle_type: vehicle.value, wheels: wheels.value, client_id: clientId, client_phone: phone.value,
+      vehicle_type: vehicle.value, client_id: clientId, client_phone: phone.value,
       client_name: name.value, arrival_id: f.arrival ? f.arrival.id : null}));
     submit.disabled = false;
     if (!res) return;
