@@ -208,7 +208,8 @@ def flush(db):
                 db.commit()
                 continue
         if not people:
-            return sent
+            # Этому виду отправлять некому — ждёт; остальные не задерживаем
+            continue
         delivered = 0
         error = None
         for person in people:

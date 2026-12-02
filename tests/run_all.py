@@ -82,6 +82,7 @@ TESTS = [
     ('Справочник марок и моделей', 'test_car_catalog.py'),
     ('Свой бренд партнёра: значок и название', 'test_own_brand.py'),
     ('Быстрые кнопки: задача и Telegram одной кнопкой', 'test_quick_buttons.py'),
+    ('Пробная рассылка в Telegram', 'test_tg_sample.py'),
     ('Настройки на новой точке: сохраняются сразу', 'test_settings_fresh.py'),
     ('Обмен не падает от длинных строк', 'test_sync_long_values.py'),
     ('Разделы задач и Telegram по разделам', 'test_task_sections.py'),

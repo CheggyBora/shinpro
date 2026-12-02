@@ -1263,9 +1263,15 @@ function pageTelegram() {
           run('POST', '/api/settings/tg/route', {kind: r.kind, chats});
         }})))))))) : hint('Сначала добавьте людей выше: «Ссылка на бота» → «Старт» → «Обновить список».');
   const digestTime = (name, value) => liveField(value, (v) => sapi('POST', '/api/settings/tg/digest', {name, value: v}), {'aria-label': name, placeholder: 'ЧЧ:ММ'});
+  // «Пробная рассылка» (02.12.2026): каждому отмеченному — пример его сообщений
+  const sample = btn('Пробная рассылка', async () => {
+    const res = await act(() => sapi('POST', '/api/settings/tg/sample', {}));
+    if (res) toast(res.message, !res.ok);
+  });
   out.push(card('routes', '3. Что кому отправлять',
     hint('Кому идёт отчёт за смену, хранение, покраска и задачи — отмечайте здесь. Строка — сообщение, столбец — человек, галочка — получает. Сохраняется сразу.\nЗадачи из календаря уходят по разделу: задача «Покраска» — тем, кто отмечен у «Задачи: Покраска». В самой задаче людей можно поменять — блок «Уведомить». Разделы — в «Клиенты и календарь».\nЛюдям, заведённым в дашборде («Доступ»), отчёты отмечают там же — по нику; придут вдобавок к этим.'),
     matrix,
+    cols.length ? btns(sample, h('span', {class: 'st-hint'}, 'Пришлёт каждому отмеченному по примеру каждого его сообщения — посмотреть, как выглядит.')) : null,
     h('div', {class: 'st-inline'}, check('Сводка задач: утром в', t.digest.on, (v) => run('POST', '/api/settings/switch', {name: 'task_digest_enabled', value: v})),
       digestTime('task_digest_morning', t.digest.morning), h('span', {}, 'и вечером в'), digestTime('task_digest_evening', t.digest.evening),
       h('span', {class: 'muted'}, '— кому, отмечено строкой «Сводка задач»'))));

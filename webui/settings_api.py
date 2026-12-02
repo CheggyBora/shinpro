@@ -1778,6 +1778,85 @@ def tg_disconnect(key):
     return _run(key, work)
 
 
+def _sample_texts(db):
+    """
+    Примеры сообщений для «Пробной рассылки» (решение владельца 02.12.2026):
+    тем же оформлением, что настоящие, на правдоподобных данных. {вид: текст}.
+    """
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from services import task_sections
+    from services.calendar_service import telegram_text
+    from services.shift_report_service import ShiftReportService
+    from services.shift_service import ShiftService
+    from models import Shift
+    from utils import get_moscow_time, as_naive
+    now = as_naive(get_moscow_time())
+    out = {}
+    shift = ShiftService(db).get_current_shift() or db.query(Shift).order_by(Shift.id.desc()).first()
+    if shift is not None:
+        try:
+            report = ShiftReportService(db)
+            out['shift'] = report.format_summary(report.build_summary(shift))
+        except Exception:
+            db.rollback()
+    out.setdefault('shift', '<b>Смена закрыта</b>\nВыручка: 48 500 ₽ · нарядов: 23\nналичные: 12 300 ₽ · карта: 36 200 ₽')
+    examples = {'paint': ('Забрать на покраску: А123ВС77, R17 — 4 шт.', 'левый передний с бордюром'),
+                'storage': ('Отвезти комплект на склад', None), 'tires': ('Заказать шины 225/45 R17 — 4 шт.', None),
+                'work': ('Позвонить клиенту по гарантии', None)}
+    for section in task_sections.load(db):
+        title, note = examples.get(section['key'], (f'Задача раздела «{section["title"]}»', None))
+        task = SimpleNamespace(due_date=now.date(), due_time='12:00', end_time=None, category=section['key'],
+                               direction=(section['directions'] or ['tire'])[0], title=title,
+                               license_plate='А123ВС77', client_name='Иван Петров', note=note, amount=None)
+        try:
+            out['task_' + section['key']] = telegram_text(task)
+        except Exception:
+            out['task_' + section['key']] = f'📅 <b>Новая задача</b> · {section["title"]}\n{now:%d.%m} 12:00 — {title}'
+    tomorrow = now + timedelta(days=1)
+    out['storage'] = (f'<b>Отвезти на склад</b>\n{tomorrow:%d.%m} · №15 — Шины с дисками · 225/45 R17 ×4 · Nokian · литые'
+                      f'\nА123ВС77 · Иван Петров · +7 (916) 123-45-67')
+    out['paint'] = (f'<b>Покраска дисков</b>\nА123ВС77 · Иван Петров · +7 (916) 123-45-67\nR17 × 4 · Пескоструй'
+                    f'\nСумма: 16 000 ₽ · готово к {tomorrow + timedelta(days=2):%d.%m}')
+    out['digest'] = (f'<b>Задачи на сегодня, {now:%d.%m}</b>\n• 12:00 Забрать на покраску: А123ВС77, R17 — 4 шт.'
+                     f'\n• 15:00 Отвезти комплект на склад')
+    return out
+
+
+def tg_sample(key):
+    """
+    «Пробная рассылка»: каждому отмеченному — пример каждого его сообщения,
+    чтобы посмотреть, как выглядит. Помечены «Пример».
+    """
+    from services import TelegramService, telegram_outbox
+
+    def work(db):
+        telegram = TelegramService(db)
+        if not telegram.bot_name():
+            raise _no_bot()
+        texts = _sample_texts(db)
+        queued, names = 0, []
+        for kind, title in _route_rows(db):
+            text = texts.get(kind)
+            if not text or not telegram_outbox.recipients(db, kind):
+                continue
+            telegram_outbox.queue(db, kind, f'🧪 <i>Пример · {title.split(" — ")[0]}</i>\n\n' + text)
+            queued += 1
+            names.append(title.split(' — ')[0])
+        if not queued:
+            return {'ok': False, 'message': 'Никому ничего не отмечено — поставьте галочки в «Что кому отправлять»'}
+        try:
+            sent = telegram_outbox.flush(db)
+        except Exception as e:
+            db.rollback()
+            return {'ok': False, 'message': 'Примеры в очереди, но не ушли: ' + _scrub(e, telegram.get_token())}
+        if sent < queued:
+            return {'ok': False, 'message': f'Ушло {sent} из {queued}. Остальные уйдут, когда появится связь с Telegram '
+                                            f'(VPN). Что отправляли: ' + ', '.join(names)}
+        return {'ok': True, 'message': f'Отправлено примеров: {sent} — ' + ', '.join(names) + '. Посмотрите в Telegram.'}
+    return _run(key, work, changed=False)
+
+
 def tg_test(key):
     from services import TelegramService, TelegramError
 
@@ -2090,6 +2169,7 @@ ROUTES = [
     ('POST', S + ('tg', 'route'), lambda p, b, q: tg_route(b.get('key'), b.get('kind'), b.get('chats'))),
     ('POST', S + ('tg', 'digest'), lambda p, b, q: tg_digest_time(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('tg', 'test'), lambda p, b, q: tg_test(b.get('key'))),
+    ('POST', S + ('tg', 'sample'), lambda p, b, q: tg_sample(b.get('key'))),
     ('POST', S + ('tg', 'connect'), lambda p, b, q: tg_connect(b.get('key'), b)),
     ('POST', S + ('quick',), lambda p, b, q: quick_save(b.get('key'), b)),
     ('POST', S + ('tg', 'disconnect'), lambda p, b, q: tg_disconnect(b.get('key'))),
