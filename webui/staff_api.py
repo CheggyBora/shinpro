@@ -463,7 +463,9 @@ def shift_salary():
             raise ApiError('Нет открытой смены')
         details = service.get_shift_salary_details(shift.id)
         start = as_naive(shift.start_time)
-        return {'info': f'Смена: {start:%d.%m.%Y %H:%M} · работает {_duration(start)}',
+        from services.settings_service import SettingsService
+        return {'sound': SettingsService(db).get('salary_sound', '1') != '0',
+                'info': f'Смена: {start:%d.%m.%Y %H:%M} · работает {_duration(start)}',
                 'people': _salary_people(details),
                 'total': f'Всего начислено: {_money(sum(d["salary"] for d in details.values()))}'}
     return _run(build)

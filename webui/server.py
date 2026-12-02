@@ -392,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {'error': 'Нет такой страницы'})
         kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
                  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
-                 '.woff2': 'font/woff2', '.png': 'image/png'}
+                 '.woff2': 'font/woff2', '.png': 'image/png', '.mp3': 'audio/mpeg'}
         with open(full, 'rb') as f:
             data = f.read()
         if full.endswith('.html'):

@@ -225,6 +225,8 @@ $('shiftSalaryBtn').addEventListener('click', shiftSalary);
 async function shiftSalary() {
   const r = await act(() => api('GET', '/api/people/shift/salary'));
   if (!r) return;
+  // Свой звук владельца (03.12.2026); выключается в «Настройки» → «Мастера и зарплата»
+  if (r.sound) playSound('salary.mp3', 'Зарплата!');
   win('Зарплата за смену', [h('p', {class: 'muted st-info'}, r.info),
     salaryList(r.people, 'Пока нет начислений за эту смену'),
     h('p', {class: 'st-sum'}, r.total),

@@ -432,3 +432,37 @@ function quickDialog(button, ctx, onDone) {
   const first = asks.has('plate') && !plate.value ? plate : asks.has('size') && !size.value ? size : null;
   if (first) first.focus(); else send.focus();
 }
+
+// --- Звук (решение владельца 03.12.2026): своя запись на «Зарплата за смену» -----
+// Файл лежит рядом со страницами (webui/static); не сыграл — скажет голосом Windows
+function playSound(file, fallbackText) {
+  try {
+    const audio = new Audio(file);
+    audio.play().catch(() => { if (fallbackText) say(fallbackText); });
+  } catch (e) { if (fallbackText) say(fallbackText); }
+}
+
+// --- Голос Windows: запасной путь, если звук не сыграл -------------------------
+// Голос Windows через браузер — без интернета; русского голоса нет — скажет как сможет
+function say(text) {
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    let done = false;
+    const speak = () => {
+      if (done) return;
+      done = true;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      const voice = synth.getVoices().find((v) => /^ru/i.test(v.lang));
+      if (voice) u.voice = voice;
+      u.rate = 1;
+      u.pitch = 1.1;
+      synth.cancel();
+      synth.speak(u);
+    };
+    // Голоса подгружаются не сразу — первый раз подождём их
+    if (synth.getVoices().length) speak();
+    else { synth.addEventListener('voiceschanged', speak, {once: true}); setTimeout(speak, 400); }
+  } catch (e) { /* без голоса — не страшно */ }
+}

@@ -82,6 +82,11 @@ def people():
 print('=== Страница и меню ===')
 page = urllib.request.urlopen(base + '/staff').read().decode('utf-8')
 check('страница «Сотрудники» отдаётся', '<title>Сотрудники' in page)
+# «Зарплата за смену» играет свою запись владельца (03.12.2026)
+sound = urllib.request.urlopen(base + '/salary.mp3')
+check('звук «Зарплата!» отдаётся как mp3', sound.headers['Content-Type'] == 'audio/mpeg' and len(sound.read()) > 10000)
+js = urllib.request.urlopen(base + '/staff.js').read().decode('utf-8')
+check('«Зарплата за смену» играет звук', "playSound('salary.mp3'" in js)
 code, nav = call('GET', '/api/pages')
 check('в меню «Сотрудники» ведёт на новый вид',
       any(s['title'] == 'Сотрудники' and s['path'] == '/staff' for s in nav['sections']), str(nav)[:300])
@@ -179,6 +184,14 @@ ivan = next(p for p in r['people'] if p['title'] == 'Иван (№1)')
 check('за смену: Иван — 2 наряда, 1 200 ₽; итог', code == 200 and ivan['count'] == 2 and ivan['salary'] == '1 200 ₽'
       and ivan['orders'][0]['plate'] == 'А100АА77' and r['total'] == 'Всего начислено: 1 200 ₽'
       and r['info'].startswith('Смена: '), str(r))
+check('звук «Зарплата!» по умолчанию включён', r.get('sound') is True)
+_db_snd = SessionLocal()
+SettingsService(_db_snd).set('salary_sound', '0')
+_db_snd.close()
+check('выключили — звука нет', call('GET', '/api/people/shift/salary')[1].get('sound') is False)
+_db_snd = SessionLocal()
+SettingsService(_db_snd).set('salary_sound', '1')
+_db_snd.close()
 
 print('\n=== Правки сотрудника ===')
 code, res = call('POST', '/api/people/1/name', {'name': '  Иван Петров '})
