@@ -55,7 +55,7 @@ ROUTES = [
         p[2], b.get('source'), b.get('target'), b.get('wash_class'), b.get('diameter'))),
     ('POST', ('api', 'order', '{id}', 'pay'), lambda p, b, q: api.pay(
         p[2], b.get('method'), b.get('cash'), b.get('expected_total'), bool(b.get('review')), b.get('rest'),
-        b.get('method_id'), b.get('ref'))),
+        b.get('method_id'), b.get('ref'), b.get('parts'))),
     ('POST', ('api', 'order', '{id}', 'classic'), lambda p, b, q: open_classic(p[2])),
 
     # Наряды: всё остальное старого экрана (webui/orders_api.py)

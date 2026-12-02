@@ -175,3 +175,13 @@ select.field{padding:0 8px}
 /* Новая версия программы (30.11.2026) */
 .update-strip{flex:none;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 20px;background:var(--sub);border-bottom:1px solid var(--line)}
 .update-strip .muted{flex:1 1 200px}
+
+/* Подсказки с умным поиском (common.js → suggest): марки, модели */
+.suggest{position:fixed;z-index:40;background:var(--card);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 12px 30px rgba(0,0,0,.18);padding:4px;max-height:300px;overflow:auto;display:flex;flex-direction:column}
+.suggest[hidden]{display:none}
+.suggest-row{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;border:0;background:transparent;
+  color:var(--ink);font:inherit;padding:8px 10px;border-radius:8px;cursor:pointer}
+.suggest-row b{font-weight:700;white-space:nowrap}
+.suggest-row span{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.suggest-row:hover,.suggest-row.on{background:var(--hover)}

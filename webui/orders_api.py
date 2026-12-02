@@ -192,6 +192,7 @@ def create_form(plate, arrival_id=None):
         wheels = {True: 'assembled', False: 'tires'}.get(car.wheels_assembled if car is not None else None, '')
         chosen = [d for d in (arrival or {}).get('directions') or [] if d in enabled]
         from services import tariff
+        from services import car_catalog
         clients_on = tariff.allowed(db, 'clients')
         return {'plate': license, 'clients': clients_on,
                 'directions': [{'key': d, 'title': directions.TITLES[d]} for d in enabled],
@@ -205,6 +206,7 @@ def create_form(plate, arrival_id=None):
                 'brand': (car.brand or '') if car is not None else '',
                 'model': (car.model or '') if car is not None else '',
                 'brands': service.car_brands(),
+                'brands_ru': car_catalog.ru_labels(),
                 'client': _client_json(db, owner, license) if owner is not None else _client_json(db, None, license),
                 'arrival': {'id': arrival['id'], 'photo': bool(arrival.get('photo'))} if arrival else None}
     finally:
@@ -282,7 +284,8 @@ def car_models(brand):
     from services import car_catalog
     db = _db()
     try:
-        return {'models': car_catalog.models(db, brand or '')}
+        models = car_catalog.models(db, brand or '')
+        return {'models': models, 'ru': car_catalog.model_labels(brand or '', models)}
     finally:
         db.close()
 
@@ -291,7 +294,8 @@ def car_brands():
     from services.order_service import OrderService
     db = _db()
     try:
-        return {'brands': OrderService(db).car_brands()}
+        from services import car_catalog
+        return {'brands': OrderService(db).car_brands(), 'ru': car_catalog.ru_labels()}
     finally:
         db.close()
 
@@ -358,6 +362,7 @@ def create(body):
         client_id = int(client_id) if str(client_id or '').isdigit() else None
         # «Старт» (01.12.2026): наряд обезличен — без клиента и его истории
         from services import tariff
+        from services import car_catalog
         if not tariff.allowed(db, 'clients'):
             name = phone = client_id = None
         # Правили телефон после выбора клиента — выбранный мог перестать подходить

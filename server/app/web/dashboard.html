@@ -809,6 +809,10 @@ function payTitle(order) {
   // Безналичная часть — названием своего способа оплаты («СБП», «Терминал»);
   // у старых нарядов названия нет — «Карта» (02.12.2026)
   const other = order.pay_name || 'Карта';
+  // Частями (02.12.2026): «ППР 3 000 ₽ + Карта 2 400 ₽»
+  if (order.pay_parts && order.pay_parts.length) {
+    return order.pay_parts.map(function (p) { return p.name + ' ' + money(p.amount); }).join(' + ');
+  }
   if (order.payment_method === 'mixed') {
     const cash = order.cash_amount || 0;
     return 'Наличные ' + money(cash) + ' + ' + other.toLowerCase() + ' ' + money((order.total_amount || 0) - cash);

@@ -36,7 +36,7 @@ def catalog():
 
 
 def _key(text):
-    return ''.join(ch for ch in str(text or '').lower() if ch.isalnum())
+    return ''.join(ch for ch in str(text or '').lower().replace('ё', 'е') if ch.isalnum())
 
 
 def brands(db):
@@ -55,8 +55,9 @@ def brands(db):
 
 
 def models(db, brand):
-    """Модели марки: ваши (вписанные раньше) и из справочника."""
+    """Модели марки: ваши (вписанные раньше) и из справочника. Марку можно по-русски."""
     from models import Car
+    brand = canonical_brand(brand)
     k = _key(brand)
     if not k:
         return []
@@ -73,9 +74,71 @@ def models(db, brand):
 
 
 def canonical_brand(brand):
-    """«bmw» → «BMW», если такая марка есть в справочнике: одинаково у всех машин."""
+    """
+    «bmw» → «BMW», «тойота» → «Toyota», «мерс» → «Mercedes-Benz»: марка
+    пишется одинаково у всех машин. Нет в справочнике — как вписали.
+    """
     k = _key(brand)
+    if not k:
+        return brand
     for name in catalog():
         if _key(name) == k:
             return name
-    return brand
+    return _aliases().get(k, brand)
+
+
+_alias_cache = None
+
+
+def _aliases():
+    """Русские (и прочие) написания → марка справочника (services/car_brands_ru)."""
+    global _alias_cache
+    if _alias_cache is None:
+        from services.car_brands_ru import RU
+        known = set(catalog())
+        _alias_cache = {}
+        for brand, names in RU.items():
+            if known and brand not in known:
+                continue
+            for name in names:
+                _alias_cache.setdefault(_key(name), brand)
+    return _alias_cache
+
+
+def model_labels(brand, names):
+    """Русские написания моделей для поиска: {'Camry': 'Камри'} (services/car_models_ru)."""
+    from services.car_models_ru import label
+    brand = canonical_brand(brand)
+    out = {}
+    for name in names:
+        text = label(brand, name)
+        if text:
+            out[name] = text
+    return out
+
+
+def canonical_model(brand, model):
+    """
+    Вписали модель по-русски целиком и не выбрали из списка: «камри» →
+    Camry, «крузак» → Land Cruiser. Не узнали — как вписали.
+    """
+    k = _key(model)
+    if not k:
+        return model
+    brand = canonical_brand(brand)
+    known = next((v for name, v in catalog().items() if _key(name) == _key(brand)), [])
+    for name in known:
+        if _key(name) == k:
+            return name
+    labels = model_labels(brand, known)
+    for name, text in labels.items():
+        if any(_key(x) == k for x in text.split(',')):
+            return name
+    return model
+
+
+def ru_labels():
+    """Подписи к маркам в подсказке: {'Toyota': 'Тойота, Таёта, Тоёта'} — по ним ищется по-русски."""
+    from services.car_brands_ru import RU
+    known = set(catalog())
+    return {brand: ', '.join(dict.fromkeys(names)) for brand, names in RU.items() if not known or brand in known}

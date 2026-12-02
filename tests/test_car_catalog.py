@@ -36,4 +36,29 @@ brands = orders_api.car_brands()['brands']
 check('своя марка — в подсказках, наравне со справочником', 'Самоделкин' in brands and 'Toyota' in brands)
 check('пустая марка — моделей нет', orders_api.car_models('')['models'] == [])
 
+# Марки по-русски (02.12.2026)
+for ru, brand in (('тойота', 'Toyota'), ('Хендай', 'Hyundai'), ('хундай', 'Hyundai'), ('мерс', 'Mercedes-Benz'),
+                  ('ВАЗ', 'Lada'), ('шкода', 'Skoda'), ('фольксваген', 'Volkswagen'), ('Хавал', 'Haval'),
+                  ('джили', 'Geely'), ('uaz', 'УАЗ'), ('ленд ровер', 'Land Rover')):
+    check(f'«{ru}» → {brand}', car_catalog.canonical_brand(ru) == brand, car_catalog.canonical_brand(ru))
+ru_order = service.create_order('Е400ЕЕ77', 'R16', 'car', create_client=False, car_brand='тойота', car_model='Камри')
+check('вписали по-русски — сохранилось Toyota', ru_order.car.brand == 'Toyota', ru_order.car.title)
+check('модели по русской марке', 'Camry' in orders_api.car_models('тойота')['models'])
+ru = orders_api.car_brands()['ru']
+check('у марок русские подписи для поиска', 'Тойота' in ru['Toyota'] and 'Хундай' in ru['Hyundai'], str(ru.get('Hyundai')))
+# Модели по-русски — только для поиска; сохраняется как в справочнике
+res = orders_api.car_models('Toyota')
+check('у моделей русские написания для поиска', 'Камри' in res['ru']['Camry'] and 'Крузак' in res['ru']['Land Cruiser'],
+      str(res['ru'].get('Land Cruiser')))
+check('и у тех, что не размечены вручную, — по буквам', res['ru'].get('Avalon') == 'Авалон', res['ru'].get('Avalon'))
+for brand, ru, model in (('Toyota', 'камри', 'Camry'), ('тойота', 'крузак', 'Land Cruiser'), ('Lada', 'веста', 'Vesta'),
+                         ('Kia', 'спортейдж', 'Sportage'), ('BMW', 'трёшка', '3 Series'), ('BMW', 'X5', 'X5')):
+    check(f'{brand} «{ru}» → {model}', car_catalog.canonical_model(brand, ru) == model, car_catalog.canonical_model(brand, ru))
+check('незнакомая модель — как вписали', car_catalog.canonical_model('Toyota', 'Самодел 1') == 'Самодел 1')
+ru_model = service.create_order('К500КК77', 'R16', 'car', create_client=False, car_brand='тойота', car_model='камри')
+check('вписали «тойота камри» — сохранилось Toyota Camry', ru_model.car.title == 'Toyota Camry', ru_model.car.title)
+from services.car_brands_ru import RU
+check('русские названия есть у всех марок справочника', not [b for b in car_catalog.catalog() if b not in RU],
+      str([b for b in car_catalog.catalog() if b not in RU]))
+
 finish()

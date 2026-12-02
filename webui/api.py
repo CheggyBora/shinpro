@@ -1026,7 +1026,46 @@ def move(order_id, source, target, wash_class=None, diameter=None):
         db.close()
 
 
-def pay(order_id, method, cash=None, expected_total=None, review=False, rest=None, method_id=None, ref=None):
+def _pay_parts(db, raw, total):
+    """
+    Раздельно частями (решение владельца 02.12.2026): 2–3 части любыми
+    способами — ППР 3 000 + карта 2 400 (+ наличные). Последняя часть —
+    остаток. Возвращает части с названием, видом, комиссией и номером операции.
+    """
+    from services import payment_methods as pm
+    rows = [r for r in (raw or []) if isinstance(r, dict)]
+    if not 2 <= len(rows) <= 3:
+        raise ApiError('Раздельно — от 2 до 3 частей')
+    parts, seen, left = [], set(), round(total, 2)
+    for i, row in enumerate(rows):
+        way = pm.get(db, row.get('method_id'))
+        if way is None:
+            raise ApiError('Выберите способ оплаты у каждой части')
+        if way['id'] in seen:
+            raise ApiError(f'«{way["name"]}» выбран дважды — объедините в одну часть')
+        seen.add(way['id'])
+        if i == len(rows) - 1:
+            amount = left
+        else:
+            try:
+                text = str(row.get('amount') or '').replace(',', '.').replace(' ', '').replace(' ', '')
+                amount = round(float(text), 2) if text else 0.0
+            except ValueError:
+                raise ApiError(f'Сумма «{way["name"]}» — числом')
+        if amount <= 0:
+            raise ApiError(f'Сумма «{way["name"]}» должна быть больше нуля — части в сумме не больше {total:.0f} ₽'
+                           if i == len(rows) - 1 else f'Впишите, сколько «{way["name"]}»')
+        left = round(left - amount, 2)
+        ref = re.sub(r'\s+', ' ', str(row.get('ref') or '')).strip()[:30]
+        if way['ask_ref'] and way['kind'] != 'cash' and not ref:
+            raise ApiError(f'Впишите номер операции «{way["name"]}» — чек терминала или перевода')
+        parts.append({'id': way['id'], 'name': way['name'], 'kind': way['kind'], 'amount': amount,
+                      'fee': pm.fee(way, amount), 'ref': ref, 'net': bool(way['salary_net'])})
+    return parts
+
+
+def pay(order_id, method, cash=None, expected_total=None, review=False, rest=None, method_id=None, ref=None,
+        parts=None):
     """
     «Пробить»: те же шаги, что в старом окне оплаты — состав зафиксирован,
     сумма не поменялась, работы закончены, зарплата начислена, чек
@@ -1048,7 +1087,16 @@ def pay(order_id, method, cash=None, expected_total=None, review=False, rest=Non
             raise ApiError('В наряде нет мастеров — выберите, кто делал шиномонтаж')
         cash_amount = None
         deposit_amount = None
-        if method == 'mixed':
+        split = None
+        if method == 'mixed' and parts:
+            split = _pay_parts(db, parts, total)
+            cash_amount = round(sum(p['amount'] for p in split if p['kind'] == 'cash'), 2)
+            if not any(p['kind'] != 'cash' for p in split):
+                method, cash_amount, split = 'cash', None, None
+            elif cash_amount <= 0:
+                # Без наличных (ППР + карта) — для кассы и зарплаты это безнал целиком
+                method, cash_amount = 'card', None
+        elif method == 'mixed':
             try:
                 cash_amount = float(str(cash).replace(',', '.'))
             except (TypeError, ValueError):
@@ -1086,10 +1134,17 @@ def pay(order_id, method, cash=None, expected_total=None, review=False, rest=Non
                    'deposit': total - (deposit_amount or 0) - (cash_amount or 0)}[method]
         noncash = round(max(0.0, noncash), 2)
         ref = re.sub(r'\s+', ' ', str(ref or '')).strip()[:60]
-        if way['ask_ref'] and noncash > 0 and not ref:
+        if not split and way['ask_ref'] and noncash > 0 and not ref:
             raise ApiError(f'Впишите номер операции «{way["name"]}» — чек терминала или перевода')
         fee = pm.fee(way, noncash)
         net = (total - fee) / total if way['salary_net'] and fee and total else None
+        if split:
+            # Комиссия — по каждой части своим способом; «зарплата после
+            # комиссии» — только у тех способов, где это включено
+            fee = round(sum(p['fee'] for p in split), 2)
+            held = round(sum(p['fee'] for p in split if p['net']), 2)
+            net = (total - held) / total if held and total else None
+            noncash = round(sum(p['amount'] for p in split if p['kind'] != 'cash'), 2)
         try:
             service.finish_work(order.id)
             SalaryService(db).process_payment(order.id, method, total, cash_amount, deposit_amount, net)
@@ -1101,6 +1156,15 @@ def pay(order_id, method, cash=None, expected_total=None, review=False, rest=Non
         order.pay_name = (way['name'] if noncash > 0 or way['kind'] == 'cash' else cash_way['name'])[:60]
         order.pay_fee = fee or None
         order.pay_ref = ref or None
+        order.pay_parts = None
+        if split:
+            import json as _json
+            other = [p for p in split if p['kind'] != 'cash']
+            order.pay_method_id = other[0]['id']
+            order.pay_name = ' + '.join(p['name'] for p in other)[:60]
+            order.pay_ref = '; '.join(f"{p['name']}: {p['ref']}" for p in split if p['ref'])[:60] or None
+            order.pay_parts = _json.dumps([{k: p[k] for k in ('id', 'name', 'kind', 'amount', 'fee', 'ref')}
+                                           for p in split], ensure_ascii=False)
         db.commit()
         # «Предложить оставить отзыв» — через час в кабинет клиента
         if review and order.client_id:

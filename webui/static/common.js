@@ -69,6 +69,81 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const $ = (id) => document.getElementById(id);
+
+// --- Подсказки с умным поиском (02.12.2026) ---------------------------------
+// Ищет и латиницей, и по-русски: «той» → Toyota, «камри» → Camry, «Х5»
+// русскими буквами → X5. items() — [{value, hint}], hint — русские написания
+// через запятую. Выбранное вписывается как value (как в справочнике)
+const LOOKALIKE = {'а': 'a', 'в': 'b', 'е': 'e', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p', 'с': 'c',
+  'т': 't', 'у': 'y', 'х': 'x'};
+const plainKey = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^0-9a-zа-я]/g, '');
+const foldKey = (s) => plainKey(s).replace(/[авекмнорстух]/g, (ch) => LOOKALIKE[ch]);
+function suggestMatch(item, q) {
+  if (!q) return 2;
+  const p = plainKey(q), f = foldKey(q);
+  if (!p) return 2;
+  const keys = [plainKey(item.value), foldKey(item.value),
+    ...String(item.hint || '').split(',').map(plainKey).filter(Boolean)];
+  if (keys.some((k) => k.startsWith(p) || k.startsWith(f))) return 0;
+  if (keys.some((k) => k.includes(p) || (f.length > 1 && k.includes(f)))) return 1;
+  return -1;
+}
+function suggest(input, items, limit) {
+  limit = limit || 8;
+  const box = h('div', {class: 'suggest', hidden: true, role: 'listbox'});
+  document.body.append(box);
+  let shown = [], active = -1;
+  const place = () => {
+    const r = input.getBoundingClientRect();
+    box.style.left = r.left + 'px';
+    box.style.top = (r.bottom + 4) + 'px';
+    box.style.width = Math.max(r.width, 220) + 'px';
+  };
+  const close = () => { box.hidden = true; active = -1; };
+  const pick = (item) => {
+    input.value = item.value;
+    close();
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+  };
+  const draw = () => {
+    const q = input.value.trim();
+    const all = (typeof items === 'function' ? items() : items) || [];
+    shown = all.map((item, i) => [suggestMatch(item, q), i, item]).filter(([s]) => s >= 0)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map(([, , item]) => item);
+    // Вписано ровно то, что в списке, — подсказывать нечего
+    if (!shown.length || (shown.length === 1 && plainKey(shown[0].value) === plainKey(q))) { close(); return; }
+    active = Math.min(active, shown.length - 1);
+    box.replaceChildren(...shown.map((item, i) => h('button', {type: 'button', class: 'suggest-row' + (i === active ? ' on' : ''),
+      role: 'option', tabindex: '-1', onmousedown: (e) => { e.preventDefault(); pick(item); }},
+    h('b', {}, item.value), item.hint ? h('span', {}, item.hint.split(',')[0]) : null)));
+    place();
+    box.hidden = false;
+  };
+  input.setAttribute('autocomplete', 'off');
+  input.addEventListener('input', (e) => { if (e.isTrusted) { active = -1; draw(); } });
+  input.addEventListener('focus', draw);
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', (e) => {
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+      draw();
+    } else if (e.key === 'Enter' && active >= 0) {
+      e.preventDefault();
+      pick(shown[active]);
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
+  });
+  window.addEventListener('resize', () => { if (!box.hidden) place(); });
+  document.addEventListener('scroll', () => { if (!box.hidden) place(); }, true);
+  // Окно закрыли — подсказка не должна висеть
+  new MutationObserver(() => { if (!input.isConnected) { box.remove(); } }).observe(document.body, {childList: true, subtree: true});
+  return {refresh: () => { if (document.activeElement === input) draw(); }};
+}
 const money = (v) => Math.round(v).toLocaleString('ru-RU') + ' ₽';
 
 let toastTimer = null;

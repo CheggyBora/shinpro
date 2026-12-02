@@ -72,9 +72,8 @@ class ShiftReportService:
         by_way = {}
         fees = 0.0
         for o in orders:
-            part = o.card_part
-            if part > 0.004:
-                name = (getattr(o, 'pay_name', None) or 'Карта').strip() or 'Карта'
+            # Частями (ППР + карта) — каждая часть своим способом
+            for name, part in o.noncash_ways:
                 by_way[name] = round(by_way.get(name, 0) + part, 2)
             fees += float(getattr(o, 'pay_fee', None) or 0)
 

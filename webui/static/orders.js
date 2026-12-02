@@ -739,32 +739,41 @@ function moreButton(o) {
 }
 document.addEventListener('click', () => { for (const m of document.querySelectorAll('.o-menu')) m.hidden = true; });
 
+// Марки и модели с умным поиском (02.12.2026): латиницей и по-русски —
+// «той» → Toyota, «мерс» → Mercedes-Benz, «камри» → Camry, «Х5» → X5.
+// Русское — только чтобы найти: вписывается как в справочнике
+function brandOptions(input, brands, ru) {
+  const items = brands.map((b) => ({value: b, hint: ru[b] || ''}));
+  suggest(input, items);
+  return null;
+}
+
 // Модели выбранной марки — подсказкой в поле «Модель» (справочник + вписанные раньше)
 function modelHints(brand, model) {
-  const id = 'models-' + Math.random().toString(36).slice(2);
-  const list = h('datalist', {id});
-  model.setAttribute('list', id);
-  let last = null, timer = null;
+  let items = [], last = null, timer = null;
+  const hints = suggest(model, () => items);
   const load = async () => {
     const b = brand.value.trim();
     if (b === last) return;
     last = b;
-    if (!b) { list.replaceChildren(); return; }
+    if (!b) { items = []; return; }
     const res = await api('GET', `/api/orders/models?brand=${enc(b)}`).catch(() => null);
-    if (res && brand.value.trim() === b) list.replaceChildren(...res.models.map((m) => h('option', {value: m})));
+    if (res && brand.value.trim() === b) {
+      items = res.models.map((m) => ({value: m, hint: (res.ru || {})[m] || ''}));
+      hints.refresh();
+    }
   };
   brand.addEventListener('change', load);
   brand.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   model.addEventListener('focus', load);
   load();
-  return list;
+  return null;
 }
 
 // Марка и модель машины из открытого наряда (02.12.2026)
 async function carDialog(o) {
   const res = await act(() => api('GET', '/api/orders/brands'));
-  const list = 'brands-dlg';
-  const brand = h('input', {class: 'field', value: o.car_brand || '', maxlength: 40, list, placeholder: 'Например, BMW', 'aria-label': 'Марка'});
+  const brand = h('input', {class: 'field', value: o.car_brand || '', maxlength: 40, placeholder: 'Например, BMW или «тойота»', 'aria-label': 'Марка'});
   const model = h('input', {class: 'field', value: o.car_model || '', maxlength: 60, placeholder: 'Можно не писать', 'aria-label': 'Модель'});
   const save = h('button', {type: 'submit', class: 'btn lg accent wide full'}, 'Сохранить');
   const form = h('form', {class: 'form', autocomplete: 'off', onsubmit: async (e) => {
@@ -776,8 +785,8 @@ async function carDialog(o) {
     if (data && data.id) closeModal();
   }},
   h('label', {}, 'Марка'), brand, h('label', {}, 'Модель'), model,
-  h('datalist', {id: list}, ((res && res.brands) || []).map((b) => h('option', {value: b}))), modelHints(brand, model),
-  h('p', {class: 'muted small full', style: 'margin:0'}, 'Начните печатать — выберите из списка. Нет в списке — впишите сами, запомним. Стереть марку — убрать обе.'),
+  brandOptions(brand, (res && res.brands) || [], (res && res.ru) || {}), modelHints(brand, model),
+  h('p', {class: 'muted small full', style: 'margin:0'}, 'Начните печатать — латиницей или по-русски: «той», «камри». Нет в списке — впишите сами, запомним. Стереть марку — убрать обе.'),
   save);
   win(`Марка и модель · ${o.plate}`, form, 'mid');
   brand.focus();
@@ -921,7 +930,7 @@ async function payDialog(o) {
   const total = check.total;
   const dep = check.deposit;
   // Свои способы оплаты (02.12.2026): кнопка — способ; вид (cash/card)
-  // решает кассу. «Раздельно» — наличные + любой безналичный
+  // решает кассу. «Раздельно» — 2–3 части любыми способами
   const ways = check.methods && check.methods.length ? check.methods
     : [{id: 'cash', name: 'Наличные', kind: 'cash'}, {id: 'card', name: 'Карта', kind: 'card'}];
   const noncash = ways.filter((w) => w.kind !== 'cash');
@@ -937,45 +946,97 @@ async function payDialog(o) {
   const fee = h('div', {class: 'note', hidden: true});
   const ref = h('input', {class: 'field', maxlength: 60, placeholder: 'Номер операции / чека терминала', 'aria-label': 'Номер операции'});
   const refBox = h('div', {class: 'split', hidden: true}, ref);
-  const cash = h('input', {class: 'field', inputmode: 'decimal', placeholder: 'Сколько наличными', 'aria-label': 'Сколько наличными'});
-  const card = h('b', {});
-  const hint = h('span', {class: 'muted small'});
-  const split = h('div', {class: 'split', hidden: true}, h('div', {class: 'row'}, cash, h('span', {class: 'muted'}, '₽')), card, hint);
-  // splitWay ставится в окно ниже, когда он уже создан
-  const cashPart = () => {
-    const v = Math.round(parseFloat(cash.value.replace(',', '.').replace(/\s/g, '')) * 100) / 100;
-    return v > 0 && v < Math.round(total * 100) / 100 ? v : null;
+  // «Раздельно» (решение владельца 02.12.2026): 2–3 части любыми способами —
+  // ППР 3 000 + карта 2 400, можно ещё наличные. Сумму вписывают у всех,
+  // кроме последней: она — остаток. Комиссия и номер операции — у каждой своя
+  const parts = [];
+  const partsBox = h('div', {class: 'parts'});
+  const partsInfo = h('span', {class: 'muted small'});
+  const addPart = h('button', {type: 'button', class: 'link', style: 'justify-self:start', onclick: () => {
+    addRow(); layoutParts(); const p = parts[parts.length - 2]; if (p) p.amount.focus();
+  }}, '+ Ещё часть');
+  const split = h('div', {class: 'split', hidden: true}, partsBox, addPart, partsInfo);
+  const num = (v) => { const x = parseFloat(String(v).replace(',', '.').replace(/\s/g, '')); return isFinite(x) ? r2(x) : null; };
+  const addRow = (w) => {
+    const used = parts.map((p) => p.way.id);
+    w = w || ways.find((x) => !used.includes(x.id));
+    if (!w) return;
+    const p = {way: w, value: null};
+    p.sel = h('select', {class: 'field', 'aria-label': 'Способ части'}, ways.map((x) => h('option', {value: x.id, selected: x.id === w.id}, x.name)));
+    p.amount = h('input', {class: 'field', inputmode: 'decimal', placeholder: 'Сумма', 'aria-label': 'Сумма части'});
+    p.ref = h('input', {class: 'field', maxlength: 30, placeholder: 'Номер операции', 'aria-label': 'Номер операции части'});
+    p.del = h('button', {type: 'button', class: 'icon', title: 'Убрать часть', 'aria-label': 'Убрать часть', onclick: () => {
+      parts.splice(parts.indexOf(p), 1); layoutParts();
+    }}, '×');
+    p.row = h('div', {class: 'part-row'}, p.sel, h('div', {class: 'row part-sum'}, p.amount, h('span', {class: 'muted'}, '₽')), p.del, p.ref);
+    p.sel.addEventListener('change', () => { p.way = byId(p.sel.value); recalcParts(); });
+    p.amount.addEventListener('input', recalcParts);
+    parts.push(p);
   };
-  // Сколько уходит безналом выбранным способом — от этого комиссия и номер операции
+  // Строки поменялись (добавили, убрали) — заново; суммы — только пересчёт, чтобы не терять курсор
+  const layoutParts = () => {
+    partsBox.replaceChildren(...parts.map((p) => p.row));
+    recalcParts();
+  };
+  const recalcParts = () => {
+    const last = parts.length - 1;
+    let used = 0, filled = true;
+    parts.forEach((p, i) => {
+      p.del.hidden = parts.length <= 2;
+      p.amount.readOnly = i === last;
+      p.amount.classList.toggle('rest', i === last);
+      if (i === last) {
+        p.value = r2(total - used);
+        p.amount.value = p.value > 0 ? String(p.value) : '';
+        p.amount.placeholder = 'остаток';
+      } else {
+        p.value = num(p.amount.value);
+        if (p.value > 0) used = r2(used + p.value); else filled = false;
+      }
+      p.ref.hidden = !(p.way.ask_ref && p.way.kind !== 'cash');
+    });
+    addPart.hidden = parts.length >= 3 || parts.length >= ways.length;
+    const ids = parts.map((p) => p.way.id);
+    const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+    const f = r2(parts.reduce((sum, p) => sum + feeOf(p.way, p.value > 0 ? p.value : 0), 0));
+    const cashSum = r2(parts.filter((p) => p.way.kind === 'cash').reduce((sum, p) => sum + (p.value > 0 ? p.value : 0), 0));
+    partsInfo.classList.toggle('bad-text', !!twice || (filled && !(parts[last].value > 0)));
+    partsInfo.textContent = twice ? `«${byId(twice).name}» выбран дважды — объедините в одну часть`
+      : !filled ? 'Впишите суммы частей — последняя посчитается сама'
+      : !(parts[last].value > 0) ? `Части больше суммы наряда ${money(total)} — уменьшите`
+      : [cashSum > 0 ? `В кассу смены — ${money(cashSum)} наличными` : 'Без наличных — мимо кассы смены',
+        f > 0 ? `комиссия ${money(f)}` : null].filter(Boolean).join(' · ');
+  };
+  const partsProblem = () => {
+    const last = parts.length - 1;
+    const ids = parts.map((p) => p.way.id);
+    const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+    if (twice) return [`«${byId(twice).name}» выбран дважды — объедините в одну часть`, parts[ids.lastIndexOf(twice)].sel];
+    const empty = parts.find((p, i) => i < last && !(p.value > 0));
+    if (empty) return [`Впишите, сколько «${empty.way.name}»`, empty.amount];
+    if (!(parts[last].value > 0)) return [`Части больше суммы наряда ${money(total)} — уменьшите`, parts[0].amount];
+    const noRef = parts.find((p) => !p.ref.hidden && !p.ref.value.trim());
+    if (noRef) return [`Впишите номер операции «${noRef.way.name}»`, noRef.ref];
+    return null;
+  };
+  // Первая часть — безнал по умолчанию (ППР, карта), вторая — наличные или другой безнал
+  const firstWay = noncash.find((w) => w.default) || noncash[0] || ways[0];
+  addRow(firstWay);
+  addRow(cashWay && cashWay.id !== firstWay.id ? cashWay : null);
+  // Безнал одним способом или доплата после депозита — комиссия и номер операции под кнопками
   const nonCashSum = () => {
     if (method === 'card') return total;
-    if (method === 'mixed') { const v = cashPart(); return v === null ? 0 : r2(total - v); }
     if (method === 'deposit' && dep && rest && rest !== 'cash') return r2(total - Math.min(dep.balance, total));
     return 0;
   };
   const updateFee = () => {
+    if (method === 'mixed') { fee.hidden = true; refBox.hidden = true; return; }
     const sum = nonCashSum();
     const f = feeOf(way, sum);
     fee.hidden = !(f > 0);
     if (f > 0) fee.replaceChildren(`Комиссия «${way.name}»: `, h('b', {}, money(f)), ' · к зачислению: ', h('b', {}, money(r2(sum - f))));
     refBox.hidden = !(way && way.ask_ref && sum > 0);
   };
-  const updateSplit = () => {
-    const v = cashPart();
-    const title = way && way.kind !== 'cash' ? way.name : 'Карта';
-    if (v === null) { card.textContent = `${title}: —`; hint.textContent = `Впишите наличные: больше 0 и меньше ${money(total)}`; updateFee(); return; }
-    card.textContent = `${title}: ${money(total - v)}`;
-    hint.textContent = `Проведите ${money(total - v)} через «${title}». В кассу смены — только ${money(v)} наличными.`;
-    updateFee();
-  };
-  // «Раздельно»: каким безналом вторая часть — если способов несколько
-  const splitWay = noncash.length > 1 ? h('div', {class: 'seg', role: 'group', 'aria-label': 'Чем вторая часть'},
-    ...noncash.map((w) => h('button', {type: 'button', 'aria-pressed': 'false', 'data-w': w.id, onclick: (e) => {
-      way = w;
-      for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b.dataset.w === w.id));
-      updateSplit();
-    }}, w.name))) : null;
-  cash.addEventListener('input', updateSplit);
   // С депозита заказчика: списываем, сколько есть; не хватило — остаток
   // наличными или картой (решение владельца 29.11.2026)
   const depBox = h('div', {class: 'split', hidden: method !== 'deposit'});
@@ -1003,7 +1064,7 @@ async function payDialog(o) {
     }
   }
   const list = [...ways.map((w) => ['way:' + w.id, w.name]),
-    cashWay && noncash.length ? ['mixed', 'Раздельно'] : null, dep ? ['deposit', 'С депозита'] : null].filter(Boolean);
+    ways.length > 1 && noncash.length ? ['mixed', 'Раздельно'] : null, dep ? ['deposit', 'С депозита'] : null].filter(Boolean);
   const seg = h('div', {class: 'seg pay-seg', role: 'group', 'aria-label': 'Чем платят',
     style: `grid-template-columns:repeat(${Math.min(list.length, 3)},minmax(0,1fr))`});
   const methods = list.map(([k, title]) =>
@@ -1011,18 +1072,13 @@ async function payDialog(o) {
       key = k;
       if (k.startsWith('way:')) { way = byId(k.slice(4)); method = way.kind === 'cash' ? 'cash' : 'card'; }
       else method = k;
-      if (k === 'mixed' && (!way || way.kind === 'cash')) {
-        way = noncash.find((w) => w.default) || noncash[0];
-        if (splitWay) for (const b of splitWay.children) b.setAttribute('aria-pressed', String(b.dataset.w === way.id));
-      }
       for (const b of methods) b.setAttribute('aria-pressed', String(b.dataset.k === k));
       split.hidden = k !== 'mixed';
       depBox.hidden = k !== 'deposit';
-      if (!split.hidden) { updateSplit(); cash.focus(); }
+      if (!split.hidden) { layoutParts(); parts[0].amount.focus(); }
       updateFee();
     }}, title));
   seg.append(...methods);
-  if (splitWay) split.prepend(h('span', {class: 'muted small'}, 'Вторая часть:'), splitWay);
   updateFee();
   // Отзыв — только с пометкой: клиенту в кабинет или бот через час
   const review = check.review ? h('input', {type: 'checkbox', id: 'review'}) : null;
@@ -1036,14 +1092,20 @@ async function payDialog(o) {
     qrSlot.hidden = false;
   };
   const pay = h('button', {type: 'button', class: 'btn lg main wide', onclick: async () => {
-    if (method === 'mixed' && cashPart() === null) { toast(`Впишите, сколько наличными: больше 0 и меньше ${money(total)}`, true); cash.focus(); return; }
+    if (method === 'mixed') {
+      recalcParts();
+      const problem = partsProblem();
+      if (problem) { toast(problem[0], true); problem[1].focus(); return; }
+    }
     if (method === 'deposit' && dep.balance <= 0) { toast('На депозите пусто — пополните его или выберите наличные/карту', true); return; }
     if (method === 'deposit' && dep.balance < total && !rest) { toast('Выберите, чем доплатят остаток', true); return; }
-    pay.disabled = true;
     if (!refBox.hidden && !ref.value.trim()) { toast(`Впишите номер операции «${way.name}»`, true); ref.focus(); return; }
-    const data = await act(() => api('POST', `/api/order/${o.id}/pay`, {method, cash: cash.value, expected_total: total,
-      review: review ? review.checked : false, rest: rest && rest !== 'cash' ? 'card' : rest,
-      method_id: method === 'cash' ? (way && way.kind === 'cash' ? way.id : 'cash') : (way ? way.id : null), ref: ref.value}));
+    pay.disabled = true;
+    const split = method === 'mixed' ? parts.map((p) => ({method_id: p.way.id, amount: p.value, ref: p.ref.hidden ? '' : p.ref.value})) : null;
+    const data = await act(() => api('POST', `/api/order/${o.id}/pay`, {method, expected_total: total,
+      review: review ? review.checked : false, rest: rest && rest !== 'cash' ? 'card' : rest, parts: split,
+      method_id: method === 'mixed' ? null : method === 'cash' ? (way && way.kind === 'cash' ? way.id : 'cash') : (way ? way.id : null),
+      ref: ref.value}));
     pay.disabled = false;
     if (!data) { if (!$('modal').hidden) return; openOrder(o.id); return; }
     closeModal();
@@ -1097,14 +1159,13 @@ async function createDialog(plate, arrivalId) {
   // владельца 02.12.2026); это знает запись и карточка машины
   form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, 'Тип транспорта'), vehicle);
   // Марка и модель — по желанию (02.12.2026): добавили — марка обязательна
-  const brandList = 'brands-' + Date.now();
-  const brand = h('input', {class: 'field', value: f.brand || '', maxlength: 40, list: brandList, placeholder: 'Начните печатать: «то» — Toyota', 'aria-label': 'Марка'});
-  const model = h('input', {class: 'field', value: f.model || '', maxlength: 60, placeholder: 'Выберите или впишите — можно не писать', 'aria-label': 'Модель'});
+  const brand = h('input', {class: 'field', value: f.brand || '', maxlength: 40, placeholder: 'Начните печатать: «то» или «той» — Toyota', 'aria-label': 'Марка'});
+  const model = h('input', {class: 'field', value: f.model || '', maxlength: 60, placeholder: 'Выберите или впишите, можно по-русски — можно не писать', 'aria-label': 'Модель'});
   let brandOn = !!f.brand;
   // display:contents — поля встают в общую сетку окна, ровно под остальными
   const brandBox = h('div', {hidden: !brandOn, style: 'display:contents'},
     h('label', {}, 'Марка'), brand, h('label', {}, 'Модель'), model,
-    h('datalist', {id: brandList}, (f.brands || []).map((b) => h('option', {value: b}))), modelHints(brand, model));
+    brandOptions(brand, f.brands || [], f.brands_ru || {}), modelHints(brand, model));
   const brandLink = h('button', {type: 'button', class: 'link full', hidden: brandOn, style: 'justify-self:start',
     onclick: () => { brandOn = true; brandBox.hidden = false; brandLink.hidden = true; brand.focus(); }}, '+ Марка и модель');
   form.append(brandLink, brandBox);

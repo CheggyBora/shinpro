@@ -16,12 +16,31 @@ def _rub(value):
     return f"{value:,.0f}".replace(',', ' ') + ' ₽'
 
 
-def payment_title(method, total, cash_amount=None, deposit_amount=None, pay_name=None):
+def load_parts(value):
+    """
+    Части раздельной оплаты (02.12.2026): [{'id', 'name', 'kind', 'amount',
+    'fee', 'ref'}] — «ППР 3 000 + Карта 2 400». Пусто — старая раздельная
+    (наличные + один безнал) или оплата одним способом.
+    """
+    if not value:
+        return []
+    import json
+    try:
+        rows = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    return [r for r in rows if isinstance(r, dict) and r.get('name')] if isinstance(rows, list) else []
+
+
+def payment_title(method, total, cash_amount=None, deposit_amount=None, pay_name=None, parts=None):
     """
     «Наличные», «Карта», «Наличные 2 000 ₽ + карта 3 400 ₽» или «С депозита».
     pay_name — свой способ оплаты (02.12.2026): «СБП», «Терминал Альфа» — вместо «карта».
+    parts — части раздельной оплаты: «ППР 3 000 ₽ + Карта 2 400 ₽».
     """
     other = (pay_name or '').strip()
+    if method in (PAY_MIXED, PAY_CARD) and parts:
+        return ' + '.join(f"{p['name']} {_rub(float(p.get('amount') or 0))}" for p in parts)
     if method == PAY_MIXED:
         cash = float(cash_amount or 0)
         return f"Наличные {_rub(cash)} + {other or 'карта'} {_rub(float(total or 0) - cash)}"
@@ -83,6 +102,10 @@ class WorkOrder(Base):
     pay_fee = Column(Float, nullable=True)
     pay_ref = Column(String(60), nullable=True)
     pay_method_id = Column(String(20), nullable=True)
+    # Раздельная оплата частями любыми способами (02.12.2026): JSON,
+    # [{id, name, kind, amount, fee, ref}]. Наличная часть — ещё и в
+    # cash_amount (касса смены, возвраты считают по нему)
+    pay_parts = Column(Text, nullable=True)
     deposit_amount = Column(Float, nullable=True)
     # Сколько из возвращённого ушло обратно на депозит
     refunded_deposit = Column(Float, default=0.0)
@@ -189,9 +212,25 @@ class WorkOrder(Base):
         return round(float(self.total_amount or 0) - self.cash_part - self.deposit_part, 2)
 
     @property
+    def parts(self):
+        return load_parts(self.pay_parts) if self.payment_method in (PAY_MIXED, PAY_CARD) else []
+
+    @property
+    def noncash_ways(self):
+        """
+        Безнал наряда по способам: [('ППР', 3000), ('Карта', 2400)] — для
+        отчётов и сводки смены. Одним способом — [('СБП', сумма)].
+        """
+        parts = [(p['name'], round(float(p.get('amount') or 0), 2)) for p in self.parts if p.get('kind') != 'cash']
+        if parts:
+            return [(name, amount) for name, amount in parts if amount > 0.004]
+        card = self.card_part
+        return [((self.pay_name or 'Карта').strip() or 'Карта', card)] if card > 0.004 else []
+
+    @property
     def payment_title(self):
         return payment_title(self.payment_method, self.total_amount, self.cash_amount,
-                             self.deposit_amount, self.pay_name)
+                             self.deposit_amount, self.pay_name, self.parts)
 
     car = relationship("Car", backref="work_orders")
     client = relationship("Client", backref="work_orders")

@@ -142,6 +142,8 @@ class VisitIn(BaseModel):
     pay_name: Optional[str] = None
     pay_fee: Optional[float] = None
     pay_ref: Optional[str] = None
+    # Частями (02.12.2026): [{name, kind, amount, fee}]
+    pay_parts: Optional[List[dict]] = None
     consumables_amount: float = 0.0
     salary_base: float = 0.0
     general_discount: int = 0
@@ -566,6 +568,7 @@ def push(payload: PushIn, db: Session = Depends(get_db),
         row.pay_name = (item.pay_name or '').strip()[:60] or None
         row.pay_fee = round(max(0.0, float(item.pay_fee)), 2) if item.pay_fee else None
         row.pay_ref = (item.pay_ref or '').strip()[:60] or None
+        row.pay_parts = _clean_parts(item.pay_parts)
         row.consumables_amount = item.consumables_amount
         row.salary_base = item.salary_base
         row.general_discount = item.general_discount
@@ -838,6 +841,25 @@ def push(payload: PushIn, db: Session = Depends(get_db),
                           'token': account.telegram_bot_token}
         result.telegram_people = telegram.people(db, account)
     return result
+
+
+def _clean_parts(parts):
+    """Части оплаты от цеха → JSON для визита; кривое — отбрасываем."""
+    import json
+    out = []
+    for part in (parts or [])[:3]:
+        if not isinstance(part, dict):
+            continue
+        try:
+            amount = round(float(part.get('amount') or 0), 2)
+            fee = round(max(0.0, float(part.get('fee') or 0)), 2)
+        except (TypeError, ValueError):
+            continue
+        name = str(part.get('name') or '').strip()[:40]
+        if name and amount > 0:
+            out.append({'name': name, 'kind': 'cash' if part.get('kind') == 'cash' else str(part.get('kind') or 'card')[:10],
+                        'amount': amount, 'fee': fee})
+    return json.dumps(out, ensure_ascii=False) if len(out) > 1 else None
 
 
 def _brand_for_shop(db, account):

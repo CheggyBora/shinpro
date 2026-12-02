@@ -97,6 +97,30 @@ with TestClient(app) as http:
     check('карточка старого наряда — без новых полей', old['pay_name'] is None and old['pay_fee'] is None)
     db.close()
 
+    print('\n=== Частями: ППР + карта + наличные (02.12.2026) ===')
+    answer = http.post('/sync/push', headers=KEY, json={'visits': [
+        dict(visit, local_id=7, total_amount=10000.0, payment_method='mixed', cash_amount=2000.0,
+             pay_name='ППР + СБП', pay_fee=121.0, pay_parts=[
+                 {'name': 'ППР', 'kind': 'card', 'amount': 5000, 'fee': 100},
+                 {'name': 'СБП', 'kind': 'sbp', 'amount': 3000, 'fee': 21},
+                 {'name': 'Наличные', 'kind': 'cash', 'amount': 2000, 'fee': 0}]),
+        dict(visit, local_id=8, total_amount=1000.0, payment_method='card', pay_name='ППР',
+             pay_parts=[{'name': 'ППР', 'kind': 'card', 'amount': 1000}])]})
+    check('цех отдал наряд частями', answer.status_code == 200, answer.text[:200])
+    db = SessionLocal()
+    service = DashboardService(db)
+    summary = service.summary(paid.date(), paid.date())
+    methods = {row['name']: row['amount'] for row in summary['by_method']}
+    check('ППР отдельно: 5000 + 1000', methods.get('ППР') == 6000.0, str(methods))
+    check('СБП: прежние 4000 + часть 3000', methods.get('СБП') == 7000.0, str(methods))
+    check('наличная часть — к наличным: 3000 + 2000', methods.get('Наличные') == 5000.0, str(methods))
+    check('по способам по-прежнему сходится с выручкой', round(sum(methods.values()), 2) == summary['revenue'],
+          f'{round(sum(methods.values()), 2)} {summary["revenue"]}')
+    card = service.order_card(7)
+    check('в карточке — части', [p['name'] for p in card['pay_parts']] == ['ППР', 'СБП', 'Наличные'], str(card['pay_parts']))
+    check('одна часть — это не «частями»', service.order_card(8)['pay_parts'] is None)
+    db.close()
+
 print('-' * 60)
 if _failures:
     print(f'ПРОВАЛЕНО ПРОВЕРОК: {len(_failures)}')

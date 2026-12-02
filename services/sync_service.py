@@ -670,6 +670,9 @@ class SyncService:
                 'pay_name': getattr(order, 'pay_name', None),
                 'pay_fee': getattr(order, 'pay_fee', None),
                 'pay_ref': getattr(order, 'pay_ref', None),
+                'pay_parts': [{'name': p['name'], 'kind': p.get('kind') or 'card',
+                               'amount': float(p.get('amount') or 0), 'fee': float(p.get('fee') or 0)}
+                              for p in order.parts] or None,
                 'deposit_amount': getattr(order, 'deposit_amount', None),
                 'consumables_amount': order.consumables_amount or 0.0,
                 'salary_base': order.salary_base or 0.0,

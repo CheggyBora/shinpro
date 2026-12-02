@@ -68,6 +68,19 @@ def day_bounds(day_from, day_to):
     return start, end
 
 
+
+def _parts(order):
+    """Части оплаты визита (02.12.2026): [{name, kind, amount, fee}] или []."""
+    import json
+    raw = getattr(order, 'pay_parts', None)
+    if not raw:
+        return []
+    try:
+        rows = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return [r for r in rows if isinstance(r, dict) and r.get('name')] if isinstance(rows, list) else []
+
 class DashboardService:
     def __init__(self, db, account_id=None, shop_ids=None, direction=None):
         """
@@ -338,8 +351,14 @@ class DashboardService:
             other = max(0.0, revenue - cash - deposit)
             if order.payment_method == 'cash':
                 other = 0.0
-            for name, amount in (('Наличные', cash), ('С депозита', deposit),
-                                 ((getattr(order, 'pay_name', None) or 'Карта'), other)):
+            ways = [((getattr(order, 'pay_name', None) or 'Карта'), other)]
+            parts = _parts(order)
+            noncash = [p for p in parts if p['kind'] != 'cash']
+            if noncash:
+                # Частями (02.12.2026): безнал — по долям частей «ППР + карта»
+                whole = sum(p['amount'] for p in noncash) or 1.0
+                ways = [(p['name'], other * p['amount'] / whole) for p in noncash]
+            for name, amount in [('Наличные', cash), ('С депозита', deposit)] + ways:
                 if amount > 0.004:
                     sums[name] = sums.get(name, 0.0) + amount
             fee = getattr(order, 'pay_fee', None) or 0.0
@@ -839,6 +858,7 @@ class DashboardService:
             'pay_name': getattr(order, 'pay_name', None),
             'pay_fee': round(order.pay_fee, 2) if getattr(order, 'pay_fee', None) else None,
             'pay_ref': getattr(order, 'pay_ref', None),
+            'pay_parts': _parts(order) or None,
             'is_warranty': order.is_warranty,
             'refunded_amount': round(order.refunded_amount or 0.0, 2),
             # В отчёты удалённый наряд не идёт, но открыть его карточку

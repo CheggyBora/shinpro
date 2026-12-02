@@ -239,3 +239,13 @@ body{overflow:hidden}
 
 /* Марка и модель рядом с номером (02.12.2026) */
 .o-head .car-title{font-weight:700;font-size:15px;color:var(--ink2);padding:2px 10px;border-radius:999px;background:var(--sub)}
+
+/* Раздельно частями (02.12.2026): способ · сумма · × и номер операции под строкой */
+.parts{display:flex;flex-direction:column;gap:8px}
+.part-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 32px;gap:8px;align-items:center}
+.part-row > .field[aria-label="Номер операции части"]{grid-column:1 / span 2}
+.part-row .part-sum{align-items:center;gap:6px}
+.part-row .part-sum .field{min-width:0}
+.part-row .field.rest{background:var(--sub);color:var(--ink2)}
+.part-row .icon[hidden]{display:block;visibility:hidden}
+.paybox .bad-text{color:var(--bad-text)}

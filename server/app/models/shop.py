@@ -229,6 +229,9 @@ class Visit(Base):
     pay_name = Column(String(60), nullable=True)
     pay_fee = Column(Float, nullable=True)
     pay_ref = Column(String(60), nullable=True)
+    # Частями (02.12.2026): ППР 3 000 + карта 2 400 — JSON [{name, kind,
+    # amount, fee}]. Пусто — одним способом (или старая раздельная)
+    pay_parts = Column(Text, nullable=True)
     consumables_amount = Column(Float, default=0.0, nullable=False)
     salary_base = Column(Float, default=0.0, nullable=False)
 

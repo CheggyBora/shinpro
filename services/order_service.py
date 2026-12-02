@@ -468,8 +468,10 @@ class OrderService:
         if not brand and model:
             raise ValueError("Впишите марку машины — модель без марки не сохранить")
         if brand:
-            from services.car_catalog import canonical_brand
+            from services.car_catalog import canonical_brand, canonical_model
             brand = canonical_brand(brand)
+            if model:
+                model = canonical_model(brand, model)[:60]
         car.brand = brand or None
         car.model = model or None
 

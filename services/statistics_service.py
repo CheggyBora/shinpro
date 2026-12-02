@@ -347,9 +347,8 @@ class StatisticsService:
         total_fees = sum(float(getattr(o, 'pay_fee', None) or 0) for o in orders)
         by_payment = {}
         for o in orders:
-            for name, amount in (('Наличные', o.cash_part), ('С депозита', o.deposit_part),
-                                 ((getattr(o, 'pay_name', None) or 'Карта') if o.card_part > 0.004 else None,
-                                  o.card_part)):
+            # Частями (ППР + карта) — каждая часть своим способом
+            for name, amount in [('Наличные', o.cash_part), ('С депозита', o.deposit_part)] + o.noncash_ways:
                 if name and amount > 0.004:
                     by_payment[name] = round(by_payment.get(name, 0) + amount, 2)
 

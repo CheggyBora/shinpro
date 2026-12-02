@@ -163,7 +163,11 @@ class PrintService:
             pair("Скидка", f"-{discount:.0f} ₽", size=8)
         pair("ИТОГО", f"{final_total:.0f} ₽", size=10)
 
-        if order.payment_method == 'mixed':
+        if order.parts:
+            # Частями (ППР + карта + наличные) — строка на каждую часть
+            for part in order.parts:
+                pair(part['name'], f"{float(part.get('amount') or 0):.0f} ₽", size=7)
+        elif order.payment_method == 'mixed':
             # Узкая лента: раздельную оплату — двумя строками
             pair("Наличными", f"{order.cash_part:.0f} ₽", size=7)
             pair(getattr(order, 'pay_name', None) or "Картой", f"{order.card_part:.0f} ₽", size=7)
