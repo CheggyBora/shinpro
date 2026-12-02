@@ -59,6 +59,12 @@ function drawHeader() {
 async function loadTop() {
   const data = await act(() => api('GET', `/api/orders/top?mode=${state.mode}`));
   if (!data) return;
+  // Быстрые кнопки для открытого наряда — раз за обновление ленты
+  const hadQuick = (state.quick || []).map((x) => x.id).join();
+  const q = await api('GET', `/api/quick?mode=${state.mode}`).catch(() => null);
+  if (q) state.quick = q.buttons;
+  // Кнопки появились или поменялись в настройках — шапку открытого наряда перерисуем
+  if (q && hadQuick !== state.quick.map((x) => x.id).join() && state.order && $('modal').hidden && !typing()) showOrder(state.order);
   $('qrBtn').hidden = !data.qr;
   $('timelineBtn').hidden = !data.board;
   const chips = data.tasks.map((t) => h('button', {type: 'button', class: 'task-chip ' + t.state, style: `--c:${t.color}`,
@@ -283,6 +289,18 @@ function drawHead(o) {
       h('button', {type: 'button', class: 'link', title: 'Открыть', onclick: () =>
         (t.partner ? go('cash', `open=card-${t.id}&order=${o.id}`) : go('calendar', `open=task-${t.id}`))}, t.text),
       t.partner ? null : h('button', {type: 'button', class: 'btn sm', onclick: () => taskDone(t)}, 'Сделано')));
+  }
+  // Быстрые кнопки (02.12.2026): «Забрать на покраску» — номер и размер из наряда
+  const quick = (state.quick || []).filter(() => !o.paid);
+  if (quick.length) {
+    head.append(h('div', {class: 'qk-row'}, h('span', {class: 'qk-t'}, 'Быстро:'),
+      quick.map((b) => h('button', {type: 'button', class: 'chip', title: `Задача в «${b.section_title}» и в Telegram`,
+        onclick: async () => {
+          const data = await act(() => api('GET', `/api/quick?mode=${state.mode}&order=${o.id}`));
+          if (!data) return;
+          const fresh = data.buttons.find((x) => x.id === b.id) || b;
+          quickDialog(fresh, Object.assign({mode: state.mode, cars: data.cars}, data.prefill || {}), () => loadTop());
+        }}, b.title))));
   }
   // Рекомендации — одной строкой, подсказка внутри поля; сохраняются сами
   const reco = h('input', {class: 'field reco', value: o.recommendations, maxlength: 2000,

@@ -253,6 +253,7 @@ BLOCKS = [
     ('telegram', 'people', '2. Люди', 'получатели старт ссылка на бота обновить список добавить вручную', None),
     ('telegram', 'routes', '3. Что кому отправлять', 'отчёт за смену задачи склад хранение покраска сводка задач утром вечером кому получатели уведомления', None),
     ('telegram', 'parties', '4. Контрагенты в Telegram', 'контрагенты ник старт', None),
+    ('telegram', 'quick', '5. Быстрые кнопки', 'быстрые кнопки покраска хранение забрать отвезти привезти шаблон текст задача одной кнопкой', None),
     ('verify', 'call', 'Подтверждение номера звонком', 'flashcall ключ звонок пробный вход', None),
     ('verify', 'sms', 'Код в SMS — запасной путь', 'sms.ru ключ имя отправителя код', None),
     ('tire_queue', 'queue', 'Живая очередь',
@@ -719,6 +720,27 @@ def _effective(db, telegram, kind):
     return {r.chat_id for r in telegram_outbox.recipients(db, kind)}
 
 
+def _quick(db):
+    """Быстрые кнопки (02.12.2026): сами кнопки, разделы календаря, что можно спрашивать."""
+    from services import quick_buttons, task_sections
+    return {'buttons': quick_buttons.all_buttons(db),
+            'sections': [[s['key'], s['title'] + (' · скрыт' if s['hidden'] else '')] for s in task_sections.load(db)],
+            'ask': [[k, quick_buttons.ASK_TITLES[k]] for k in quick_buttons.ASK],
+            'max': quick_buttons.MAX_BUTTONS}
+
+
+def quick_save(key, body):
+    from services import quick_buttons
+
+    def work(db):
+        try:
+            quick_buttons.save(db, (body or {}).get('buttons'))
+        except quick_buttons.QuickError as e:
+            raise ApiError(str(e))
+        return {'ok': True, 'message': 'Быстрые кнопки сохранены'}
+    return _run(key, work)
+
+
 def _telegram(db):
     from services import TelegramService
     from services.settings_service import SettingsService
@@ -809,6 +831,7 @@ def state(key):
             'groups_list': _groups(db),
             'sections': _sections(db), 'section_where': list(WHERE.values()) if flags['wash'] else None,
             'telegram': _telegram(db),
+            'quick': _quick(db),
             'sync_last': f'Последний обмен: {last:%d.%m.%Y %H:%M}' if last else '',
             'plan': _plan(db),
         }
@@ -2006,6 +2029,7 @@ ROUTES = [
     ('POST', S + ('tg', 'digest'), lambda p, b, q: tg_digest_time(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('tg', 'test'), lambda p, b, q: tg_test(b.get('key'))),
     ('POST', S + ('tg', 'connect'), lambda p, b, q: tg_connect(b.get('key'), b)),
+    ('POST', S + ('quick',), lambda p, b, q: quick_save(b.get('key'), b)),
     ('POST', S + ('tg', 'disconnect'), lambda p, b, q: tg_disconnect(b.get('key'))),
     # Связь с сервером
     ('POST', S + ('sync', 'test'), lambda p, b, q: sync_test(b.get('key'), b)),

@@ -347,3 +347,53 @@ function confirmModal(title, text, okText, danger) {
   });
 }
 const DAY_NAMES = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+
+
+// --- Быстрые кнопки (решение владельца 02.12.2026) ------------------------------
+// «Забрать на покраску»: номер и размер — из наряда, количество — кнопками
+// 1·2·3·4, «Отправить» — задача в своём разделе календаря и Telegram тем, кто
+// отмечен у раздела. Кнопки настраивают: Настройки → Telegram → «Быстрые кнопки»
+function quickDialog(button, ctx, onDone) {
+  ctx = ctx || {};
+  const asks = new Set(button.ask || []);
+  const plate = h('input', {class: 'field', value: ctx.plate || '', maxlength: 15, placeholder: 'А123ВС77', 'aria-label': 'Номер машины',
+    style: 'text-transform:uppercase;font-weight:700'});
+  const size = h('input', {class: 'field', value: ctx.size || '', maxlength: 40, placeholder: 'R17 или 225/45 R17', 'aria-label': 'Размер'});
+  // Номер из машин в цеху — размер подставится сам
+  if (ctx.cars && ctx.cars.length) {
+    suggest(plate, ctx.cars.map((c) => ({value: c.plate, hint: [c.size, c.title].filter(Boolean).join(' · ')})));
+    plate.addEventListener('change', () => {
+      const car = ctx.cars.find((c) => c.plate === plate.value.trim().toUpperCase());
+      if (car && !size.value.trim()) size.value = car.size || '';
+    });
+  }
+  let qty = '';
+  const other = h('input', {class: 'field qk-other', inputmode: 'numeric', maxlength: 2, placeholder: 'другое', 'aria-label': 'Другое количество'});
+  const qtyBox = h('div', {class: 'seg qk-qty', role: 'group', 'aria-label': 'Количество'});
+  const drawQty = () => qtyBox.replaceChildren(...['1', '2', '3', '4'].map((n) => h('button', {type: 'button',
+    'aria-pressed': String(qty === n), onclick: () => { qty = qty === n ? '' : n; other.value = ''; drawQty(); }}, n)), other);
+  other.addEventListener('input', () => { qty = other.value.replace(/\D/g, ''); drawQty(); other.focus(); });
+  drawQty();
+  const note = h('input', {class: 'field', maxlength: 300, placeholder: 'Можно не писать', 'aria-label': 'Комментарий'});
+  const send = h('button', {type: 'submit', class: 'btn lg accent wide'}, 'Отправить');
+  const form = h('form', {class: 'form qk-form', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    send.disabled = true;
+    const res = await act(() => api('POST', '/api/quick', {id: button.id, mode: ctx.mode || 'tire',
+      plate: plate.value, size: size.value, qty, note: note.value}));
+    send.disabled = false;
+    if (!res) return;
+    closeModal();
+    toast(res.message);
+    if (onDone) onDone(res);
+  }},
+  asks.has('plate') ? [h('label', {}, 'Машина'), plate] : null,
+  asks.has('size') ? [h('label', {}, 'Размер'), size] : null,
+  asks.has('qty') ? [h('label', {}, 'Сколько'), qtyBox] : null,
+  asks.has('note') ? [h('label', {}, 'Комментарий'), note] : null,
+  h('p', {class: 'muted small full', style: 'margin:0'}, `Задача — в «${button.section_title || 'календарь'}» на сегодня, в Telegram — тем, кто отмечен у этого раздела.`),
+  h('div', {class: 'full'}, send));
+  openModal(button.title, form);
+  const first = asks.has('plate') && !plate.value ? plate : asks.has('size') && !size.value ? size : null;
+  if (first) first.focus(); else send.focus();
+}

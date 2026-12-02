@@ -185,3 +185,13 @@ select.field{padding:0 8px}
 .suggest-row b{font-weight:700;white-space:nowrap}
 .suggest-row span{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .suggest-row:hover,.suggest-row.on{background:var(--hover)}
+
+/* Быстрые кнопки: окно и полоса в наряде (02.12.2026) */
+.qk-form{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 12px;align-items:center}
+.qk-form > label{font-size:13px;color:var(--muted)}
+.qk-form .full{grid-column:1 / -1}
+.qk-qty{display:grid;grid-template-columns:repeat(4,48px) minmax(80px,1fr);gap:4px}
+.qk-qty button{height:40px;font-size:16px;font-weight:700}
+.qk-qty .qk-other{height:40px;min-width:0}
+.qk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.qk-row .qk-t{font-size:12px;color:var(--muted);margin-right:2px}

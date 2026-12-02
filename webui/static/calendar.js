@@ -649,6 +649,17 @@ $('views').addEventListener('click', (e) => {
   if (view && view !== cl.view) { cl.view = view; load(); }
 });
 $('taskBtn').addEventListener('click', () => newEntry('task'));
+// Быстрые кнопки (02.12.2026): номер — из машин в цеху, размер подставится сам
+async function quickMenu() {
+  const data = await act(() => api('GET', `/api/quick?mode=${cl.mode}`));
+  if (!data) return;
+  if (!data.buttons.length) { toast('Быстрых кнопок нет — Настройки → Telegram → «Быстрые кнопки»', true); return; }
+  openModal('Быстро', h('div', {class: 'qk-pick'}, data.buttons.map((b) => h('button', {type: 'button', class: 'btn lg wide',
+    onclick: () => quickDialog(b, {mode: cl.mode, cars: data.cars}, () => load())}, b.title,
+    h('span', {class: 'muted small'}, ` · ${b.section_title}`)))));
+}
+$('quickBtn').addEventListener('click', quickMenu);
+api('GET', '/api/quick').then((q) => { $('quickBtn').hidden = !q.buttons.length; }).catch(() => {});
 $('noteBtn').addEventListener('click', () => newEntry('note'));
 $('sectionsBtn').addEventListener('click', () => sectionsEditor());
 

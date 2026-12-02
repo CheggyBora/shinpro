@@ -96,6 +96,68 @@ def top(mode=None):
         db.close()
 
 
+def _car_size(car, order=None):
+    """Размер для быстрой кнопки: что сдавали на хранение (225/45 R17), иначе диаметр наряда."""
+    from services import tire_sizes
+    rows = tire_sizes.load(getattr(car, 'tire_sizes', None)) if car is not None else []
+    if rows:
+        return ' + '.join(r['size'] for r in rows)
+    return (order.wheel_diameter if order is not None else None) or (car.wheel_diameter if car is not None else '') or ''
+
+
+def quick_list(mode=None, order_id=None):
+    """
+    Быстрые кнопки (решение владельца 02.12.2026): какие показать, машины в
+    цеху (для календаря — выбрать номер) и что подставить из наряда.
+    """
+    from models import WorkOrder
+    from services import quick_buttons, tariff
+    db = _db()
+    try:
+        if not tariff.allowed(db, 'tasks'):
+            return {'buttons': [], 'cars': [], 'prefill': None}
+        mode = mode if mode in (directions.TIRE, directions.WASH) else directions.enabled(db)[0]
+        cars, seen = [], set()
+        open_orders = db.query(WorkOrder).filter(WorkOrder.status != 'paid', WorkOrder.is_deleted == False) \
+            .order_by(WorkOrder.id.desc()).limit(40).all()  # noqa: E712
+        for order in open_orders:
+            if order.car is None or order.car.license_plate in seen:
+                continue
+            seen.add(order.car.license_plate)
+            cars.append({'plate': order.car.license_plate, 'size': _car_size(order.car, order),
+                         'title': order.car.title})
+        prefill = None
+        if order_id and str(order_id).isdigit():
+            order = db.query(WorkOrder).filter(WorkOrder.id == int(order_id)).first()
+            if order is not None and order.car is not None:
+                prefill = {'plate': order.car.license_plate, 'size': _car_size(order.car, order)}
+        return {'buttons': quick_buttons.visible(db, mode), 'cars': cars, 'prefill': prefill}
+    finally:
+        db.close()
+
+
+def quick_fire(body):
+    """«Отправить»: задача в разделе кнопки + Telegram тем, кто отмечен у раздела."""
+    from services import quick_buttons, tariff
+    body = body or {}
+    db = _db()
+    try:
+        if not tariff.allowed(db, 'tasks'):
+            raise ApiError(f'Задач нет в вашем тарифе. {tariff.lock_text(db, "tasks")}')
+        try:
+            task, people, section = quick_buttons.fire(
+                db, str(body.get('id') or ''), {k: body.get(k) for k in quick_buttons.ASK},
+                direction=body.get('mode') if body.get('mode') in (directions.TIRE, directions.WASH) else 'tire')
+        except quick_buttons.QuickError as e:
+            db.rollback()
+            raise ApiError(str(e))
+        tail = (f'в Telegram — {people} получател{"ю" if people == 1 else "ям"}' if people
+                else 'в Telegram никому: отметьте получателей — Настройки → Telegram → «Что кому отправлять»')
+        return {'ok': True, 'task_id': task.id, 'message': f'«{task.title}» — в календаре, раздел «{section}»; {tail}'}
+    finally:
+        db.close()
+
+
 def phone_code():
     """QR для телефона, который снимает машины (как PhoneCodeDialog в ui/arrival_dialog.py)."""
     from services.sync_service import SyncService

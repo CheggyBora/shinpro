@@ -201,3 +201,6 @@ body{overflow:hidden}
   .cl-card{padding:12px 14px;gap:8px}
   .cl-bar h1{min-width:230px}
 }
+
+/* «Быстро ▾» — выбор кнопки (02.12.2026) */
+.qk-pick{display:flex;flex-direction:column;gap:8px}

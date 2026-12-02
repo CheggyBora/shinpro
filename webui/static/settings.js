@@ -729,7 +729,7 @@ function pagePayments() {
     h('div', {class: 'st-btns'}, DIR_TITLES.map(([d, t]) => check(t, sel.directions.includes(d), (v) => {
       sel.directions = v ? [...sel.directions, d] : sel.directions.filter((x) => x !== d); touch(); }))));
   return [card('list', 'Способы оплаты',
-    hint('Кнопки в окне оплаты — эти способы, в этом порядке. «Раздельно» — наличные плюс любой безналичный. Наличные и карту убрать нельзя: их можно переименовать или скрыть. Переименование не меняет уже пробитые наряды.'),
+    hint('Кнопки в окне оплаты — эти способы, в этом порядке. «Раздельно» — 2–3 части любыми способами (ППР + карта + наличные). Наличные и карту убрать нельзя: их можно переименовать или скрыть. Переименование не меняет уже пробитые наряды.'),
     h('div', {class: 'st-cols'},
       h('div', {class: 'st-col'}, listBox(list.map((m) => ({value: m.id, text: titleOf(m), sub: subOf(m)})), sel.id,
         (v) => { st.sel.pay = v; drawPage(); }, {label: 'Способы оплаты'}),
@@ -1264,7 +1264,62 @@ function pageTelegram() {
         h('td', {class: 'st-wrap ' + (p.ok ? 'tone-free' : 'tone-wait')}, p.state))))),
       t.parties.length ? null : h('p', {class: 'st-empty'}, 'Ни у кого из контрагентов не вписан ник')),
     btns(btn('Открыть «Контрагенты»', () => go('parties')))));
+  out.push(...pageQuick());
   return out;
+}
+// «5. Быстрые кнопки» (решение владельца 02.12.2026): «Забрать на покраску» и
+// подобные — задача в разделе + Telegram тем, кто отмечен у раздела
+function pageQuick() {
+  const q = st.d.quick;
+  if (!st.qk || st.qkFrom !== q) { st.qk = q.buttons.map((b) => Object.assign({}, b, {ask: [...b.ask]})); st.qkFrom = q; st.qkDirty = false; }
+  const list = st.qk;
+  const sel = list.find((b) => b.id === st.sel.qk) || list[0] || null;
+  if (sel) st.sel.qk = sel.id;
+  const touch = () => { st.qkDirty = true; drawPage(); };
+  const soft = () => { st.qkDirty = true; $('qkSave').classList.add('accent'); };
+  const secTitle = (key) => (q.sections.find((x) => x[0] === key) || ['', '— раздел убран —'])[1];
+  const move = (d) => {
+    const i = list.indexOf(sel), j = i + d;
+    if (!sel || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    touch();
+  };
+  const editor = sel ? h('div', {class: 'st-col'},
+    line('Название', h('input', {class: 'field st-wide', value: sel.title, maxlength: 40, 'aria-label': 'Название кнопки',
+      oninput: (e) => { sel.title = e.target.value; soft(); }, onchange: () => drawPage()})),
+    line('Раздел', h('select', {class: 'field', 'aria-label': 'Раздел задачи', onchange: (e) => { sel.section = e.target.value; touch(); }},
+      q.sections.map(([k, t]) => h('option', {value: k, selected: k === sel.section}, t)))),
+    hint('От раздела зависит, кому уйдёт: тем, кто отмечен у «Задачи: ' + secTitle(sel.section).replace(' · скрыт', '') + '» в «Что кому отправлять».'),
+    h('div', {class: 'st-col-t'}, 'Что спрашивать'),
+    h('div', {class: 'st-btns'}, q.ask.map(([k, t]) => check(t, sel.ask.includes(k), (v) => {
+      sel.ask = v ? [...sel.ask, k] : sel.ask.filter((x) => x !== k); touch(); }))),
+    line('Текст', h('input', {class: 'field st-wide', value: sel.text, maxlength: 200, 'aria-label': 'Текст сообщения',
+      oninput: (e) => { sel.text = e.target.value; soft(); }})),
+    hint('Подставится само: {номер}, {размер}, {количество}, {комментарий}. Чего не указали — пропадёт вместе с запятой. Пример: «Забрать на покраску: {номер}, {размер} — {количество} шт.»')) : hint('Кнопок нет — добавьте первую.');
+  return [card('quick', '5. Быстрые кнопки',
+    hint('Кнопки в открытом наряде («Быстро:») и в календаре («Быстро ▾»). Нажали — номер и размер машины подставлены из наряда, количество — кнопками 1·2·3·4, «Отправить» — задача в разделе на сегодня и сообщение в Telegram.'),
+    h('div', {class: 'st-cols'},
+      h('div', {class: 'st-col'}, list.length ? listBox(list.map((b) => ({value: b.id, text: b.title, sub: secTitle(b.section)})), sel && sel.id,
+        (v) => { st.sel.qk = v; drawPage(); }, {label: 'Быстрые кнопки'}) : null,
+      btns(list.length < q.max ? btn('+ Кнопка', () => {
+        const id = 'new' + Date.now();
+        list.push({id, title: 'Новая кнопка', section: (q.sections[0] || [''])[0], ask: ['plate', 'size', 'qty', 'note'],
+          text: 'Новая кнопка: {номер}, {размер} — {количество} шт.'});
+        st.sel.qk = id;
+        touch();
+      }) : null, btn('Выше', () => move(-1)), btn('Ниже', () => move(1)),
+      sel ? btn('Убрать', () => {
+        if (!confirm(`Убрать кнопку «${sel.title}»? Поставленные ею задачи останутся.`)) return;
+        list.splice(list.indexOf(sel), 1);
+        st.sel.qk = null;
+        touch();
+      }) : null)),
+      editor),
+    btns(h('button', {type: 'button', class: 'btn lg' + (st.qkDirty ? ' accent' : ''), id: 'qkSave', onclick: async () => {
+      const res = await run('POST', '/api/settings/quick', {buttons: list.map((b) => Object.assign({}, b, {id: b.id.startsWith('new') ? '' : b.id}))});
+      if (res) st.qk = null;
+    }}, 'Сохранить кнопки'),
+    st.qkDirty ? btn('Отменить правки', () => { st.qk = null; drawPage(); }) : null))];
 }
 function recipientForm(person) {
   const name = h('input', {class: 'field', value: person ? person.raw_name || '' : '', maxlength: 100, 'aria-label': 'Имя (для себя)'});

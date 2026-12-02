@@ -67,6 +67,8 @@ ROUTES = [
     ('POST', ('api', 'order', '{id}', 'client'), lambda p, b, q: orders_api.set_client(p[2], b)),
     ('POST', ('api', 'order', '{id}', 'car'), lambda p, b, q: orders_api.set_car(p[2], b)),
     ('GET', ('api', 'orders', 'brands'), lambda p, b, q: orders_api.car_brands()),
+    ('GET', ('api', 'quick'), lambda p, b, q: orders_api.quick_list(q.get('mode'), q.get('order'))),
+    ('POST', ('api', 'quick'), lambda p, b, q: orders_api.quick_fire(b)),
     ('GET', ('api', 'orders', 'models'), lambda p, b, q: orders_api.car_models(q.get('brand'))),
     ('GET', ('api', 'orders', 'clients'), lambda p, b, q: orders_api.client_search(q.get('q'), q.get('plate'))),
     ('GET', ('api', 'orders', 'clients', '{id}'), lambda p, b, q: orders_api.client_pick(p[3], q.get('plate'))),
