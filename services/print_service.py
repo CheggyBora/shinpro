@@ -166,7 +166,7 @@ class PrintService:
         if order.payment_method == 'mixed':
             # Узкая лента: раздельную оплату — двумя строками
             pair("Наличными", f"{order.cash_part:.0f} ₽", size=7)
-            pair("Картой", f"{order.card_part:.0f} ₽", size=7)
+            pair(getattr(order, 'pay_name', None) or "Картой", f"{order.card_part:.0f} ₽", size=7)
         else:
             line(f"Оплата: {order.payment_title.lower()}", size=7)
 

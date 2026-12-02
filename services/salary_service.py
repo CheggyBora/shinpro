@@ -468,7 +468,7 @@ class SalaryService:
         return self.distribute(order)
 
     def process_payment(self, order_id: int, payment_method: str, total_amount: float,
-                        cash_amount: float = None, deposit_amount: float = None):
+                        cash_amount: float = None, deposit_amount: float = None, net_factor: float = None):
         """
         Провести оплату и начислить зарплату.
 
@@ -560,6 +560,11 @@ class SalaryService:
         # наценка с вентиля попадала мастеру в процент, хотя с товаров
         # решили не начислять
         people, nobody = self.distribute(order) if salary_on else ({}, [])
+        # Способ оплаты с «зарплата после комиссии» (02.12.2026): доли —
+        # от суммы, которую банк зачислил, а не от той, что заплатил клиент
+        if net_factor is not None and 0 < net_factor < 1:
+            for share in people.values():
+                share['amount'] = round(share['amount'] * net_factor, 2)
 
         # Наряд только мойки: мастерам смены начислять нечего, строки —
         # только тем, кто мыл

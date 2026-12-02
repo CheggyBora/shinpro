@@ -783,7 +783,12 @@ def pay_check(order_id):
                 deposit = {'name': party.name, 'balance': have, 'balance_text': money(have)}
             except Exception:
                 deposit = None
-        return {'deposit': deposit, 'ok': problem is None, 'problem': problem, 'fix': fix, 'total': round(total, 2),
+        from services import payment_methods as pm
+        methods = [{'id': m['id'], 'name': m['name'], 'kind': m['kind'], 'fee_pct': m['fee_pct'],
+                    'fee_rub': m['fee_rub'], 'ask_ref': m['ask_ref'], 'default': m['default']}
+                   for m in pm.for_payment(db, (order.directions or 'tire').split(',')[0])]
+        return {'methods': methods, 'deposit': deposit, 'ok': problem is None, 'problem': problem, 'fix': fix,
+                'total': round(total, 2),
                 'review': bool(order.client_id) and _review_on(db),
                 'review_qr': _review_on(db), 'plate': order.car.license_plate if order.car else '—'}
     finally:

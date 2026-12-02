@@ -823,22 +823,61 @@ async function payDialog(o) {
   }
   const total = check.total;
   const dep = check.deposit;
-  let method = dep && dep.balance > 0 ? 'deposit' : 'cash';
+  // Свои способы оплаты (02.12.2026): кнопка — способ; вид (cash/card)
+  // решает кассу. «Раздельно» — наличные + любой безналичный
+  const ways = check.methods && check.methods.length ? check.methods
+    : [{id: 'cash', name: 'Наличные', kind: 'cash'}, {id: 'card', name: 'Карта', kind: 'card'}];
+  const noncash = ways.filter((w) => w.kind !== 'cash');
+  const cashWay = ways.find((w) => w.kind === 'cash');
+  const byId = (id) => ways.find((w) => w.id === id);
+  const startWay = ways.find((w) => w.default) || ways[0];
+  let way = startWay;                       // чем платят (или безналичная часть)
+  let key = dep && dep.balance > 0 ? 'deposit' : 'way:' + startWay.id;
+  let method = key === 'deposit' ? 'deposit' : (startWay.kind === 'cash' ? 'cash' : 'card');
   let rest = null;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const feeOf = (w, amount) => (!w || w.kind === 'cash' || !(amount > 0)) ? 0 : r2(amount * (w.fee_pct || 0) / 100 + (w.fee_rub || 0));
+  const fee = h('div', {class: 'note', hidden: true});
+  const ref = h('input', {class: 'field', maxlength: 60, placeholder: 'Номер операции / чека терминала', 'aria-label': 'Номер операции'});
+  const refBox = h('div', {class: 'split', hidden: true}, ref);
   const cash = h('input', {class: 'field', inputmode: 'decimal', placeholder: 'Сколько наличными', 'aria-label': 'Сколько наличными'});
   const card = h('b', {});
   const hint = h('span', {class: 'muted small'});
   const split = h('div', {class: 'split', hidden: true}, h('div', {class: 'row'}, cash, h('span', {class: 'muted'}, '₽')), card, hint);
+  // splitWay ставится в окно ниже, когда он уже создан
   const cashPart = () => {
     const v = Math.round(parseFloat(cash.value.replace(',', '.').replace(/\s/g, '')) * 100) / 100;
     return v > 0 && v < Math.round(total * 100) / 100 ? v : null;
   };
+  // Сколько уходит безналом выбранным способом — от этого комиссия и номер операции
+  const nonCashSum = () => {
+    if (method === 'card') return total;
+    if (method === 'mixed') { const v = cashPart(); return v === null ? 0 : r2(total - v); }
+    if (method === 'deposit' && dep && rest && rest !== 'cash') return r2(total - Math.min(dep.balance, total));
+    return 0;
+  };
+  const updateFee = () => {
+    const sum = nonCashSum();
+    const f = feeOf(way, sum);
+    fee.hidden = !(f > 0);
+    if (f > 0) fee.replaceChildren(`Комиссия «${way.name}»: `, h('b', {}, money(f)), ' · к зачислению: ', h('b', {}, money(r2(sum - f))));
+    refBox.hidden = !(way && way.ask_ref && sum > 0);
+  };
   const updateSplit = () => {
     const v = cashPart();
-    if (v === null) { card.textContent = 'Картой: —'; hint.textContent = `Впишите наличные: больше 0 и меньше ${money(total)}`; return; }
-    card.textContent = `Картой: ${money(total - v)}`;
-    hint.textContent = `Проведите ${money(total - v)} на терминале. В кассу смены — только ${money(v)} наличными.`;
+    const title = way && way.kind !== 'cash' ? way.name : 'Карта';
+    if (v === null) { card.textContent = `${title}: —`; hint.textContent = `Впишите наличные: больше 0 и меньше ${money(total)}`; updateFee(); return; }
+    card.textContent = `${title}: ${money(total - v)}`;
+    hint.textContent = `Проведите ${money(total - v)} через «${title}». В кассу смены — только ${money(v)} наличными.`;
+    updateFee();
   };
+  // «Раздельно»: каким безналом вторая часть — если способов несколько
+  const splitWay = noncash.length > 1 ? h('div', {class: 'seg', role: 'group', 'aria-label': 'Чем вторая часть'},
+    ...noncash.map((w) => h('button', {type: 'button', 'aria-pressed': 'false', 'data-w': w.id, onclick: (e) => {
+      way = w;
+      for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b.dataset.w === w.id));
+      updateSplit();
+    }}, w.name))) : null;
   cash.addEventListener('input', updateSplit);
   // С депозита заказчика: списываем, сколько есть; не хватило — остаток
   // наличными или картой (решение владельца 29.11.2026)
@@ -852,24 +891,42 @@ async function payDialog(o) {
         ' · останется ', h('b', {}, money(Math.round((dep.balance - take) * 100) / 100))));
       if (left > 0) {
         const restSeg = h('div', {class: 'seg', role: 'group', 'aria-label': 'Чем доплатят'});
-        const restBtns = [['cash', 'Наличными'], ['card', 'Картой']].map(([k, t]) => h('button', {type: 'button', 'aria-pressed': 'false', 'data-k': k,
-          onclick: () => { rest = k; for (const b of restBtns) b.setAttribute('aria-pressed', String(b.dataset.k === k)); }}, t));
+        const restList = [['cash', 'Наличными'], ...noncash.map((w) => [w.id, w.name])];
+        const restBtns = restList.map(([k, t]) => h('button', {type: 'button', 'aria-pressed': 'false', 'data-k': k,
+          onclick: () => {
+            rest = k;
+            if (k !== 'cash') way = byId(k);
+            for (const b of restBtns) b.setAttribute('aria-pressed', String(b.dataset.k === k));
+            updateFee();
+          }}, t));
         restSeg.append(...restBtns);
         depBox.append(h('div', {class: 'note warn'}, `Не хватает ${money(left)} — чем доплатят?`), restSeg,
           h('span', {class: 'muted small'}, 'Не доплатили — не пробивайте: наряд останется открытым.'));
       }
     }
   }
-  const seg = h('div', {class: 'seg pay-seg' + (dep ? ' four' : ''), role: 'group', 'aria-label': 'Чем платят'});
-  const methods = [['cash', 'Наличные'], ['card', 'Карта'], ['mixed', 'Раздельно'], dep ? ['deposit', 'С депозита'] : null].filter(Boolean).map(([key, title]) =>
-    h('button', {type: 'button', 'aria-pressed': String(key === method), 'data-k': key, onclick: () => {
-      method = key;
-      for (const b of methods) b.setAttribute('aria-pressed', String(b.dataset.k === key));
-      split.hidden = key !== 'mixed';
-      depBox.hidden = key !== 'deposit';
+  const list = [...ways.map((w) => ['way:' + w.id, w.name]),
+    cashWay && noncash.length ? ['mixed', 'Раздельно'] : null, dep ? ['deposit', 'С депозита'] : null].filter(Boolean);
+  const seg = h('div', {class: 'seg pay-seg', role: 'group', 'aria-label': 'Чем платят',
+    style: `grid-template-columns:repeat(${Math.min(list.length, 3)},minmax(0,1fr))`});
+  const methods = list.map(([k, title]) =>
+    h('button', {type: 'button', 'aria-pressed': String(k === key), 'data-k': k, onclick: () => {
+      key = k;
+      if (k.startsWith('way:')) { way = byId(k.slice(4)); method = way.kind === 'cash' ? 'cash' : 'card'; }
+      else method = k;
+      if (k === 'mixed' && (!way || way.kind === 'cash')) {
+        way = noncash.find((w) => w.default) || noncash[0];
+        if (splitWay) for (const b of splitWay.children) b.setAttribute('aria-pressed', String(b.dataset.w === way.id));
+      }
+      for (const b of methods) b.setAttribute('aria-pressed', String(b.dataset.k === k));
+      split.hidden = k !== 'mixed';
+      depBox.hidden = k !== 'deposit';
       if (!split.hidden) { updateSplit(); cash.focus(); }
+      updateFee();
     }}, title));
   seg.append(...methods);
+  if (splitWay) split.prepend(h('span', {class: 'muted small'}, 'Вторая часть:'), splitWay);
+  updateFee();
   // Отзыв — только с пометкой: клиенту в кабинет или бот через час
   const review = check.review ? h('input', {type: 'checkbox', id: 'review'}) : null;
   const qrSlot = h('div', {class: 'qr-review', hidden: true});
@@ -886,8 +943,10 @@ async function payDialog(o) {
     if (method === 'deposit' && dep.balance <= 0) { toast('На депозите пусто — пополните его или выберите наличные/карту', true); return; }
     if (method === 'deposit' && dep.balance < total && !rest) { toast('Выберите, чем доплатят остаток', true); return; }
     pay.disabled = true;
+    if (!refBox.hidden && !ref.value.trim()) { toast(`Впишите номер операции «${way.name}»`, true); ref.focus(); return; }
     const data = await act(() => api('POST', `/api/order/${o.id}/pay`, {method, cash: cash.value, expected_total: total,
-      review: review ? review.checked : false, rest}));
+      review: review ? review.checked : false, rest: rest && rest !== 'cash' ? 'card' : rest,
+      method_id: method === 'cash' ? (way && way.kind === 'cash' ? way.id : 'cash') : (way ? way.id : null), ref: ref.value}));
     pay.disabled = false;
     if (!data) { if (!$('modal').hidden) return; openOrder(o.id); return; }
     closeModal();
@@ -896,7 +955,7 @@ async function payDialog(o) {
     loadTabs();
   }}, 'Пробить');
   win(`Оплата · ${check.plate}`, h('div', {class: 'paybox'},
-    h('span', {class: 'sum'}, money(total)), seg, split, depBox,
+    h('span', {class: 'sum'}, money(total)), seg, split, depBox, fee, refBox,
     review ? h('label', {class: 'check', for: 'review'}, review, 'Предложить оставить отзыв (через час — в кабинет клиента)') : null,
     h('div', {class: 'acts2'},
       h('button', {type: 'button', class: 'btn', onclick: () => act(async () => toast((await api('POST', `/api/order/${o.id}/receipt`, {})).message))}, 'Просмотр чека'),

@@ -77,6 +77,7 @@ TESTS = [
     ('Календарь: комментарии, время с–до, месяц', 'test_calendar_views.py'),
     ('Время наряда: создан и пробит', 'test_order_times.py'),
     ('Раздельная оплата: наличные + карта', 'test_split_payment.py'),
+    ('Свои способы оплаты: комиссия, номер операции, отчёты', 'test_payment_methods.py'),
     ('Настройки на новой точке: сохраняются сразу', 'test_settings_fresh.py'),
     ('Обмен не падает от длинных строк', 'test_sync_long_values.py'),
     ('Разделы задач и Telegram по разделам', 'test_task_sections.py'),

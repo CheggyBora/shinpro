@@ -6,6 +6,7 @@
 ApiError с понятным текстом; проверки — те же, что в старом экране:
 открытая смена, мастера, цена партнёра и т. д. (их делают сами services).
 """
+import re
 from datetime import timedelta
 
 from config import SessionLocal
@@ -1023,7 +1024,7 @@ def move(order_id, source, target, wash_class=None, diameter=None):
         db.close()
 
 
-def pay(order_id, method, cash=None, expected_total=None, review=False, rest=None):
+def pay(order_id, method, cash=None, expected_total=None, review=False, rest=None, method_id=None, ref=None):
     """
     «Пробить»: те же шаги, что в старом окне оплаты — состав зафиксирован,
     сумма не поменялась, работы закончены, зарплата начислена, чек
@@ -1068,12 +1069,37 @@ def pay(order_id, method, cash=None, expected_total=None, review=False, rest=Non
                 cash_amount = left if rest == 'cash' else 0.0
             else:
                 cash_amount = 0.0
+        # Свой способ оплаты (02.12.2026): название, комиссия, номер операции
+        from services import payment_methods as pm
+        way = pm.get(db, method_id) if method_id else None
+        if way is None:
+            way = pm.get(db, 'cash' if method == 'cash' else 'card')
+        if method == 'cash' and way['kind'] != 'cash':
+            method = 'card'
+        elif method == 'card' and way['kind'] == 'cash':
+            method = 'cash'
+        if method in ('mixed', 'deposit') and way['kind'] == 'cash':
+            way = pm.get(db, 'card')
+        noncash = {'cash': 0.0, 'card': total, 'mixed': total - (cash_amount or 0),
+                   'deposit': total - (deposit_amount or 0) - (cash_amount or 0)}[method]
+        noncash = round(max(0.0, noncash), 2)
+        ref = re.sub(r'\s+', ' ', str(ref or '')).strip()[:60]
+        if way['ask_ref'] and noncash > 0 and not ref:
+            raise ApiError(f'Впишите номер операции «{way["name"]}» — чек терминала или перевода')
+        fee = pm.fee(way, noncash)
+        net = (total - fee) / total if way['salary_net'] and fee and total else None
         try:
             service.finish_work(order.id)
-            SalaryService(db).process_payment(order.id, method, total, cash_amount, deposit_amount)
+            SalaryService(db).process_payment(order.id, method, total, cash_amount, deposit_amount, net)
         except ValueError as e:
             db.rollback()
             raise ApiError(str(e))
+        cash_way = pm.get(db, 'cash')
+        order.pay_method_id = way['id'] if noncash > 0 or way['kind'] == 'cash' else cash_way['id']
+        order.pay_name = (way['name'] if noncash > 0 or way['kind'] == 'cash' else cash_way['name'])[:60]
+        order.pay_fee = fee or None
+        order.pay_ref = ref or None
+        db.commit()
         # «Предложить оставить отзыв» — через час в кабинет клиента
         if review and order.client_id:
             order.ask_review = True

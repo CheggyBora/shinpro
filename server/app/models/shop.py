@@ -223,6 +223,12 @@ class Visit(Base):
     # С депозита заказчика (payment_method = deposit): сколько списали с
     # депозита; остаток — cash_amount наличными, что не хватило — картой
     deposit_amount = Column(Float, nullable=True)
+    # Свой способ оплаты (02.12.2026): название на момент оплаты («СБП»,
+    # «Терминал Альфа»; у раздельной — безналичной части), комиссия банка
+    # в рублях и номер операции. У старых нарядов пусто — значит «Карта»
+    pay_name = Column(String(60), nullable=True)
+    pay_fee = Column(Float, nullable=True)
+    pay_ref = Column(String(60), nullable=True)
     consumables_amount = Column(Float, default=0.0, nullable=False)
     salary_base = Column(Float, default=0.0, nullable=False)
 

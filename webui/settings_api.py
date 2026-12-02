@@ -186,6 +186,7 @@ GROUPS = [
         ('company', 'Название и реквизиты', 'Как называется точка: шапка программы, чек, акт хранения'),
         ('what', 'Что работает', 'Шиномонтаж, мойка, магазин, склад, наряд по фото'),
         ('shift', 'Смена и касса', 'Закрытие смены, посты, статьи ордеров'),
+        ('payments', 'Способы оплаты', 'Наличные, карта, СБП, безнал — комиссия и правила'),
         ('masters', 'Мастера и зарплата', 'Кто делит наряд, от чего считается, категории'),
         ('clients', 'Клиенты и календарь', 'Группы клиентов, разделы задач'),
         ('print', 'Печать и отчёты', 'Наклейки, чек на термопринтере, папка для отчётов'),
@@ -236,6 +237,8 @@ BLOCKS = [
     ('shift', 'autoclose', 'Автоматическое закрытие смены', 'закрывать забытую смену время сводка telegram', None),
     ('shift', 'posts', 'Посты при открытии смены', 'постов открывается по умолчанию', None),
     ('shift', 'cash', 'Статьи кассовых ордеров', 'статьи прихода расхода касса ордер зарплата наличные', None),
+    ('payments', 'list', 'Способы оплаты',
+     'способ оплаты наличные карта сбп перевод терминал безнал счёт комиссия банк эквайринг номер операции', None),
     ('masters', 'tire', 'Мастера шиномонтажа', 'выбирать мастеров на каждый наряд делят смена', 'tire'),
     ('masters', 'salary', 'От чего считается зарплата',
      'выручка минус расходники администратор процент мастера мойщики', None),
@@ -762,6 +765,7 @@ def _telegram(db):
 
 def state(key):
     """Всё, что нужно странице: что включено, поля, списки редакторов."""
+    from services import payment_methods as pay_methods
     from services.settings_service import SettingsService
     from services.cash_service import CashService
     from services.wheel_service import WheelSettings
@@ -799,6 +803,8 @@ def state(key):
             'wheels': {'enabled': wheels.enabled(), 'names': wheels.names()},
             'masters': _masters(db), 'roles': _roles(db),
             'cash': {'out': cash.categories(KIND_OUT), 'in': cash.categories(KIND_IN)},
+            'payments': [pay_methods.out(m) for m in pay_methods.all_methods(db)],
+            'pay_kinds': [[k, t] for k, t in pay_methods.KINDS.items()],
             'groups_list': _groups(db),
             'sections': _sections(db), 'section_where': list(WHERE.values()) if flags['wash'] else None,
             'telegram': _telegram(db),
@@ -1163,6 +1169,18 @@ def cash_categories(key, kind, names):
     if not isinstance(names, list):
         raise ApiError('Нужен список статей')
     return _run(key, lambda db: {'names': CashService(db).set_categories(kind, names)})
+
+
+def payments_save(key, methods):
+    """Способы оплаты целиком (services/payment_methods, 02.12.2026)."""
+    from services import payment_methods as pm
+
+    def work(db):
+        try:
+            return {'methods': [pm.out(m) for m in pm.save(db, methods)], 'message': 'Способы оплаты сохранены'}
+        except pm.MethodError as e:
+            raise ApiError(str(e))
+    return _run(key, work)
 
 
 def group_save(key, group_id, code, title, hint):
@@ -1915,6 +1933,7 @@ ROUTES = [
                                                                      b.get('value'))),
     # Касса, группы, разделы задач
     ('POST', S + ('cash',), lambda p, b, q: cash_categories(b.get('key'), b.get('kind'), b.get('names'))),
+    ('POST', S + ('payments',), lambda p, b, q: payments_save(b.get('key'), b.get('methods'))),
     ('POST', S + ('group',), lambda p, b, q: group_save(b.get('key'), None, b.get('code'), b.get('title'),
                                                         b.get('hint'))),
     ('POST', S + ('group', '{id}'), lambda p, b, q: group_save(b.get('key'), p[3], b.get('code'), b.get('title'),

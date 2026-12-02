@@ -284,6 +284,7 @@ class DashboardService:
 
         consumables = sum(self._consumables(order) for order in orders)
         warranty = [order for order in orders if order.is_warranty]
+        methods, fees = self._by_method(orders)
 
         salary = self._accruals_only(self._only_mine(
             self.db.query(func.sum(SalaryAccrual.amount)).join(
@@ -307,6 +308,11 @@ class DashboardService:
             'average_check': average,
             'cash': round(cash, 2),
             'card': round(card, 2),
+            # Свои способы оплаты (02.12.2026): выручка по названиям,
+            # комиссия банка и «чистыми» после неё
+            'by_method': methods,
+            'fees': round(fees, 2),
+            'after_fees': round(revenue - refunded - fees, 2),
             'consumables': round(consumables, 2),
             'salary': round(float(salary), 2),
             # Что осталось цеху после зарплаты и материалов. Не прибыль:
@@ -315,6 +321,33 @@ class DashboardService:
             'by_day': self.by_day(day_from, day_to, period),
             'control': self.control(orders, period),
         }
+
+    def _by_method(self, orders):
+        """
+        Выручка по способам оплаты: наличные, безнал по названию способа
+        (у старых нарядов — «Карта»), с депозита. Раздельная делится, как
+        наличные/карта выше. Комиссия — в доле выбранного направления.
+        """
+        sums, fees = {}, 0.0
+        for order in orders:
+            revenue = self._revenue(order)
+            if not order.payment_method or revenue <= 0:
+                continue
+            cash = revenue * self._cash_share(order)
+            deposit = revenue * self._deposit_share(order)
+            other = max(0.0, revenue - cash - deposit)
+            if order.payment_method == 'cash':
+                other = 0.0
+            for name, amount in (('Наличные', cash), ('С депозита', deposit),
+                                 ((getattr(order, 'pay_name', None) or 'Карта'), other)):
+                if amount > 0.004:
+                    sums[name] = sums.get(name, 0.0) + amount
+            fee = getattr(order, 'pay_fee', None) or 0.0
+            if fee and order.total_amount:
+                fees += fee * min(1.0, revenue / order.total_amount)
+        rows = [{'name': name, 'amount': round(amount, 2)}
+                for name, amount in sorted(sums.items(), key=lambda kv: (kv[0] != 'Наличные', -kv[1]))]
+        return rows, fees
 
     def control(self, orders, period):
         """
@@ -802,6 +835,10 @@ class DashboardService:
                             if order.payment_method in ('mixed', 'deposit') else None),
             'deposit_amount': (round(order.deposit_amount or 0.0, 2)
                                if order.payment_method == 'deposit' else None),
+            # Свой способ оплаты: название, комиссия, номер операции (02.12.2026)
+            'pay_name': getattr(order, 'pay_name', None),
+            'pay_fee': round(order.pay_fee, 2) if getattr(order, 'pay_fee', None) else None,
+            'pay_ref': getattr(order, 'pay_ref', None),
             'is_warranty': order.is_warranty,
             'refunded_amount': round(order.refunded_amount or 0.0, 2),
             # В отчёты удалённый наряд не идёт, но открыть его карточку

@@ -806,9 +806,12 @@ var section = null;
 
 // Как заплатили. Раздельно — «Наличные 2 000 ₽ + карта 3 400 ₽»
 function payTitle(order) {
+  // Безналичная часть — названием своего способа оплаты («СБП», «Терминал»);
+  // у старых нарядов названия нет — «Карта» (02.12.2026)
+  const other = order.pay_name || 'Карта';
   if (order.payment_method === 'mixed') {
     const cash = order.cash_amount || 0;
-    return 'Наличные ' + money(cash) + ' + карта ' + money((order.total_amount || 0) - cash);
+    return 'Наличные ' + money(cash) + ' + ' + other.toLowerCase() + ' ' + money((order.total_amount || 0) - cash);
   }
   // С депозита заказчика; не хватило — остаток наличными или картой
   if (order.payment_method === 'deposit') {
@@ -816,10 +819,10 @@ function payTitle(order) {
     const cardPart = Math.round(((order.total_amount || 0) - dep - cashPart) * 100) / 100;
     const parts = ['С депозита ' + money(dep)];
     if (cashPart > 0) parts.push('наличные ' + money(cashPart));
-    if (cardPart > 0) parts.push('карта ' + money(cardPart));
+    if (cardPart > 0) parts.push(other.toLowerCase() + ' ' + money(cardPart));
     return parts.length > 1 ? parts.join(' + ') : 'С депозита';
   }
-  return order.payment_method === 'card' ? 'Карта' : 'Наличные';
+  return order.payment_method === 'card' ? other : 'Наличные';
 }
 
 function money(value) {
@@ -1573,10 +1576,27 @@ function loadSummary() {
       + tile('Осталось цеху', money(data.left), 'wide')
       + '</div>';
 
+    html += methodsCard(data);
     html += '<div class="card"><h2>Выручка по дням</h2>' + bars(data.by_day) + '</div>';
     html += controlCard(data.control);
     show(html);
   }).catch(function (e) { show(''); fail(e.message); });
+}
+
+// Свои способы оплаты (02.12.2026): выручка по названиям, комиссия банка
+// и «чистыми» после неё. Только наличные и карта без комиссии — карточка
+// не нужна: это уже видно в плитках выше
+function methodsCard(data) {
+  var rows = data.by_method || [];
+  var plain = rows.every(function (r) { return r.name === 'Наличные' || r.name === 'Карта'; });
+  if (!rows.length || (plain && !data.fees)) return '';
+  return '<div class="card"><h2>По способам оплаты</h2>'
+    + rows.map(function (r) {
+      return '<div class="line"><span>' + escape(r.name) + '</span><b>' + money(r.amount) + '</b></div>';
+    }).join('')
+    + (data.fees ? '<div class="line"><span>Комиссия банка</span><b>−' + money(data.fees) + '</b></div>'
+      + '<div class="line"><span>Чистыми после комиссии</span><b>' + money(data.after_fees) + '</b></div>' : '')
+    + '</div>';
 }
 
 // Контроль (решение владельца 13.11.2026): крупные скидки, возвраты,
@@ -3666,6 +3686,12 @@ function openOrder(id, shopId) {
     }
     html += '<div class="line"><span>Оплата</span><b>'
       + payTitle(card) + '</b></div>';
+    if (card.pay_fee) {
+      html += '<div class="line"><span>Комиссия банка</span><b>' + money(card.pay_fee) + '</b></div>';
+    }
+    if (card.pay_ref) {
+      html += '<div class="line"><span>Номер операции</span><b>' + escape(card.pay_ref) + '</b></div>';
+    }
     if (card.actual_minutes != null) {
       html += '<div class="line"><span>Время работы</span><b>' + card.actual_minutes
         + ' мин' + (card.planned_minutes ? ' из ' + card.planned_minutes : '')

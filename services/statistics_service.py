@@ -342,8 +342,19 @@ class StatisticsService:
         total_salary = sum(entry['amount']
                            for entries in salaries.values() for entry in entries)
 
-        # Маржа — то, что остаётся шиномонтажу после материалов и зарплаты
-        margin = total_revenue - total_consumables - total_salary
+        # Способы оплаты (02.12.2026): выручка по ним и комиссия банка — расход,
+        # как материалы и зарплата
+        total_fees = sum(float(getattr(o, 'pay_fee', None) or 0) for o in orders)
+        by_payment = {}
+        for o in orders:
+            for name, amount in (('Наличные', o.cash_part), ('С депозита', o.deposit_part),
+                                 ((getattr(o, 'pay_name', None) or 'Карта') if o.card_part > 0.004 else None,
+                                  o.card_part)):
+                if name and amount > 0.004:
+                    by_payment[name] = round(by_payment.get(name, 0) + amount, 2)
+
+        # Маржа — то, что остаётся шиномонтажу после материалов, зарплаты и комиссии банка
+        margin = total_revenue - total_consumables - total_salary - total_fees
 
         # Формируем список услуг, отсортированный по выручке (самые прибыльные сверху)
         services_list = [
@@ -361,6 +372,8 @@ class StatisticsService:
         services_list.sort(key=lambda x: x['revenue'], reverse=True)
         
         return {
+            'total_fees': round(total_fees, 2),
+            'by_payment': [{'name': k, 'amount': v} for k, v in sorted(by_payment.items(), key=lambda x: -x[1])],
             'total_cars': total_cars,
             'total_services': total_services,
             'total_revenue': round(total_revenue, 2),

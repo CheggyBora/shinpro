@@ -66,9 +66,14 @@ function drawSummary(s) {
   $('stMargin').textContent = rub(s.margin);
   // Возвраты и гарантию — только когда они есть, чтобы не забивать карточку нулями
   const parts = [`расходники ${rub(s.consumables)}`, `зарплата ${rub(s.salary)}`];
+  if (s.fees) parts.push(`комиссия банка ${rub(s.fees)}`);
   if (s.refunds) parts.push(`возвраты ${rub(s.refunds)}`);
   if (s.warranty) parts.push(`гарантийных: ${s.warranty}`);
   $('stMarginDetail').replaceChildren(...parts.map((p) => h('span', {}, p)));
+  // Выручка по способам оплаты (02.12.2026)
+  const ways = s.payments || [];
+  $('stRevenueDetail').replaceChildren(...(ways.length > 1 || (ways[0] && ways[0].name !== 'Наличные')
+    ? ways.map((w) => h('span', {}, `${w.name.toLowerCase()} ${rub(w.amount)}`)) : []));
   fill('servicesRows', 'servicesEmpty', s.services.map((r) => h('tr', {},
     cell(r.name, 'wrap'), num(String(r.count)), num(rub(r.revenue)), num(rub(r.consumables)), num(rub(r.margin)))));
 }

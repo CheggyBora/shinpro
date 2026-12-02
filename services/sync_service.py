@@ -666,6 +666,10 @@ class SyncService:
                 'wheel_diameter': order.wheel_diameter,
                 'payment_method': order.payment_method,
                 'cash_amount': order.cash_amount,
+                # Свой способ оплаты (02.12.2026): название, комиссия банка, номер операции
+                'pay_name': getattr(order, 'pay_name', None),
+                'pay_fee': getattr(order, 'pay_fee', None),
+                'pay_ref': getattr(order, 'pay_ref', None),
                 'deposit_amount': getattr(order, 'deposit_amount', None),
                 'consumables_amount': order.consumables_amount or 0.0,
                 'salary_base': order.salary_base or 0.0,

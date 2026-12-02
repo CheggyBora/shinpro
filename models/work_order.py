@@ -16,11 +16,15 @@ def _rub(value):
     return f"{value:,.0f}".replace(',', ' ') + ' ₽'
 
 
-def payment_title(method, total, cash_amount=None, deposit_amount=None):
-    """«Наличные», «Карта», «Наличные 2 000 ₽ + карта 3 400 ₽» или «С депозита»."""
+def payment_title(method, total, cash_amount=None, deposit_amount=None, pay_name=None):
+    """
+    «Наличные», «Карта», «Наличные 2 000 ₽ + карта 3 400 ₽» или «С депозита».
+    pay_name — свой способ оплаты (02.12.2026): «СБП», «Терминал Альфа» — вместо «карта».
+    """
+    other = (pay_name or '').strip()
     if method == PAY_MIXED:
         cash = float(cash_amount or 0)
-        return f"Наличные {_rub(cash)} + карта {_rub(float(total or 0) - cash)}"
+        return f"Наличные {_rub(cash)} + {other or 'карта'} {_rub(float(total or 0) - cash)}"
     if method == PAY_DEPOSIT:
         deposit = float(deposit_amount if deposit_amount is not None else total or 0)
         cash = float(cash_amount or 0)
@@ -29,9 +33,11 @@ def payment_title(method, total, cash_amount=None, deposit_amount=None):
         if cash > 0:
             parts.append(f"наличные {_rub(cash)}")
         if card > 0:
-            parts.append(f"карта {_rub(card)}")
+            parts.append(f"{other or 'карта'} {_rub(card)}")
         return ' + '.join(parts) if len(parts) > 1 else 'С депозита'
-    return 'Наличные' if method == PAY_CASH else 'Карта'
+    if method == PAY_CASH:
+        return other or 'Наличные'
+    return other or 'Карта'
 
 
 class WorkOrder(Base):
@@ -71,6 +77,12 @@ class WorkOrder(Base):
     # а наряд должен остаться таким, каким его посчитали
     counterparty_uid = Column(String(40), nullable=True, index=True)
     party_discount = Column(Integer, nullable=True)
+    # Свой способ оплаты (02.12.2026): название на момент оплаты, комиссия
+    # банка в рублях, номер операции/чека терминала, чей способ (services/payment_methods)
+    pay_name = Column(String(60), nullable=True)
+    pay_fee = Column(Float, nullable=True)
+    pay_ref = Column(String(60), nullable=True)
+    pay_method_id = Column(String(20), nullable=True)
     deposit_amount = Column(Float, nullable=True)
     # Сколько из возвращённого ушло обратно на депозит
     refunded_deposit = Column(Float, default=0.0)
@@ -179,7 +191,7 @@ class WorkOrder(Base):
     @property
     def payment_title(self):
         return payment_title(self.payment_method, self.total_amount, self.cash_amount,
-                             self.deposit_amount)
+                             self.deposit_amount, self.pay_name)
 
     car = relationship("Car", backref="work_orders")
     client = relationship("Client", backref="work_orders")

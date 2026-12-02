@@ -96,6 +96,8 @@ def summary(q):
                 'margin': _money(stats['margin']), 'consumables': _money(stats['total_consumables']),
                 'salary': _money(stats['total_salary']), 'refunds': _money(stats.get('total_refunds')),
                 'warranty': int(stats.get('warranty_count') or 0),
+                'fees': _money(stats.get('total_fees')),
+                'payments': [{'name': p['name'], 'amount': _money(p['amount'])} for p in stats.get('by_payment') or []],
                 'services': [{'name': s['name'], 'count': s['count'], 'revenue': _money(s['revenue']),
                               'consumables': _money(s['consumables']), 'margin': _money(s['margin'])}
                              for s in stats['services']]}

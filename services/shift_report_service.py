@@ -68,6 +68,15 @@ class ShiftReportService:
         cash = sum(o.cash_part for o in orders)
         deposit = sum(o.deposit_part for o in orders)
         card = revenue - cash - deposit
+        # Безнал по своим способам (02.12.2026): «СБП 3 400, Терминал 12 000» и комиссия банка
+        by_way = {}
+        fees = 0.0
+        for o in orders:
+            part = o.card_part
+            if part > 0.004:
+                name = (getattr(o, 'pay_name', None) or 'Карта').strip() or 'Карта'
+                by_way[name] = round(by_way.get(name, 0) + part, 2)
+            fees += float(getattr(o, 'pay_fee', None) or 0)
 
         duration = (as_naive(end) - start).total_seconds() / 3600 if start else 0
 
@@ -96,6 +105,8 @@ class ShiftReportService:
             'net_revenue': round(revenue - refunds, 2),
             'cash': round(cash, 2),
             'card': round(card, 2),
+            'card_by_way': by_way,
+            'fees': round(fees, 2),
             'deposit': round(deposit, 2),
             'consumables': round(consumables, 2),
             'salary_total': salary_total,
@@ -121,6 +132,11 @@ class ShiftReportService:
             f"  наличные: {summary['cash']:.0f} ₽",
             f"  безнал: {summary['card']:.0f} ₽",
         ]
+        ways = summary.get('card_by_way') or {}
+        if len(ways) > 1 or (ways and list(ways) != ['Карта']):
+            lines += [f"    {name}: {amount:.0f} ₽" for name, amount in sorted(ways.items(), key=lambda x: -x[1])]
+        if summary.get('fees'):
+            lines.append(f"  комиссия банка: −{summary['fees']:.0f} ₽")
         if summary.get('deposit'):
             lines.append(f"  с депозитов заказчиков: {summary['deposit']:.0f} ₽")
         # Возвраты — отдельной строкой и итог: так сводка сходится с «Отчётами»

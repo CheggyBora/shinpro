@@ -683,6 +683,77 @@ function cashBox(kind, title) {
     })));
 }
 
+// --- Способы оплаты (02.12.2026) --------------------------------------------------------
+// Правки копятся в st.pay и уходят кнопкой «Сохранить способы» целиком
+const DIR_TITLES = [['tire', 'Шиномонтаж'], ['wash', 'Мойка'], ['shop', 'Магазин']];
+function pagePayments() {
+  if (!st.pay || st.payFrom !== st.d.payments) {
+    st.pay = st.d.payments.map((m) => Object.assign({}, m, {directions: [...m.directions]}));
+    st.payFrom = st.d.payments;
+    st.payDirty = false;
+  }
+  const list = st.pay;
+  const sel = list.find((m) => m.id === st.sel.pay) || list[0];
+  st.sel.pay = sel.id;
+  const touch = () => { st.payDirty = true; drawPage(); };
+  const kinds = st.d.pay_kinds;
+  const titleOf = (m) => m.name + (m.shown ? '' : ' · скрыт') + (m.default ? ' · по умолчанию' : '');
+  const subOf = (m) => {
+    const k = (kinds.find((x) => x[0] === m.kind) || ['', ''])[1];
+    const fee = m.kind === 'cash' ? '' : (m.fee_pct || m.fee_rub ? ` · комиссия ${m.fee_pct ? m.fee_pct + '%' : ''}${m.fee_pct && m.fee_rub ? ' + ' : ''}${m.fee_rub ? m.fee_rub + ' ₽' : ''}` : ' · без комиссии');
+    return k + fee;
+  };
+  const move = (d) => {
+    const i = list.indexOf(sel), j = i + d;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    touch();
+  };
+  const num = (field, label) => h('input', {class: 'field st-num', inputmode: 'decimal', value: String(sel[field] || 0).replace('.', ','),
+    'aria-label': label, disabled: sel.kind === 'cash' || null,
+    oninput: (e) => { sel[field] = e.target.value.replace(',', '.'); st.payDirty = true; $('paySave').classList.add('accent'); }});
+  const editor = h('div', {class: 'st-col'},
+    line('Название', h('input', {class: 'field', value: sel.name, maxlength: 40, 'aria-label': 'Название способа',
+      oninput: (e) => { sel.name = e.target.value; st.payDirty = true; $('paySave').classList.add('accent'); },
+      onchange: () => drawPage()})),
+    line('Вид', sel.builtin ? h('b', {}, (kinds.find((x) => x[0] === sel.kind) || ['', ''])[1])
+      : seg(kinds, sel.kind, (k) => { sel.kind = k; touch(); }, 'Вид оплаты')),
+    hint(sel.kind === 'cash' ? 'Наличные попадают в кассу смены. Комиссии у наличных нет.'
+      : 'Мимо кассы смены: деньги идут на счёт. Комиссия банка считается с суммы, прошедшей этим способом.'),
+    sel.kind === 'cash' ? null : grid([['pay-pct', num('fee_pct', 'Комиссия, %'), 'Комиссия, %'], ['pay-rub', num('fee_rub', 'Комиссия, ₽ за оплату'), 'Плюс ₽ за каждую оплату']]),
+    sel.kind === 'cash' ? null : check('Зарплата — от суммы после комиссии банка', sel.salary_net, (v) => { sel.salary_net = v; touch(); }),
+    sel.kind === 'cash' ? null : check('Спрашивать номер операции / чека терминала', sel.ask_ref, (v) => { sel.ask_ref = v; touch(); }),
+    check('Показывать в окне оплаты', sel.shown, (v) => { sel.shown = v; touch(); }),
+    check('Выбран по умолчанию', sel.default, (v) => { list.forEach((m) => { m.default = false; }); sel.default = v; touch(); }),
+    h('div', {class: 'st-col-t'}, 'Где доступен (ничего не отмечено — везде)'),
+    h('div', {class: 'st-btns'}, DIR_TITLES.map(([d, t]) => check(t, sel.directions.includes(d), (v) => {
+      sel.directions = v ? [...sel.directions, d] : sel.directions.filter((x) => x !== d); touch(); }))));
+  return [card('list', 'Способы оплаты',
+    hint('Кнопки в окне оплаты — эти способы, в этом порядке. «Раздельно» — наличные плюс любой безналичный. Наличные и карту убрать нельзя: их можно переименовать или скрыть. Переименование не меняет уже пробитые наряды.'),
+    h('div', {class: 'st-cols'},
+      h('div', {class: 'st-col'}, listBox(list.map((m) => ({value: m.id, text: titleOf(m), sub: subOf(m)})), sel.id,
+        (v) => { st.sel.pay = v; drawPage(); }, {label: 'Способы оплаты'}),
+      btns(btn('+ Способ', () => {
+        const id = 'new' + Date.now();
+        list.push({id, name: 'Новый способ', kind: 'card', fee_pct: 0, fee_rub: 0, salary_net: false, ask_ref: false,
+          directions: [], shown: true, default: false, builtin: false});
+        st.sel.pay = id;
+        touch();
+      }), btn('Выше', () => move(-1)), btn('Ниже', () => move(1)),
+      sel.builtin ? null : btn('Убрать', () => {
+        if (!confirm(`Убрать «${sel.name}»? Пробитые им наряды останутся с этим названием.`)) return;
+        list.splice(list.indexOf(sel), 1);
+        st.sel.pay = null;
+        touch();
+      }))),
+      editor),
+    btns(h('button', {type: 'button', class: 'btn lg' + (st.payDirty ? ' accent' : ''), id: 'paySave', onclick: async () => {
+      const res = await run('POST', '/api/settings/payments', {methods: list.map((m) => Object.assign({}, m, {id: m.id.startsWith('new') ? '' : m.id}))});
+      if (res) { st.pay = null; }
+    }}, 'Сохранить способы'),
+    st.payDirty ? btn('Отменить правки', () => { st.pay = null; drawPage(); }) : null))];
+}
+
 // --- Клиенты и календарь -----------------------------------------------------------------
 function pageClients() {
   const groups = st.d.groups_list;
@@ -1273,7 +1344,7 @@ async function callCheck() {
   const watch = setInterval(() => { if ($('modal').hidden) { closed = true; clearTimeout(timer); clearInterval(watch); } }, 300);
 }
 
-const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, masters: pageMasters, clients: pageClients,
+const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, payments: pagePayments, masters: pageMasters, clients: pageClients,
   print: printCards, sync: pageSync, telegram: pageTelegram, verify: pageVerify,
   tire_queue: pageTireQueue, tire_orders: pageTireOrders, tire_storage: pageTireStorage, wash: pageWash, shop: pageShop,
   parties_tire: () => pageParties('tire'), parties_wash: () => pageParties('wash'), parties_shop: () => pageParties('shop')};

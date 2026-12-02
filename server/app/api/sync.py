@@ -138,6 +138,10 @@ class VisitIn(BaseModel):
     payment_method: Optional[str] = None
     cash_amount: Optional[float] = None
     deposit_amount: Optional[float] = None
+    # Свой способ оплаты (02.12.2026): старая программа не шлёт — пусто
+    pay_name: Optional[str] = None
+    pay_fee: Optional[float] = None
+    pay_ref: Optional[str] = None
     consumables_amount: float = 0.0
     salary_base: float = 0.0
     general_discount: int = 0
@@ -555,6 +559,9 @@ def push(payload: PushIn, db: Session = Depends(get_db),
         row.payment_method = item.payment_method
         row.cash_amount = item.cash_amount if item.payment_method in ('mixed', 'deposit') else None
         row.deposit_amount = item.deposit_amount if item.payment_method == 'deposit' else None
+        row.pay_name = (item.pay_name or '').strip()[:60] or None
+        row.pay_fee = round(max(0.0, float(item.pay_fee)), 2) if item.pay_fee else None
+        row.pay_ref = (item.pay_ref or '').strip()[:60] or None
         row.consumables_amount = item.consumables_amount
         row.salary_base = item.salary_base
         row.general_discount = item.general_discount
