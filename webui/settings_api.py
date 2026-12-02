@@ -249,9 +249,9 @@ BLOCKS = [
     ('print', 'folder', 'Папка для сохранения отчётов', 'папка отчёты выгрузка', None),
     ('sync', 'main', 'Приложение для клиентов',
      'обмен сервер адрес ключ обмена подключить по коду проверить связь обменяться восстановить копия базы дашборд', None),
-    ('telegram', 'bot', '1. Бот', 'бот telegram проверить связь botfather', None),
+    ('telegram', 'bot', '1. Бот', 'бот telegram проверить связь botfather токен подключить отключить сменить', None),
     ('telegram', 'people', '2. Люди', 'получатели старт ссылка на бота обновить список добавить вручную', None),
-    ('telegram', 'routes', '3. Что кому отправлять', 'отчёт за смену задачи склад покраска сводка задач утром вечером', None),
+    ('telegram', 'routes', '3. Что кому отправлять', 'отчёт за смену задачи склад хранение покраска сводка задач утром вечером кому получатели уведомления', None),
     ('telegram', 'parties', '4. Контрагенты в Telegram', 'контрагенты ник старт', None),
     ('verify', 'call', 'Подтверждение номера звонком', 'flashcall ключ звонок пробный вход', None),
     ('verify', 'sms', 'Код в SMS — запасной путь', 'sms.ru ключ имя отправителя код', None),
@@ -700,14 +700,15 @@ def _sections(db):
 def _route_rows(db):
     from services import telegram_outbox, task_sections
     wash = directions.wash_on(db)
-    rows = [('shift', 'Отчёт за смену — как закрыли смену')]
+    # Подписи — что именно придёт и когда (решение владельца 02.12.2026)
+    rows = [('shift', 'Отчёт за смену — когда закрыли смену')]
     for section in task_sections.load(db):
         if section['hidden'] or (not wash and section['directions'] == ['wash']):
             continue
-        rows.append((telegram_outbox.task_kind(section['key']), f"Задачи: {section['title']}"))
-    rows += [('storage', telegram_outbox.KINDS['storage']),
-             ('paint', 'Покраска из калькулятора'),
-             ('digest', 'Сводка задач утром и вечером')]
+        rows.append((telegram_outbox.task_kind(section['key']), f"Задачи: {section['title']} — поставили в календаре"))
+    rows += [('storage', 'Хранение шин — отвезти на склад, привезти со склада'),
+             ('paint', 'Покраска дисков — оформили в калькуляторе, забрать готовые'),
+             ('digest', 'Сводка задач — утром и вечером')]
     return rows
 
 
@@ -1536,7 +1537,7 @@ def task_create(key, body):
 # ----------------------------------------------------------------------
 
 def _no_bot():
-    return ApiError('Бот ещё не подключён: дашборд → «Оформление» → «Бот в Telegram».')
+    return ApiError('Бот ещё не подключён: «1. Бот» выше — вставьте токен от @BotFather и нажмите «Подключить».')
 
 
 def tg_fetch(key):
@@ -1656,6 +1657,44 @@ def tg_digest_time(key, name, value):
     return _run(key, work)
 
 
+def tg_connect(key, body):
+    """
+    «1. Бот» → «Подключить» (решение владельца 02.12.2026): токен от
+    @BotFather — на сервер, сервер подключает бота, как из дашборда. Токен
+    не пишется в журнал и не возвращается на страницу.
+    """
+    from services.sync_service import SyncService, SyncError
+    token = str((body or {}).get('token') or '').strip()
+
+    def work(db):
+        if not token:
+            return {'ok': False, 'message': 'Вставьте токен от @BotFather — длинная строка вида 123456:ABC…'}
+        sync = SyncService(db)
+        if not sync.is_enabled():
+            return {'ok': False, 'message': 'Программа не на связи с сервером — бот живёт на сервере. '
+                                            'Сначала «Связь с сервером».'}
+        try:
+            answer = sync.connect_bot(token)
+        except SyncError as e:
+            return {'ok': False, 'message': _scrub(e, token)}
+        return {'ok': True, 'message': f"✓ Бот @{answer.get('username') or '—'} подключён. Дальше — «2. Люди»: "
+                                       f"«Ссылка на бота» → человек жмёт «Старт» → «Обновить список»."}
+    return _run(key, work)
+
+
+def tg_disconnect(key):
+    from services.sync_service import SyncService, SyncError
+
+    def work(db):
+        sync = SyncService(db)
+        try:
+            sync.disconnect_bot()
+        except SyncError as e:
+            return {'ok': False, 'message': str(e)}
+        return {'ok': True, 'message': 'Бот отключён. Сообщения в Telegram не уходят, пока не подключите снова.'}
+    return _run(key, work)
+
+
 def tg_test(key):
     from services import TelegramService, TelegramError
 
@@ -1664,9 +1703,8 @@ def tg_test(key):
         if not telegram.org_bot():
             # Бота ещё нет — попросим сервер об обмене: вдруг его только подключили
             _nudge('проверка бота')
-            return {'ok': False, 'message': 'Бот не подключён. Подключите его в дашборде → «Оформление» → '
-                                            '«Бот в Telegram»; обмен уже запрошен — откройте настройки '
-                                            'снова через минуту.'}
+            return {'ok': False, 'message': 'Бот не подключён. Вставьте токен от @BotFather выше и нажмите '
+                                            '«Подключить» (или в дашборде → «Оформление» → «Бот в Telegram»).'}
         token = telegram.get_token()
         try:
             name, result = telegram.test_connection()
@@ -1967,6 +2005,8 @@ ROUTES = [
     ('POST', S + ('tg', 'route'), lambda p, b, q: tg_route(b.get('key'), b.get('kind'), b.get('chats'))),
     ('POST', S + ('tg', 'digest'), lambda p, b, q: tg_digest_time(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('tg', 'test'), lambda p, b, q: tg_test(b.get('key'))),
+    ('POST', S + ('tg', 'connect'), lambda p, b, q: tg_connect(b.get('key'), b)),
+    ('POST', S + ('tg', 'disconnect'), lambda p, b, q: tg_disconnect(b.get('key'))),
     # Связь с сервером
     ('POST', S + ('sync', 'test'), lambda p, b, q: sync_test(b.get('key'), b)),
     ('POST', S + ('sync', 'run'), lambda p, b, q: sync_run(b.get('key'), b)),

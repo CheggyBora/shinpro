@@ -1195,16 +1195,33 @@ function pageTelegram() {
   const sel = people.find((p) => p.index === st.sel.person) || null;
   const need = () => { if (!sel) toast('Сначала выберите получателя в списке'); return sel; };
   const out = [];
+  // Бота подключают прямо здесь (решение владельца 02.12.2026): токен уходит на
+  // сервер, назад не показывается — поле всегда пустое
+  const token = h('input', {class: 'field', type: 'password', autocomplete: 'off', style: 'flex:1;max-width:460px;min-width:220px', placeholder: t.bot ? 'Новый токен — если меняете бота' : 'Токен от @BotFather: 123456:ABC…', 'aria-label': 'Токен бота'});
+  const tgSay = (res) => { const el = $('tgStatus'); el.textContent = res.message; el.className = 'st-status ' + (res.ok ? 'ok' : 'bad'); };
   out.push(card('bot', '1. Бот',
-    hint('Бот живёт на сервере: подключают его в дашборде → «Оформление» → «Бот в Telegram» (токен от @BotFather). Сюда он приходит при обмене, вместе с теми, кто нажал «Старт».'),
-    btns(btn(t.bot ? 'Проверить связь' : 'Обменяться сейчас', async () => {
+    hint(t.bot ? 'Бот подключён и живёт на сервере — сообщения уходят, даже когда компьютер выключен. Сменить бота — вставьте новый токен.'
+      : 'Создайте бота у @BotFather в Telegram (команда /newbot), он пришлёт токен — вставьте его сюда и нажмите «Подключить».'),
+    h('div', {class: 'st-inline'}, token, btn(t.bot ? 'Сменить бота' : 'Подключить', async () => {
+      if (!token.value.trim()) { toast('Вставьте токен от @BotFather', true); token.focus(); return; }
+      const res = await act(() => sapi('POST', '/api/settings/tg/connect', {token: token.value}));
+      token.value = '';
+      if (!res) return;
+      if (res.ok) { await reload(); toast(res.message); } else tgSay(res);
+    })),
+    btns(t.bot ? btn('Отключить бота', async () => {
+      if (!await ask('Бот в Telegram', 'Отключить бота? Сообщения в Telegram перестанут уходить, пока не подключите снова.', 'Отключить', true)) return;
+      const res = await act(() => sapi('POST', '/api/settings/tg/disconnect', {}));
+      if (!res) return;
+      if (res.ok) { await reload(); toast(res.message); } else tgSay(res);
+    }) : null, btn(t.bot ? 'Проверить связь' : 'Обменяться сейчас', async () => {
       const el = $('tgStatus');
       el.textContent = 'Проверяем связь…'; el.className = 'st-status';
       const res = await act(() => sapi('POST', '/api/settings/tg/test', {}));
       if (!res) { el.textContent = ''; return; }
       el.textContent = res.message; el.className = 'st-status ' + (res.ok ? 'ok' : 'bad');
     })),
-    h('p', {class: 'st-status' + (t.bot ? ' ok' : ''), id: 'tgStatus'}, t.bot ? `✓ Бот @${t.bot} работает на сервере.` : 'Бот ещё не подключён в дашборде.')));
+    h('p', {class: 'st-status' + (t.bot ? ' ok' : ''), id: 'tgStatus'}, t.bot ? `✓ Бот @${t.bot} работает на сервере.` : 'Бот ещё не подключён.')));
   out.push(card('people', '2. Люди — кто нажал «Старт» у бота',
     hint('Дайте человеку «Ссылку на бота», он нажмёт «Старт» — и появится здесь после «Обновить список». Номера чатов вводить не нужно.'),
     h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
@@ -1234,7 +1251,7 @@ function pageTelegram() {
         }})))))))) : hint('Сначала добавьте людей выше: «Ссылка на бота» → «Старт» → «Обновить список».');
   const digestTime = (name, value) => liveField(value, (v) => sapi('POST', '/api/settings/tg/digest', {name, value: v}), {'aria-label': name, placeholder: 'ЧЧ:ММ'});
   out.push(card('routes', '3. Что кому отправлять',
-    hint('Галочка — человек получает это сообщение. Сохраняется сразу.\nЗадачи из календаря уходят по разделу: задача «Покраска» — тем, кто отмечен у «Задачи: Покраска». В самой задаче людей можно поменять — блок «Уведомить». Разделы — в «Клиенты и календарь».\nЛюдям, заведённым в дашборде («Доступ»), отчёты отмечают там же — по нику; придут вдобавок к этим.'),
+    hint('Кому идёт отчёт за смену, хранение, покраска и задачи — отмечайте здесь. Строка — сообщение, столбец — человек, галочка — получает. Сохраняется сразу.\nЗадачи из календаря уходят по разделу: задача «Покраска» — тем, кто отмечен у «Задачи: Покраска». В самой задаче людей можно поменять — блок «Уведомить». Разделы — в «Клиенты и календарь».\nЛюдям, заведённым в дашборде («Доступ»), отчёты отмечают там же — по нику; придут вдобавок к этим.'),
     matrix,
     h('div', {class: 'st-inline'}, check('Сводка задач: утром в', t.digest.on, (v) => run('POST', '/api/settings/switch', {name: 'task_digest_enabled', value: v})),
       digestTime('task_digest_morning', t.digest.morning), h('span', {}, 'и вечером в'), digestTime('task_digest_evening', t.digest.evening),

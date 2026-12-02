@@ -966,6 +966,17 @@ class SyncService:
                 stamps[key] = when.isoformat()
         return stamps
 
+    def connect_bot(self, token):
+        """Подключить бота организации на сервере прямо из программы (02.12.2026)."""
+        answer = self._call('POST', '/sync/bot', {'token': token})
+        self._adopt_org_bot(answer)
+        return answer
+
+    def disconnect_bot(self):
+        answer = self._call('DELETE', '/sync/bot')
+        self._adopt_org_bot(answer)
+        return answer
+
     def _adopt_org_bot(self, pushed):
         """Бот организации на сервере — токен и кто ему писал (13.11.2026)."""
         if 'org_bot' not in (pushed or {}):

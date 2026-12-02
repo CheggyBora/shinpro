@@ -448,11 +448,30 @@ check('неизвестное направление — отказ', code == 40
 
 print('=== Telegram ===')
 code, res, _ = post('/api/settings/tg/fetch')
-check('«Обновить список» без бота — понятная ошибка', code == 400 and 'дашборд' in res['error'], str(res))
+check('«Обновить список» без бота — понятная ошибка', code == 400 and 'Подключить' in res['error'], str(res))
 code, res, _ = get('/api/settings/tg/link')
 check('«Ссылка на бота» без бота — понятная ошибка', code == 400 and 'не подключён' in res['error'], str(res))
 code, res, _ = post('/api/settings/tg/test')
 check('проверка без бота — «Бот не подключён»', code == 200 and res['ok'] is False and 'не подключён' in res['message'])
+# Подключить бота из программы (02.12.2026): токен — на сервер, назад не показывается
+code, res, _ = post('/api/settings/tg/connect', {'token': ''})
+check('без токена — подсказка', code == 200 and res['ok'] is False and 'BotFather' in res['message'], str(res))
+from services.sync_service import SyncService as _Sync, SyncError as _SyncError
+_was = (_Sync.is_enabled, _Sync.connect_bot)
+_Sync.is_enabled = lambda self: True
+def _fake_connect(self, token):
+    if token != '123:GOOD':
+        raise _SyncError(f'Сервер отклонил запрос: Телеграм не принял бота {token}')
+    self._adopt_org_bot({'org_bot': {'username': 'shop_bot', 'token': token}, 'telegram_people': []})
+    return {'username': 'shop_bot'}
+_Sync.connect_bot = _fake_connect
+code, res, _ = post('/api/settings/tg/connect', {'token': '123:SECRET-BAD'})
+check('неверный токен — отказ, токен в тексте скрыт', res['ok'] is False and 'SECRET' not in res['message'], str(res))
+code, res, _ = post('/api/settings/tg/connect', {'token': '123:GOOD'})
+check('подключён из программы', res['ok'] and '@shop_bot' in res['message'], str(res))
+check('бот виден на странице, токен — нет', state()['telegram']['bot'] == 'shop_bot'
+      and '123:GOOD' not in json.dumps(state(), ensure_ascii=False))
+_Sync.is_enabled, _Sync.connect_bot = _was
 code, res, _ = post('/api/settings/tg/recipient', {'name': 'Хозяин', 'chat_id': ''})
 check('без номера чата — отказ', code == 400 and 'обязателен' in res['error'])
 post('/api/settings/tg/recipient', {'name': 'Хозяин', 'chat_id': '100001'})

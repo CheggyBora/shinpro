@@ -25,7 +25,7 @@
 from datetime import datetime, timedelta, time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -841,6 +841,56 @@ def push(payload: PushIn, db: Session = Depends(get_db),
                           'token': account.telegram_bot_token}
         result.telegram_people = telegram.people(db, account)
     return result
+
+
+class SyncBotIn(BaseModel):
+    token: str = ''
+
+
+def _bot_answer(db, account):
+    from app.services import telegram
+    on = bool(account.telegram_bot_token)
+    return {'connected': on, 'username': account.telegram_bot_username or '',
+            'org_bot': {'username': account.telegram_bot_username or '', 'token': account.telegram_bot_token} if on else {},
+            'telegram_people': telegram.people(db, account) if on else []}
+
+
+@router.post('/bot', summary='Подключить бота организации из программы цеха')
+def sync_bot(payload: SyncBotIn, request: Request, db: Session = Depends(get_db), shop: Shop = Mine):
+    """
+    Бот из программы (решение владельца 02.12.2026): то же, что дашборд →
+    «Оформление» → «Бот в Telegram», только токен вписывают в цеху.
+    Телеграм шлёт сообщения на тот адрес, по которому цех говорит с сервером.
+    """
+    from app.models import Account
+    from app.services import plans, telegram
+    account = db.get(Account, shop.account_id) if shop.account_id else None
+    if account is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail='Организация не найдена')
+    if 'telegram' not in plans.features(db, account):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail='Telegram нет в вашем тарифе')
+    token = (payload.token or '').strip()
+    if not token:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Вставьте токен бота от @BotFather')
+    host = (request.headers.get('x-forwarded-host') or request.headers.get('host') or '').split(',')[0].strip()
+    try:
+        telegram.connect_bot(db, account, token)
+        telegram.set_webhook(account, f'https://{host}')
+    except telegram.TelegramError as e:
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f'Телеграм не принял бота: {e}')
+    return _bot_answer(db, account)
+
+
+@router.delete('/bot', summary='Отключить бота организации из программы цеха')
+def sync_bot_off(db: Session = Depends(get_db), shop: Shop = Mine):
+    from app.models import Account
+    from app.services import telegram
+    account = db.get(Account, shop.account_id) if shop.account_id else None
+    if account is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail='Организация не найдена')
+    telegram.disconnect_bot(db, account)
+    return _bot_answer(db, account)
 
 
 def _clean_parts(parts):

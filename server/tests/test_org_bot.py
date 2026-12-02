@@ -140,6 +140,27 @@ with TestClient(app) as http:
     pushed = http.post('/sync/push', headers=KEY, json={'settings': {}}).json()
     check('цеху снова пусто — опрашивает сам', not pushed.get('org_bot'))
 
+    print('\n=== Подключить бота из программы (02.12.2026) ===')
+    answer = http.post('/sync/bot', headers=KEY, json={'token': ''})
+    check('без токена — подсказка', answer.status_code == 400 and 'BotFather' in answer.json()['detail'])
+    answer = http.post('/sync/bot', headers=KEY, json={'token': 'bad'})
+    check('неверный токен — понятный отказ', answer.status_code == 400
+          and 'Телеграм не принял' in answer.json()['detail'], answer.text)
+    calls.clear()
+    answer = http.post('/sync/bot', headers={**KEY, 'host': 'setup.example.ru'}, json={'token': 'shop-token'})
+    state = answer.json()
+    check('подключён из программы: бот и токен цеху сразу', answer.status_code == 200 and state['connected']
+          and state['org_bot'] == {'username': 'rif_shop_bot', 'token': 'shop-token'}, str(state)[:200])
+    webhook = next((c for c in calls if c[1] == 'setWebhook'), None)
+    check('вебхук — на адрес, по которому говорит цех, https', webhook
+          and webhook[2]['url'].startswith('https://setup.example.ru/telegram/'), str(webhook))
+    state = http.get('/dashboard/bot', headers=owner).json()
+    check('в дашборде тоже подключён', state['connected'] and state['username'] == 'rif_shop_bot', str(state))
+    check('без ключа обмена — нельзя', http.post('/sync/bot', json={'token': 'x'}).status_code in (401, 403))
+    answer = http.delete('/sync/bot', headers=KEY)
+    check('отключили из программы', answer.status_code == 200 and not answer.json()['connected']
+          and answer.json()['org_bot'] == {})
+
 print('-' * 60)
 if _failures:
     print(f'ПРОВАЛЕНО ПРОВЕРОК: {len(_failures)}')
