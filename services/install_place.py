@@ -20,7 +20,7 @@ from logger import log
 TARGET = r'C:\RIF'
 FALLBACK = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'RIF')
 DB_NAME = 'tire_shop.db'
-SHORTCUT = 'Шиномонтаж.lnk'
+SHORTCUT = 'Заезд.lnk'
 
 
 def _looks_temporary(folder):

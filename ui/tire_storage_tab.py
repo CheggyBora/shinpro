@@ -949,8 +949,10 @@ class TireStorageTab:
             c.drawString(250, y, storage.storage_type)
             
             y -= 20
-            c.drawString(50, y, f"Диаметр:")
-            c.drawString(250, y, storage.diameter)
+            # Размер шин со штуками; разноширокий — обе оси (02.12.2026)
+            from services import tire_sizes
+            c.drawString(50, y, "Размер:" if tire_sizes.load(getattr(storage, 'sizes', None)) else "Диаметр:")
+            c.drawString(250, y, tire_sizes.label(storage) or storage.diameter)
             
             if storage.wheel_type:
                 y -= 20
@@ -1070,8 +1072,10 @@ class TireStorageTab:
             c.drawString(250, y, storage.storage_type)
             
             y -= 20
-            c.drawString(50, y, f"Диаметр:")
-            c.drawString(250, y, storage.diameter)
+            # Размер шин со штуками; разноширокий — обе оси (02.12.2026)
+            from services import tire_sizes
+            c.drawString(50, y, "Размер:" if tire_sizes.load(getattr(storage, 'sizes', None)) else "Диаметр:")
+            c.drawString(250, y, tire_sizes.label(storage) or storage.diameter)
             
             if storage.wheel_type:
                 y -= 20

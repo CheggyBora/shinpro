@@ -206,7 +206,9 @@ def nav_items():
         if not tariff.allowed(db, 'booking'):
             closed.add('Запись')
         common = [t for t in NAV_COMMON if (t != 'Склад' or stock_on(db) or shop) and t not in closed]
-        brand = (SettingsService(db).get('brand_name', '') or '').strip() or (get_company(db).name or '').strip() or 'Заезд'
+        from services import brand_service
+        brand = ((SettingsService(db).get('brand_name', '') or '').strip() or brand_service.server_name(db)
+                 or (get_company(db).name or '').strip() or 'Заезд')
         dirs = [(key, [item for item in items if item[1] not in closed])
                 for key, _title, items in NAV_DIRECTIONS if key in enabled]
         # Плоский список всех разделов (как было до шапки в две строки) —
@@ -322,6 +324,40 @@ def _match(method, parts):
     return None
 
 
+_icon = None
+
+
+def _app_icon():
+    """Значок программы (assets/app.ico — «Трасса-З»): тот же, что у exe и ярлыка."""
+    global _icon
+    if _icon is None:
+        import sys
+        base = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            with open(os.path.join(base, 'assets', 'app.ico'), 'rb') as f:
+                _icon = f.read()
+        except OSError:
+            return None
+    return _icon
+
+
+def _brand_icon():
+    """Значок партнёра со своим брендом (02.12.2026); нет — None."""
+    try:
+        from services import brand_service
+        db = api._db()
+        try:
+            path = brand_service.current_icon(db)
+        finally:
+            db.close()
+        if path != brand_service.app_icon_file() and os.path.isfile(path):
+            with open(path, 'rb') as f:
+                return f.read()
+    except Exception:
+        pass
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'RIF'
 
@@ -341,6 +377,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _static(self, path):
+        # Значок окна (02.12.2026): окно — Edge в режиме приложения, значок в
+        # панели задач он берёт у страницы. Без него Windows рисует глобус
+        if path == '/favicon.ico':
+            icon = _brand_icon() or _app_icon()
+            if icon is None:
+                return self._send(404, {'error': 'Нет значка'})
+            return self._send(200, icon, 'image/x-icon')
         name = PAGES.get(path, path.lstrip('/'))
         full = os.path.normpath(os.path.join(STATIC, name))
         if os.path.commonpath([full, STATIC]) != STATIC or not os.path.isfile(full):
@@ -349,7 +392,10 @@ class Handler(BaseHTTPRequestHandler):
                  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
                  '.woff2': 'font/woff2', '.png': 'image/png'}
         with open(full, 'rb') as f:
-            self._send(200, f.read(), kinds.get(os.path.splitext(full)[1], 'application/octet-stream'))
+            data = f.read()
+        if full.endswith('.html'):
+            data = data.replace(b'<head>', b'<head>\n<link rel="icon" href="/favicon.ico" type="image/x-icon">', 1)
+        self._send(200, data, kinds.get(os.path.splitext(full)[1], 'application/octet-stream'))
 
     def _handle(self, method):
         url = urlparse(self.path)

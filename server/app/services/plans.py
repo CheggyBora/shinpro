@@ -542,6 +542,8 @@ def account_plan_out(db, account, with_moves=True):
     out = {
         'plan': plan_out(plan),
         'is_own': bool(account.is_own),
+        'own_brand': bool(account.own_brand),
+        'has_logo': bool(account.logo),
         'price_override': account.price_override,
         'extras': extras_live(account),
         'features': live,
@@ -594,9 +596,12 @@ def set_plan(db, account, plan_id, by_owner=True):
     return plan
 
 
-def set_terms(db, account, is_own=None, price_override=None, clear_price=False, extras=None):
-    """Для владельца сервера: «свой», своя цена, функции сверх тарифа."""
+def set_terms(db, account, is_own=None, price_override=None, clear_price=False, extras=None,
+              own_brand=None):
+    """Для владельца сервера: «свой», своя цена, функции сверх тарифа, свой бренд."""
     charge(db, account)
+    if own_brand is not None:
+        account.own_brand = bool(own_brand)
     if is_own is not None:
         account.is_own = bool(is_own)
         if account.is_own:

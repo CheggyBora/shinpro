@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from config import Base
 from utils import get_moscow_time
@@ -17,6 +17,10 @@ class TireStorage(Base):
     vehicle_type = Column(String(20), nullable=True)
     storage_type = Column(String(50), nullable=False)
     diameter = Column(String(10), nullable=False)
+    # Размер шин строками (решение владельца 02.12.2026): обычный — одна
+    # «225/45 R17 ×4», разноширокий — две со своими штуками и маркой.
+    # JSON, services/tire_sizes. diameter — больший из них, по нему цена
+    sizes = Column(Text, nullable=True)
     brand = Column(String(100))
     damage = Column(String(500))
     wear = Column(String(100))

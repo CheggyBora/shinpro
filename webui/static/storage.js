@@ -67,21 +67,148 @@ async function loadForm(orderId) {
   options($('fVehicle'), f.vehicle_types, 'car');
   options($('fType'), f.storage_types, 'Шины');
   options($('fWheel'), f.wheel_types, 'Литые');
-  options($('fDiameter'), f.diameters, 'R16');
   clearForm();
   if (f.prefill) prefill(f.prefill);
   return f;
 }
 
 function clearForm() {
-  for (const id of ['fPlate', 'fLicense', 'fName', 'fPhone', 'fBrand', 'fDamage', 'fWear', 'fComments']) $(id).value = '';
+  for (const id of ['fPlate', 'fLicense', 'fName', 'fPhone', 'fSize1', 'fBrand1', 'fSize2', 'fBrand2',
+    'fDamage', 'fWear', 'fComments']) $(id).value = '';
+  $('fQty1').value = '4';
+  $('fQty2').value = '2';
+  $('fStaggered').checked = false;
+  $('fType').value = 'Шины';
+  $('fVehicle').value = 'car';
   sg.clientId = null;
   sg.orderId = null;
+  sg.touched = new Set();
+  sg.auto = new Set();
+  sg.looked = '';
   $('fromOrder').hidden = true;
+  $('known').hidden = true;
   $('fWarehouse').value = sg.form ? sg.form.warehouse_day : '';
+  drawStaggered();
   drawWheel();
   drawPrice();
 }
+
+// --- Размер шин: обычный или разноширокие (02.12.2026) ---------------------------------
+function drawStaggered() {
+  const on = $('fStaggered').checked;
+  for (const el of document.querySelectorAll('.sg-rear')) el.hidden = !on;
+  $('fSize1Label').textContent = on ? 'Перёд' : 'Размер шин';
+}
+$('fStaggered').addEventListener('change', () => {
+  const on = $('fStaggered').checked;
+  // Разноширокие — обычно по 2 штуки на ось; штуки не трогали — ставим 2
+  if (!sg.touched.has('fQty1')) $('fQty1').value = on ? '2' : '4';
+  drawStaggered();
+  drawPrice();
+  if (on) $('fSize2').focus();
+});
+
+// Диаметр из того, что вписали: «225/45 R17», «2254517», «R17» → 17
+function diameterOf(text) {
+  const m = String(text || '').replace(/\s/g, '').match(/(\d{2})[CcСс]?$/);
+  return m ? Number(m[1]) : null;
+}
+function sizesBody() {
+  const rows = [{size: $('fSize1').value, qty: $('fQty1').value, brand: $('fBrand1').value}];
+  if ($('fStaggered').checked) {
+    rows.push({size: $('fSize2').value, qty: $('fQty2').value, brand: $('fBrand2').value || $('fBrand1').value});
+  }
+  return rows;
+}
+function setSizes(list) {
+  const rows = (list || []).filter((r) => r && r.size);
+  if (!rows.length) return;
+  $('fStaggered').checked = rows.length > 1;
+  $('fSize1').value = rows[0].size;
+  $('fQty1').value = String(rows[0].qty || (rows.length > 1 ? 2 : 4));
+  $('fBrand1').value = rows[0].brand || '';
+  if (rows[1]) {
+    $('fSize2').value = rows[1].size;
+    $('fQty2').value = String(rows[1].qty || 2);
+    $('fBrand2').value = rows[1].brand && rows[1].brand !== rows[0].brand ? rows[1].brand : '';
+  }
+  drawStaggered();
+  drawPrice();
+}
+
+// --- Вписали номер — подставить, что о машине известно (02.12.2026) -----------------
+// Подставляем только в поля, которые человек сам не трогал; сменил номер —
+// подставленное для прошлой машины меняется на новое
+const AUTO = {name: 'fName', phone: 'fPhone', license: 'fLicense', vehicle: 'fVehicle',
+  storage_type: 'fType', wheel_type: 'fWheel'};
+const SIZE_FIELDS = ['fStaggered', 'fSize1', 'fQty1', 'fBrand1', 'fSize2', 'fQty2', 'fBrand2'];
+for (const id of ['fLicense', 'fName', 'fPhone', 'fVehicle', 'fType', 'fWheel', ...SIZE_FIELDS]) {
+  $(id).addEventListener('input', () => sg.touched.add(id));
+  $(id).addEventListener('change', () => sg.touched.add(id));
+}
+function forget() {
+  for (const id of sg.auto) {
+    if (sg.touched.has(id)) continue;
+    const el = $(id);
+    if (el.type === 'checkbox') el.checked = false;
+    else if (el.tagName === 'SELECT') el.value = id === 'fType' ? 'Шины' : (id === 'fVehicle' ? 'car' : 'Литые');
+    else el.value = id === 'fQty1' ? '4' : (id === 'fQty2' ? '2' : '');
+  }
+  if (sg.auto.has('fName') && !sg.touched.has('fName')) sg.clientId = null;
+  sg.auto = new Set();
+  $('known').hidden = true;
+  drawStaggered();
+  drawWheel();
+  drawPrice();
+}
+async function lookupPlate(force) {
+  const plate = $('fPlate').value.trim();
+  if (!force && plate.replace(/\s/g, '').length < 6) return;
+  if (!plate || plate === sg.looked) return;
+  sg.looked = plate;
+  let d;
+  try { d = await api('GET', '/api/storage/lookup?plate=' + encodeURIComponent(plate)); } catch (e) { return; }
+  if ($('fPlate').value.trim() !== plate) return;  // пока искали, номер поменяли
+  forget();
+  if (!d || !d.found) return;
+  const put = (id, value) => {
+    if (!value || sg.touched.has(id)) return;
+    $(id).value = value;
+    sg.auto.add(id);
+  };
+  for (const [key, id] of Object.entries(AUTO)) put(id, d[key]);
+  if (d.client_id && !sg.touched.has('fName')) sg.clientId = d.client_id;
+  const sizesFree = !SIZE_FIELDS.some((id) => sg.touched.has(id));
+  if (sizesFree && d.sizes && d.sizes.length) {
+    setSizes(d.sizes);
+    for (const id of SIZE_FIELDS) sg.auto.add(id);
+  } else if (sizesFree && d.diameter) {
+    put('fSize1', d.diameter);
+  }
+  drawWheel();
+  drawPrice();
+  drawKnown(d);
+}
+function drawKnown(d) {
+  const lines = [];
+  const who = [d.name, d.phone].filter(Boolean).join(' · ');
+  if (d.found) {
+    lines.push(h('span', {}, h('b', {}, 'Машина знакомая'), ' — подставили, что помним' +
+      (d.car_title ? ` · ${d.car_title}` : '') + (who ? ` · ${who}` : '')));
+  }
+  const now = (d.history || []).filter((r) => r.stored);
+  for (const r of now) lines.push(h('span', {class: 'sg-now'}, `Сейчас уже лежит комплект №${r.id}: ${r.size} · принят ${r.when}`));
+  const past = (d.history || []).slice(0, 4);
+  if (past.length) {
+    lines.push(h('span', {class: 'sg-past'}, 'Сдавали: ' + past.map((r) =>
+      `${r.when} — ${r.size}${r.brand ? ' ' + r.brand : ''}${r.stored ? '' : ' (выдан)'}`).join('; ')));
+  }
+  $('known').replaceChildren(...lines);
+  $('known').hidden = !lines.length;
+}
+let plateTimer = null;
+$('fPlate').addEventListener('input', () => { clearTimeout(plateTimer); plateTimer = setTimeout(() => lookupPlate(false), 450); });
+$('fPlate').addEventListener('change', () => { clearTimeout(plateTimer); lookupPlate(true); });
 
 // Из наряда: номер, клиент, телефон, водительское, транспорт, диаметр (как старый экран)
 function prefill(p) {
@@ -90,8 +217,14 @@ function prefill(p) {
   $('fName').value = p.name || '';
   $('fPhone').value = p.phone || '';
   $('fVehicle').value = p.vehicle || 'car';
-  if (p.diameter) $('fDiameter').value = p.diameter;
+  if (p.storage_type) $('fType').value = p.storage_type;
+  if (p.wheel_type) $('fWheel').value = p.wheel_type;
+  if (p.sizes && p.sizes.length) setSizes(p.sizes);
+  else if (p.diameter) $('fSize1').value = p.diameter;
   sg.clientId = p.client_id || null;
+  sg.looked = p.plate || '';
+  drawKnown({history: p.history || []});
+  drawWheel();
   sg.orderId = p.order_id || null;
   $('fromOrder').textContent = `Из наряда №${p.order_id} — данные клиента подставлены`;
   $('fromOrder').hidden = !p.order_id;
@@ -104,22 +237,25 @@ function drawWheel() {
   $('fWheel').disabled = !on;
 }
 function drawPrice() {
-  const price = sg.form ? sg.form.prices[$('fDiameter').value] : null;
+  // Цена — по диаметру; разноширокие с разными диаметрами — по большему
+  const ds = [$('fSize1').value, $('fStaggered').checked ? $('fSize2').value : ''].map(diameterOf).filter(Boolean);
+  const price = sg.form && ds.length ? sg.form.prices['R' + Math.max(...ds)] : null;
   $('fPrice').textContent = price ? money(price) : '—';
 }
 $('fType').addEventListener('change', drawWheel);
-$('fDiameter').addEventListener('change', drawPrice);
+for (const id of ['fSize1', 'fSize2']) $(id).addEventListener('input', drawPrice);
 
 function formBody() {
   return {plate: $('fPlate').value, license: $('fLicense').value, name: $('fName').value, phone: $('fPhone').value,
     vehicle: $('fVehicle').value, storage_type: $('fType').value, wheel_type: $('fWheel').value,
-    diameter: $('fDiameter').value, brand: $('fBrand').value, damage: $('fDamage').value, wear: $('fWear').value,
+    sizes: sizesBody(), damage: $('fDamage').value, wear: $('fWear').value,
     comments: $('fComments').value, warehouse_day: $('fWarehouse').value, client_id: sg.clientId};
 }
 
 $('acceptForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!$('fPlate').value.trim()) { toast('Введите номер автомобиля', true); $('fPlate').focus(); return; }
+  if (!$('fSize1').value.trim()) { toast('Впишите размер шин, например 225/45 R17', true); $('fSize1').focus(); return; }
   const check = await act(() => api('POST', '/api/storage/check', formBody()));
   if (check) payWindow(check);
 });
@@ -143,7 +279,7 @@ function payWindow(check) {
   }}, 'Оплатить');
   box('Оплата хранения', [
     h('p', {class: 'sg-sum'}, h('span', {}, 'Сумма к оплате'), h('b', {}, check.price_text)),
-    h('p', {class: 'sg-note'}, `${check.plate} · ${$('fType').value} · ${$('fDiameter').value}`),
+    h('p', {class: 'sg-note'}, `${check.plate} · ${$('fType').value} · ${check.size}`),
     list,
     h('div', {class: 'acts2 sg-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'), pay)]);
 }
@@ -200,7 +336,8 @@ async function loadSets(query, expiring) {
 
 function drawSets() {
   $('rows').replaceChildren(...sg.rows.map((r) => h('tr', {class: r.tone || null, 'aria-selected': String(r.id === sg.selected),
-    title: r.who || null, onclick: () => { sg.selected = r.id; drawSets(); }},
+    title: r.who || null, onclick: () => { sg.selected = r.id; drawSets(); },
+    ondblclick: () => { sg.selected = r.id; reprintWindow(r.id); }},
   h('td', {class: 'num'}, String(r.id)), h('td', {}, h('b', {}, r.plate)), h('td', {}, r.type), h('td', {}, r.diameter),
   h('td', {class: 'sg-brand'}, r.brand), h('td', {class: 'num'}, r.price), h('td', {}, r.accepted),
   h('td', {class: 'sg-until'}, r.until), h('td', {class: 'sg-state'}, r.status), h('td', {}, r.released))));
@@ -248,6 +385,32 @@ $('photoBtn').addEventListener('click', async () => {
         h('span', {class: 'muted'}, `${r.who} · ${r.when}`)))) : null,
     h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть')], 'wide');
   photosWindow();
+});
+
+// «Документы» (02.12.2026): распечатать ещё раз акт приёма, чек, акт выдачи
+async function reprintWindow(id) {
+  const d = await act(() => api('GET', `/api/storage/${id}`));
+  if (!d) return;
+  const go = (what) => async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const res = await act(() => api('POST', `/api/storage/${id}/reprint`, {what}));
+    btn.disabled = false;
+    if (res) toast(res.message);
+  };
+  box(`Документы · комплект №${d.id}`, [
+    kv([['Комплект', d.title], ['Автомобиль', d.plate + (d.who ? ' · ' + d.who : '')],
+      ['Принят', d.accepted], d.released ? ['Выдан', d.released] : null]),
+    h('div', {class: 'sg-stack'},
+      h('button', {type: 'button', class: 'btn accent lg wide', onclick: go('accept')}, 'Акт приёма (2 экз.)'),
+      d.released ? h('button', {type: 'button', class: 'btn accent lg wide', onclick: go('release')}, 'Акт выдачи (2 экз.)') : null,
+      d.order_id ? h('button', {type: 'button', class: 'btn lg wide', onclick: go('receipt')}, 'Чек оплаты хранения') : null,
+      d.label_enabled ? h('button', {type: 'button', class: 'btn lg wide', onclick: () => printLabel(id)}, 'Наклейка') : null,
+      h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))], 'mid');
+}
+$('docsBtn').addEventListener('click', () => {
+  const row = selectedSet('Выберите комплект в списке');
+  if (row) reprintWindow(row.id);
 });
 
 $('labelBtn').addEventListener('click', () => {

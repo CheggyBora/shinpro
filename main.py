@@ -122,6 +122,24 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Копия базы на сервер не запущена: {e}")
 
+    # Ярлык на рабочем столе — под бренд точки или «Заезд» (02.12.2026).
+    # В фоне: PowerShell думает секунду, окно ждать не должно
+    def _shortcut():
+        from config import get_db
+        from services import brand_service
+        session = get_db()
+        try:
+            brand_service.refresh_shortcut(session)
+        except Exception as e:
+            log.warning(f"Ярлык не обновлён: {e}")
+        finally:
+            session.close()
+    try:
+        import threading
+        threading.Thread(target=_shortcut, daemon=True).start()
+    except Exception as e:
+        log.error(f"Ярлык не проверен: {e}")
+
     # Новая версия программы — проверка раз в 3 часа (30.11.2026)
     try:
         from services import updater

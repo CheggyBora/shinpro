@@ -151,8 +151,12 @@ class TireStorageService:
     def accept_storage(self, car_number, driver_license, storage_type, diameter,
                        brand, damage, wear, comments='', wheel_type=None,
                        client_id=None, client_name=None, client_phone=None,
-                       vehicle_type=None):
-        """Принять комплект на хранение."""
+                       vehicle_type=None, sizes=None):
+        """Принять комплект на хранение. sizes — строки размера (services/tire_sizes)."""
+        from services import tire_sizes
+        if sizes:
+            diameter = tire_sizes.max_diameter(sizes) or diameter
+            brand = brand or tire_sizes.brands(sizes)
         try:
             storage = TireStorage(
                 client_id=client_id,
@@ -163,6 +167,7 @@ class TireStorageService:
                 driver_license=driver_license,
                 storage_type=storage_type,
                 diameter=diameter,
+                sizes=tire_sizes.dump(sizes),
                 brand=brand,
                 damage=damage,
                 wear=wear,
@@ -320,8 +325,11 @@ class TireStorageService:
                     or (row.client_id is not None and row.client_id in found['client_ids']))
 
         def fields(row):
+            from services import tire_sizes
+            size = tire_sizes.label(row)
             return dict(texts=[row.client_name, row.brand,
-                               (row.driver_license or '').replace(' ', '')],
+                               (row.driver_license or '').replace(' ', ''),
+                               size, ''.join(ch for ch in size if ch.isdigit())],
                         plates=[row.car_number], phones=[row.client_phone])
 
         rows = self.get_all_stored()
@@ -349,11 +357,12 @@ class TireStorageService:
             self.db.commit()
             self.db.refresh(storage)
 
+            from services import tire_sizes
             from services.audit_service import AuditService
             AuditService(self.db).log(
                 AuditService.STORAGE_RELEASE,
                 f"Выдан комплект №{storage_id} ({storage.car_number}, "
-                f"{storage.storage_type}, {storage.diameter})",
+                f"{storage.storage_type}, {tire_sizes.label(storage)})",
                 entity_type='tire_storage', entity_id=storage_id
             )
 

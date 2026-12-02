@@ -30,6 +30,7 @@
     <form class="card sg-accept" id="acceptForm" autocomplete="off">
       <h2 class="sg-h2">Приём шин на хранение</h2>
       <p class="sg-from" id="fromOrder" hidden></p>
+      <div class="sg-known" id="known" hidden></div>
       <div class="sg-fields">
         <label for="fPlate">Номер автомобиля</label>
         <input class="field sg-plate" id="fPlate" maxlength="15">
@@ -50,11 +51,22 @@
         <select class="field sg-wheel" id="fWheel"></select>
         <span class="sg-gap"></span><span class="sg-gap"></span>
 
-        <label for="fDiameter">Диаметр</label>
-        <select class="field" id="fDiameter"></select>
-        <label for="fBrand">Марка шины</label>
-        <input class="field" id="fBrand" maxlength="100">
-        <span class="sg-gap"></span><span class="sg-gap"></span>
+        <label for="fSize1" id="fSize1Label">Размер шин</label>
+        <input class="field sg-size" id="fSize1" maxlength="20" placeholder="225/45 R17" title="Как на шине: 225/45 R17. Можно слитно — 2254517, или только R17">
+        <label for="fQty1">Штук</label>
+        <input class="field sg-qty" id="fQty1" type="number" min="1" max="12" value="4">
+        <label for="fBrand1">Марка шины</label>
+        <input class="field" id="fBrand1" maxlength="60">
+
+        <span class="sg-gap"></span>
+        <label class="sg-span5 sg-wide"><input type="checkbox" id="fStaggered"> Разноширокие — спереди и сзади разный размер</label>
+
+        <label for="fSize2" class="sg-rear">Зад</label>
+        <input class="field sg-size sg-rear" id="fSize2" maxlength="20" placeholder="275/35 R19">
+        <label for="fQty2" class="sg-rear">Штук</label>
+        <input class="field sg-qty sg-rear" id="fQty2" type="number" min="1" max="12" value="2">
+        <label for="fBrand2" class="sg-rear">Марка шины</label>
+        <input class="field sg-rear" id="fBrand2" maxlength="60" placeholder="как спереди">
 
         <label for="fWear">Износ шины</label>
         <input class="field" id="fWear" maxlength="100">
@@ -84,6 +96,7 @@
         <label class="sg-label" for="query">Номер, телефон, имя, марка</label>
         <input class="field sg-query" id="query" placeholder="Что помните о комплекте или № комплекта">
         <button class="btn" type="submit">Найти</button>
+        <button class="btn" type="button" id="docsBtn">Документы</button>
         <button class="btn" type="button" id="labelBtn">Печать наклейки</button>
         <button class="btn" type="button" id="expiringBtn">Истекает хранение</button>
       </form>

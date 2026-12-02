@@ -125,8 +125,9 @@ def _tone(storage, now):
 
 def _row(storage, now):
     from services.calendar_service import storage_title
+    from services import tire_sizes
     return {'id': storage.id, 'plate': storage.car_number, 'type': storage.storage_type,
-            'diameter': storage.diameter, 'brand': storage.brand or '—', 'price': _rub(storage.price),
+            'diameter': tire_sizes.label(storage) or storage.diameter, 'brand': storage.brand or '—', 'price': _rub(storage.price),
             'accepted': _dt(storage.accepted_date), 'until': _dt(storage.expires_at, '%d.%m.%Y'),
             'status': _status(storage), 'released': _dt(storage.released_date) if storage.released_date else '—',
             'tone': _tone(storage, now), 'stored': storage.status == 'stored',
@@ -209,7 +210,61 @@ def _from_order(db, order_id):
             'phone': format_phone(client.phone) if client and client.phone else '',
             'client_id': client.id if client else None,
             'vehicle': order.vehicle_type if order.vehicle_type in VEHICLE_TYPES else 'car',
-            'diameter': order.wheel_diameter if order.wheel_diameter in DIAMETERS else None}
+            'diameter': order.wheel_diameter if order.wheel_diameter in DIAMETERS else None,
+            **_remembered(db, order.car.license_plate, order.car)}
+
+
+def _remembered(db, plate, car=None):
+    """
+    Что помним о машине для приёмки (02.12.2026): размер шин, тип хранения,
+    диски — с прошлого комплекта или из машины; и прошлые комплекты списком.
+    """
+    from services import tire_sizes
+    rows = db.query(TireStorage).filter(TireStorage.car_number == plate)         .order_by(TireStorage.accepted_date.desc()).limit(10).all()
+    last = rows[0] if rows else None
+    sizes = tire_sizes.load(car.tire_sizes) if car is not None else []
+    if not sizes and last is not None:
+        sizes = tire_sizes.load(last.sizes)
+    history = [{'id': r.id, 'when': _dt(r.accepted_date, '%d.%m.%Y'),
+                'size': tire_sizes.label(r) or '—', 'type': r.storage_type,
+                'brand': r.brand or '', 'stored': r.status == 'stored'} for r in rows]
+    return {'sizes': [{'size': x['size'], 'qty': x.get('qty') or '', 'brand': x.get('brand') or ''}
+                      for x in sizes],
+            'storage_type': last.storage_type if last is not None else None,
+            'wheel_type': last.wheel_type if last is not None else None,
+            'history': history}
+
+
+def lookup(plate):
+    """
+    Вписали номер — что о машине уже известно (02.12.2026): владелец,
+    телефон, водительское, транспорт, размер шин и прошлые комплекты.
+    Ничего не нашли — found: False, форма остаётся как есть.
+    """
+    from models import Car
+    plate = normalize_plate(plate or '')
+    if len(plate) < 4:
+        return {'found': False}
+    db = _db()
+    try:
+        car = db.query(Car).filter(Car.license_plate == plate).first()
+        last = db.query(TireStorage).filter(TireStorage.car_number == plate)             .order_by(TireStorage.accepted_date.desc()).first()
+        if car is None and last is None:
+            return {'found': False, 'plate': plate}
+        client = car.client if car is not None else None
+        name = (client.name if client else None) or (last.client_name if last else None) or ''
+        phone = (client.phone if client else None) or (last.client_phone if last else None) or ''
+        license_ = (client.driver_license if client else None) or (last.driver_license if last else None) or ''
+        vehicle = (car.vehicle_type if car is not None else None) or (last.vehicle_type if last else None)
+        result = {'found': True, 'plate': plate, 'client_id': client.id if client else None,
+                  'name': name, 'phone': format_phone(phone) if phone else '', 'license': license_,
+                  'vehicle': vehicle if vehicle in VEHICLE_TYPES else None,
+                  'car_title': car.title if car is not None else '',
+                  'diameter': car.wheel_diameter if car is not None and car.wheel_diameter in DIAMETERS else None}
+        result.update(_remembered(db, plate, car))
+        return result
+    finally:
+        db.close()
 
 
 def from_order(order_id):
@@ -229,7 +284,17 @@ def _clean(body):
     storage_type = body.get('storage_type') or 'Шины'
     if storage_type not in STORAGE_TYPES:
         raise ApiError('Тип хранения: выберите из списка')
-    diameter = body.get('diameter') or 'R16'
+    from services import tire_sizes
+    # Размер строками (02.12.2026); старый вид формы — один диаметр
+    if body.get('sizes'):
+        try:
+            sizes = tire_sizes.clean(body.get('sizes'))
+        except ValueError as e:
+            raise ApiError(str(e))
+        diameter = tire_sizes.max_diameter(sizes)
+    else:
+        sizes = None
+        diameter = body.get('diameter') or 'R16'
     if diameter not in DIAMETERS:
         raise ApiError('Диаметр: выберите из списка')
     wheel_type = None
@@ -247,8 +312,9 @@ def _clean(body):
     except (TypeError, ValueError):
         client_id = None
     text = lambda key, size: str(body.get(key) or '').strip()[:size]
+    brand = text('brand', 100) or (tire_sizes.brands(sizes) or '')[:100] if sizes else text('brand', 100)
     return {'plate': plate, 'license': text('license', 50), 'storage_type': storage_type,
-            'diameter': diameter, 'wheel_type': wheel_type, 'brand': text('brand', 100),
+            'diameter': diameter, 'sizes': sizes, 'wheel_type': wheel_type, 'brand': brand,
             'damage': text('damage', 500), 'wear': text('wear', 100), 'comments': text('comments', 1000),
             'name': text('name', 200), 'phone': text('phone', 50), 'client_id': client_id,
             'vehicle': body.get('vehicle') if body.get('vehicle') in VEHICLE_TYPES else 'car',
@@ -261,8 +327,10 @@ def check_accept(body):
     data = _clean(body or {})
     db = _db()
     try:
+        from services import tire_sizes
         price = TireStorageService(db).calculate_price(data['diameter'])
         return {'ok': True, 'plate': data['plate'], 'price': int(price), 'price_text': _rub(price),
+                'size': tire_sizes.text(data['sizes']) if data['sizes'] else data['diameter'],
                 'methods': [[k, v] for k, v in METHODS.items()]}
     finally:
         db.close()
@@ -303,7 +371,15 @@ def accept(body):
                 data['plate'], data['license'], data['storage_type'], data['diameter'], data['brand'],
                 data['damage'], data['wear'], data['comments'], data['wheel_type'],
                 client_id=data['client_id'], client_name=data['name'], client_phone=data['phone'],
-                vehicle_type=data['vehicle'])
+                vehicle_type=data['vehicle'], sizes=data['sizes'])
+            # Размер запоминаем за машиной — в следующий раз подставится сам
+            if data['sizes']:
+                from services import tire_sizes
+                car = work_order.car
+                if car is not None:
+                    car.tire_sizes = tire_sizes.dump(data['sizes'])
+                    if not car.wheel_diameter:
+                        car.wheel_diameter = data['diameter']
             # Вписали водительское — запоминаем за клиентом из наряда
             if data['license'] and data['client_id']:
                 client = db.query(Client).filter(Client.id == data['client_id']).first()
@@ -542,6 +618,8 @@ def details(storage_id):
         order = storage.work_order
         return {'id': storage.id, 'plate': storage.car_number, 'title': storage_title(storage),
                 'who': _who(storage), 'price_text': _rub(storage.price), 'stored': storage.status == 'stored',
+                'accepted': _dt(storage.accepted_date),
+                'released': _dt(storage.released_date) if storage.released_date else None,
                 'order_id': storage.work_order_id,
                 'method_title': METHODS.get(order.payment_method, order.payment_title) if order else None,
                 'call_day': (as_naive(get_moscow_time()) + timedelta(days=1)).date().isoformat(),
@@ -632,6 +710,47 @@ def print_release(storage_id):
         printed = _print(path)
         return {'ok': True, 'printed': printed, 'path': path,
                 'message': f'Комплект №{storage.id}: акт выдачи (2 экз.) ' +
+                           ('отправлен на печать' if printed else f'сохранён: {path}')}
+    finally:
+        db.close()
+
+
+def reprint(storage_id, what):
+    """
+    Распечатать ещё раз (решение владельца 02.12.2026): акт приёма, чек
+    оплаты хранения или акт выдачи — для любого комплекта из списка.
+    """
+    from services import OrderService
+    from services.print_service import PrintService
+    db = _db()
+    try:
+        storage = _set(db, storage_id)
+        try:
+            if what == 'accept':
+                _acts().print_receipt(None, storage, copies=2)
+                path, title = f'receipts/storage_{storage.id}.pdf', 'акт приёма (2 экз.)'
+            elif what == 'release':
+                if storage.status != 'released' or storage.released_date is None:
+                    raise ApiError('Комплект ещё не выдан — акта выдачи нет')
+                _acts().print_release_receipt(None, storage, copies=2)
+                path, title = f'receipts/release_{storage.id}.pdf', 'акт выдачи (2 экз.)'
+            elif what == 'receipt':
+                order = storage.work_order
+                if order is None:
+                    raise ApiError('У этого комплекта нет наряда оплаты — чек не собрать')
+                path = PrintService().generate_receipt(
+                    order, OrderService(db).get_order_items(order.id), float(order.total_amount or storage.price))
+                title = 'чек оплаты'
+            else:
+                raise ApiError('Что печатать: акт приёма, чек или акт выдачи')
+        except ApiError:
+            raise
+        except Exception as e:
+            db.rollback()
+            raise ApiError(f'Не удалось собрать документ: {e}')
+        printed = _print(path)
+        return {'ok': True, 'printed': printed, 'path': path,
+                'message': f'Комплект №{storage.id}: {title} ' +
                            ('отправлен на печать' if printed else f'сохранён: {path}')}
     finally:
         db.close()
@@ -772,6 +891,7 @@ ROUTES = [
     ('GET', ('api', 'storage'), lambda p, b, q: sets(q.get('q', ''), q.get('expiring') == '1')),
     ('GET', ('api', 'storage', 'form'), lambda p, b, q: form(q.get('order'))),
     ('GET', ('api', 'storage', 'order', '{id}'), lambda p, b, q: from_order(p[3])),
+    ('GET', ('api', 'storage', 'lookup'), lambda p, b, q: lookup(q.get('plate', ''))),
     ('POST', ('api', 'storage', 'check'), lambda p, b, q: check_accept(b)),
     ('POST', ('api', 'storage', 'accept'), lambda p, b, q: accept(b)),
     ('GET', ('api', 'storage', 'transit'), lambda p, b, q: transit(q.get('mode'))),
@@ -782,6 +902,7 @@ ROUTES = [
     ('POST', ('api', 'storage', '{id}', 'release'), lambda p, b, q: release(p[2])),
     ('POST', ('api', 'storage', '{id}', 'release-act'), lambda p, b, q: print_release(p[2])),
     ('POST', ('api', 'storage', '{id}', 'label'), lambda p, b, q: label(p[2])),
+    ('POST', ('api', 'storage', '{id}', 'reprint'), lambda p, b, q: reprint(p[2], (b or {}).get('what'))),
     ('POST', ('api', 'storage', '{id}', 'call'), lambda p, b, q: call(
         p[2], b.get('day'), b.get('time'), b.get('why'))),
 ]

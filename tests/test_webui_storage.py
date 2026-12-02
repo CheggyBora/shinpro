@@ -97,6 +97,10 @@ def q(text):
 print('=== Страница и меню ===')
 page = urllib.request.urlopen(base + '/storage').read().decode('utf-8')
 check('страница «Хранение шин» отдаётся', '<title>Хранение шин' in page and 'Выдача с хранения' in page)
+# Значок окна: без него в панели задач у окна Edge — глобус (02.12.2026)
+icon = urllib.request.urlopen(base + '/favicon.ico')
+check('значок окна — значок программы', 'rel="icon" href="/favicon.ico"' in page
+      and icon.headers['Content-Type'] == 'image/x-icon' and icon.read()[:4] == b'\x00\x00\x01\x00')
 code, nav = call('GET', '/api/pages')
 check('в меню — новый вид, только шиномонтаж', any(s['title'] == 'Хранение шин' and s['path'] == '/storage'
                                                    and s['tire_only'] for s in nav['sections']), str(nav)[:200])
@@ -323,6 +327,71 @@ db.close()
 
 page = urllib.request.urlopen(base + '/storage').read().decode('utf-8')
 check('на странице кнопка «Фото при сдаче»', 'id="photoBtn"' in page)
+
+print('\n=== Размер шин и подстановка по номеру (02.12.2026) ===')
+from services import tire_sizes
+check('размер: как ни впиши — «225/45 R17»', [tire_sizes.parse(x)['size'] for x in
+      ('2254517', '225/45r17', '225 45 17', '225/45 ZR17')] == ['225/45 R17'] * 4)
+check('только диаметр и грузовые', tire_sizes.parse('р16с') == {'size': 'R16C', 'd': 'R16'}
+      and tire_sizes.parse('17')['size'] == 'R17')
+for bad in ('225/45 R30', '99/45 R17', 'абв'):
+    try:
+        tire_sizes.parse(bad)
+        check(f'«{bad}» — отказ', False)
+    except ValueError:
+        check(f'«{bad}» — отказ понятным текстом', True)
+code, res = call('POST', '/api/storage/check', {'plate': 'в222вв77', 'sizes': [{'size': ''}]})
+check('без размера — «Впишите размер»', code == 400 and 'размер' in res['error'], str(res))
+code, res = call('POST', '/api/storage/check', {'plate': 'в222вв77', 'sizes': [
+    {'size': '2454019', 'qty': 2, 'brand': 'Michelin'}, {'size': '275/30 R21', 'qty': 2, 'brand': 'Michelin'}]})
+check('разноширокие R19 + R21 — цена по большему', code == 200 and res['price'] == 8000
+      and res['size'] == '245/40 R19 ×2 + 275/30 R21 ×2', str(res))
+code, res = call('POST', '/api/storage/accept', {'plate': 'в222вв77', 'method': 'cash', 'name': 'Олег',
+    'phone': '+7 916 000-11-22', 'license': '77 ВВ 000111', 'storage_type': 'Шины с дисками', 'wheel_type': 'Литые',
+    'sizes': [{'size': '2454019', 'qty': 2, 'brand': 'Michelin'}, {'size': '2753520', 'qty': 2, 'brand': 'Pirelli'}]})
+check('разноширокий принят', code == 200, str(res))
+STAG = res['id']
+db = SessionLocal()
+row = db.get(TireStorage, STAG)
+check('комплект: две строки, диаметр больший, марки обе', row.diameter == 'R20'
+      and tire_sizes.label(row) == '245/40 R19 ×2 Michelin + 275/35 R20 ×2 Pirelli'
+      and row.brand == 'Michelin / Pirelli', f'{row.diameter} {tire_sizes.label(row)} {row.brand}')
+from models import Car
+car = db.query(Car).filter(Car.license_plate == 'В222ВВ77').first()
+check('размер запомнен за машиной', car is not None and len(tire_sizes.load(car.tire_sizes)) == 2)
+from services.calendar_service import storage_title
+check('название комплекта — с размером (Telegram, окна)', '245/40 R19 ×2' in storage_title(row), storage_title(row))
+db.close()
+code, res = call('GET', '/api/storage?q=' + urllib.parse.quote('275/35'))
+check('поиск по размеру находит', code == 200 and [r['id'] for r in res['sets']] == [STAG]
+      and res['sets'][0]['diameter'].startswith('245/40 R19'), str(res)[:300])
+code, d = call('GET', '/api/storage/lookup?plate=' + urllib.parse.quote('b222bb77'))
+check('номер вписали — подставляется: клиент, телефон, водительское', code == 200 and d['found']
+      and d['name'] == 'Олег' and d['phone'] == '+7 (916) 000-11-22' and d['license'] == '77 ВВ 000111', str(d))
+check('… размер обе оси со штуками, тип хранения и диски', [x['size'] for x in d['sizes']] == ['245/40 R19', '275/35 R20']
+      and d['sizes'][0]['qty'] == 2 and d['storage_type'] == 'Шины с дисками' and d['wheel_type'] == 'Литые', str(d))
+check('… и прошлые комплекты: лежит сейчас', d['history'] and d['history'][0]['id'] == STAG and d['history'][0]['stored'])
+code, d = call('GET', '/api/storage/lookup?plate=' + urllib.parse.quote('а111аа77'))
+check('машина из нарядов: владелец из карточки клиента', d['found'] and d['client_id'] == ANNA_ID
+      and d['name'] == 'Анна Семёнова', str(d))
+code, d = call('GET', '/api/storage/lookup?plate=' + urllib.parse.quote('х999хх99'))
+check('незнакомый номер — ничего не подставляем', code == 200 and d['found'] is False, str(d))
+page = urllib.request.urlopen(base + '/storage').read().decode('utf-8')
+check('на форме размер, штуки, «Разноширокие»', all(x in page for x in ('id="fSize1"', 'id="fQty1"', 'id="fStaggered"', 'id="fSize2"')))
+
+print('\n=== Документы ещё раз (02.12.2026) ===')
+code, res = call('POST', f'/api/storage/{STAG}/reprint', {'what': 'accept'})
+check('акт приёма — ещё раз', code == 200 and os.path.exists(res['path']) and 'акт приёма' in res['message'], str(res))
+code, res = call('POST', f'/api/storage/{STAG}/reprint', {'what': 'receipt'})
+check('чек оплаты хранения — ещё раз', code == 200 and os.path.exists(res['path']), str(res))
+code, res = call('POST', f'/api/storage/{STAG}/reprint', {'what': 'release'})
+check('не выдан — акта выдачи нет', code == 400 and 'не выдан' in res['error'], str(res))
+code, res = call('POST', f'/api/storage/{STAG}/release', {})
+code, res = call('POST', f'/api/storage/{STAG}/reprint', {'what': 'release'})
+check('выдан — акт выдачи ещё раз', code == 200 and os.path.exists(res['path']) and 'акт выдачи' in res['message'], str(res))
+code, d = call('GET', f'/api/storage/{STAG}')
+check('окно «Документы»: когда принят и выдан', d.get('accepted') and d.get('released'), str(d))
+check('на странице кнопка «Документы»', 'id="docsBtn"' in page)
 
 server.stop()
 finish()

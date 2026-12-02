@@ -974,6 +974,18 @@ class SyncService:
             self.db.rollback()
             log.warning(f"Бот организации не принят: {e}")
 
+    def _adopt_brand(self, info):
+        """Свой бренд партнёра (02.12.2026): значок окна и ярлык из логотипа."""
+        if not isinstance(info, dict):
+            return
+        from services import brand_service
+        try:
+            if brand_service.adopt(self.db, info, lambda: self._call('GET', '/sync/brand-logo', raw=True)):
+                brand_service.refresh_shortcut(self.db)
+        except Exception as e:
+            self.db.rollback()
+            log.warning(f"Свой бренд не принят: {e}")
+
     def _adopt_call_usage(self, calls):
         """Сколько входов по звонку за месяц — для строки у ключа flashcall."""
         if not isinstance(calls, dict) or 'count' not in calls:
@@ -1212,6 +1224,7 @@ class SyncService:
         self._adopt_org_bot(pushed)
         self._adopt_staff_reports(pushed.get('staff_reports'))
         self._adopt_plan(pushed.get('plan'))
+        self._adopt_brand(pushed.get('brand'))
         self._adopt_call_usage(pushed.get('calls'))
 
         requests = self._call('GET', '/sync/storage-requests')

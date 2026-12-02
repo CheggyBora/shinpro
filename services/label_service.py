@@ -156,8 +156,10 @@ class LabelService:
         details = []
         if storage.storage_type:
             details.append(storage.storage_type)
-        if storage.diameter:
-            details.append(storage.diameter)
+        from services import tire_sizes
+        size = tire_sizes.label(storage)
+        if size:
+            details.append(size)
         if storage.wheel_type:
             details.append(storage.wheel_type)
 

@@ -2861,6 +2861,10 @@ function drawCustomers(data) {
         }).join('') + '</select>')
       + (account.is_home ? '' : '<label style="font-size:13px"><input type="checkbox" data-own="' + account.id + '"'
         + (account.tariff.is_own ? ' checked' : '') + '> свой, без оплаты</label>')
+      // Свой бренд в программе (02.12.2026): значок и ярлык из их логотипа
+      + (account.is_home ? '' : '<label style="font-size:13px" title="Значок окна и ярлык программы — из логотипа заказчика, название — их">'
+        + '<input type="checkbox" data-brand="' + account.id + '"' + (account.tariff.own_brand ? ' checked' : '') + '> свой бренд'
+        + (account.tariff.own_brand && !account.tariff.has_logo ? ' <span class="tag warn">нет логотипа</span>' : '') + '</label>')
       + (account.tariff.is_own ? '' : '<button class="chip" type="button" data-price="' + account.id + '">Своя цена</button>'
         + '<select data-extra="' + account.id + '"><option value="">+ функция сверх тарифа…</option>'
         + data.catalog.features.filter(function (f) { return account.tariff.features.indexOf(f.key) < 0; })
@@ -2942,6 +2946,13 @@ function drawCustomers(data) {
     select.addEventListener('change', function () {
       api('/platform/accounts/' + select.getAttribute('data-setplan') + '/plan', { method: 'POST',
           body: { plan_id: Number(select.value) } })
+        .then(loadCustomers).catch(function (e) { fail(e.message); loadCustomers(); });
+    });
+  });
+  [].slice.call($('view').querySelectorAll('[data-brand]')).forEach(function (box) {
+    box.addEventListener('change', function () {
+      api('/platform/accounts/' + box.getAttribute('data-brand') + '/terms', { method: 'POST',
+          body: { own_brand: box.checked } })
         .then(loadCustomers).catch(function (e) { fail(e.message); loadCustomers(); });
     });
   });

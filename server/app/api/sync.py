@@ -342,6 +342,10 @@ class PushOut(BaseModel):
     org_bot: dict = {}
     telegram_people: List[dict] = []
 
+    # Свой бренд в программе (02.12.2026): {'own', 'name', 'logo': версия}.
+    # Выключен — {'own': False}: программа вернёт значок «Заезда»
+    brand: dict = {}
+
 
 # ----------------------------------------------------------------------
 # Что цех забирает вниз
@@ -827,12 +831,33 @@ def push(payload: PushIn, db: Session = Depends(get_db),
         result.calls = callcheck.usage(db, shop.account_id)
     from app.models import Account
     account = db.get(Account, shop.account_id) if shop.account_id else None
+    result.brand = _brand_for_shop(db, account)
     if account is not None and account.telegram_bot_token:
         from app.services import telegram
         result.org_bot = {'username': account.telegram_bot_username or '',
                           'token': account.telegram_bot_token}
         result.telegram_people = telegram.people(db, account)
     return result
+
+
+def _brand_for_shop(db, account):
+    """Свой бренд партнёра для программы цеха: название и версия логотипа."""
+    if account is None or not account.own_brand:
+        return {'own': False}
+    from app.services import branding
+    return {'own': True, 'name': branding.brand_name(db, account),
+            'logo': account.logo_at.strftime('%Y%m%d%H%M%S') if account.logo and account.logo_at else ''}
+
+
+@router.get('/brand-logo', summary='Логотип организации — для значка программы')
+def brand_logo(db: Session = Depends(get_db), shop: Shop = Mine):
+    from fastapi.responses import Response
+    from app.models import Account
+    account = db.get(Account, shop.account_id) if shop.account_id else None
+    if account is None or not account.own_brand or not account.logo:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail='Логотипа нет')
+    return Response(account.logo, media_type=account.logo_type or 'image/png',
+                    headers={'Cache-Control': 'private, max-age=3600'})
 
 
 def _plan_for_shop(db, shop):

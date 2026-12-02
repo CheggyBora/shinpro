@@ -117,6 +117,7 @@ class PlanPick(BaseModel):
 
 class TermsIn(BaseModel):
     is_own: Optional[bool] = None
+    own_brand: Optional[bool] = None
     price_override: Optional[int] = None
     clear_price: bool = False
     extras: Optional[dict] = None
@@ -279,7 +280,7 @@ def account_terms(account_id: int, payload: TermsIn, staff: StaffUser = Depends(
     account = _account(db, account_id)
     try:
         plans.set_terms(db, account, is_own=payload.is_own, price_override=payload.price_override,
-                        clear_price=payload.clear_price, extras=payload.extras)
+                        clear_price=payload.clear_price, extras=payload.extras, own_brand=payload.own_brand)
     except plans.PlanError as e:
         raise _plan_bad(e)
     return onboarding.account_out(db, account)

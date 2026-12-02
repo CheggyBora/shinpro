@@ -654,8 +654,9 @@ def _later(previous):
 
 
 def storage_title(storage):
+    from services import tire_sizes
     parts = [storage.storage_type or 'Комплект']
-    for value in (storage.diameter, storage.brand):
+    for value in (tire_sizes.label(storage), storage.brand):
         if value:
             parts.append(value)
     if storage.wheel_type:

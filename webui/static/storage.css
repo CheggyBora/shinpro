@@ -114,3 +114,15 @@ body{overflow:hidden}
 .sg-shot .muted { font-size: 12px; }
 .sg-shot-big { display: block; width: 100%; max-height: 62vh; object-fit: contain; background: #0f172a; border-radius: 12px; }
 .sg-shot .sg-mark.none { color: var(--muted, #64748b); font-weight: 500; }
+
+/* Размер шин (02.12.2026): «Штук» узкое, разноширокие — вторая строка «Зад» */
+.sg-fields .sg-qty{width:80px}
+.sg-fields .sg-size{font-weight:700}
+.sg-fields .sg-wide{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);white-space:normal;cursor:pointer}
+.sg-fields .sg-wide input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.sg-fields .sg-rear[hidden]{display:none}
+/* Машина знакомая: что подставили и прошлые комплекты */
+.sg-known{margin:-4px 0 0;padding:10px 12px;border-radius:10px;background:var(--sub);border:1px solid var(--line);font-size:13px;display:flex;flex-direction:column;gap:4px}
+.sg-known b{font-weight:700}
+.sg-known .sg-past{color:var(--muted)}
+.sg-known .sg-now{color:var(--warn-text);font-weight:600}

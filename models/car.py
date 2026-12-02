@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from config import Base
 
@@ -24,6 +24,9 @@ class Car(Base):
     # Класс для прайса мойки: седан, кроссовер, джип, минивэн.
     # Спрашиваем один раз и запоминаем
     wash_class = Column(String(16), nullable=True)
+    # Размер шин, что сдавали на хранение (02.12.2026): в следующий раз
+    # подставится сам. JSON, как TireStorage.sizes
+    tire_sizes = Column(Text, nullable=True)
 
     # Марка и модель (решение владельца 02.12.2026): по желанию. Добавили —
     # марка обязательна, модель нет: «BMW» можно, «BMW X6» тоже

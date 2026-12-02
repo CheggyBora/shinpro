@@ -91,6 +91,10 @@ class Account(Base):
     logo = Column(LargeBinary, nullable=True)
     logo_type = Column(String(32), nullable=True)
     logo_at = Column(DateTime, nullable=True)
+    # Свой бренд в программе цеха (решение владельца 02.12.2026): значок
+    # окна и ярлык — из логотипа, название — их. Включает только владелец
+    # «Заезда» в админке; выключено — у программы значок «Заезда»
+    own_brand = Column(Boolean, nullable=False, default=False, server_default='0')
 
     # --- Тариф и баланс (решение владельца 30.11.2026) --------------------
     #

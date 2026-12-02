@@ -79,6 +79,7 @@ TESTS = [
     ('Раздельная оплата: наличные + карта', 'test_split_payment.py'),
     ('Свои способы оплаты: комиссия, номер операции, отчёты', 'test_payment_methods.py'),
     ('Справочник марок и моделей', 'test_car_catalog.py'),
+    ('Свой бренд партнёра: значок и название', 'test_own_brand.py'),
     ('Настройки на новой точке: сохраняются сразу', 'test_settings_fresh.py'),
     ('Обмен не падает от длинных строк', 'test_sync_long_values.py'),
     ('Разделы задач и Telegram по разделам', 'test_task_sections.py'),
