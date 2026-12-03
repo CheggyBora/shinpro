@@ -249,6 +249,17 @@ def pending(db, shop):
         Arrival.created_at >= edge).order_by(Arrival.created_at).all()
 
 
+def fresh(db, shop_id, after):
+    """Ждущие машины, если среди них есть новее after: цех узнаёт о ней сразу."""
+    edge = shop_now() - timedelta(hours=WAIT_HOURS)
+    rows = db.query(Arrival.id, Arrival.plate).filter(
+        Arrival.shop_id == shop_id, Arrival.done_at.is_(None),
+        Arrival.created_at >= edge).order_by(Arrival.id).all()
+    if not rows or rows[-1][0] <= after:
+        return []
+    return [{'id': row[0], 'plate': row[1]} for row in rows]
+
+
 def to_dict(arrival):
     return {
         'id': arrival.id,

@@ -427,9 +427,9 @@ input[type="tel"]:focus { outline: none; border-color: var(--brand); }
     <button type="button" id="doLogin" style="margin-top:12px">Войти</button>
     <p class="note bad" id="loginError" hidden></p>
   </div>
-  <p class="note">ПИН мастеру ставит администратор в программе: «Настройки» → «Сотрудники» →
-    мастер. Забыли — там же новый.</p>
-  <button type="button" class="link-btn" id="skipLogin">Пока без входа — только фото</button>
+  <p class="note bad" id="whoNoPin" hidden></p>
+  <p class="note">ПИН задаёт администратор в программе: «Настройки» → «Сотрудники».
+    Забыли — там же новый.</p>
 </section>
 
 <!-- Мои машины -->
@@ -623,6 +623,8 @@ input[type="tel"]:focus { outline: none; border-color: var(--brand); }
     <button type="button" data-dirs="tire,wash" aria-pressed="false">Оба</button>
   </div>
   <button type="button" id="arrCreate" style="margin-top:16px" disabled>Создать наряд</button>
+  <p class="note">Клиента, пост и услуги можно выбрать прямо здесь — попросите администратора включить вам
+    «Наряды»: «Настройки» → «Сотрудники».</p>
   <label class="retake">
     <input type="file" accept="image/*" capture="environment" data-arrival>
     Переснять
@@ -742,7 +744,6 @@ input[type="tel"]:focus { outline: none; border-color: var(--brand); }
 'use strict';
 
 var KEY = 'tire-master-key';
-var SKIP = 'tire-master-skip';
 var VIDEO_SECONDS = 60;
 var CHIPS = ['Грыжа на боковине', 'Износ ниже нормы', 'Порез', 'Диск погнут',
              'Балансировка на стенде', 'Готово'];
@@ -766,7 +767,7 @@ function show(name, back) {
   $('logoutBtn').hidden = !(inside && tabbed);
   drawPlaces(tabbed || name === 'screenWho');
   // Вкладки: «Заработок» — если владелец открыл, «Партнёры» — кто согласует,
-  // «Хранение» — если цех включил фото колёс (и без входа тоже)
+  // «Хранение» — если цех включил фото колёс
   var earnOn = !!(inside && state.me.salary_visible);
   var partnersOn = !!(inside && state.me.partners);
   var storageOn = !!(state.me && state.me.storage_photo);
@@ -800,7 +801,7 @@ function drawPlaces(on) {
     button.addEventListener('click', function () {
       if (button.getAttribute('aria-pressed') === 'true') return;
       api('/m/place', { method: 'POST', json: { id: Number(button.getAttribute('data-p')) } }).then(function (data) {
-        try { localStorage.setItem(KEY, data.key); localStorage.removeItem(SKIP); } catch (e) {}
+        try { localStorage.setItem(KEY, data.key); } catch (e) {}
         // С чистого листа: машины, право и вход у другой точки свои
         location.replace('/m');
       }).catch(function (e) { alert(e.message); });
@@ -820,6 +821,7 @@ function money(value) {
 
 function timeText(iso) { return iso ? String(iso).slice(11, 16) : ''; }
 
+var NEED_LOGIN = 'Войдите под своим именем и ПИН';
 function api(path, options) {
   options = options || {};
   options.headers = options.headers || {};
@@ -837,6 +839,8 @@ function api(path, options) {
         try { localStorage.removeItem(KEY); } catch (e) {}
         state.key = null;
       }
+      // ПИН сняли, пока человек работал, — снова «Кто вы?»
+      if (data.detail === NEED_LOGIN) start();
       var error = new Error(data.detail || 'Не получилось');
       error.status = answer.status;
       throw error;
@@ -864,7 +868,7 @@ $('doConnect').addEventListener('click', function () {
     });
   }).then(function (data) {
     state.key = data.key;
-    try { localStorage.setItem(KEY, data.key); localStorage.removeItem(SKIP); } catch (e) {}
+    try { localStorage.setItem(KEY, data.key); } catch (e) {}
     // Ключ одноразовый — из адреса и истории его убираем
     history.replaceState(null, '', '/m');
     show('screenHome');
@@ -884,12 +888,8 @@ function start() {
   api('/m/me').then(function (me) {
     state.me = me;
     $('title').textContent = me.shop || 'Кабинет мастера';
-    var skipped = false;
-    try { skipped = localStorage.getItem(SKIP) === '1'; } catch (e) {}
-    // Входить есть кем — когда приёмщик поставил ПИН хоть одному мастеру.
-    // Старая программа цеха ПИН не шлёт: тогда всё как раньше, без входа
-    var canLogin = me.employees.some(function (person) { return person.has_pin; });
-    if (!me.employee && canLogin && !skipped) return drawWho();
+    // Без ПИН в телефоне не работают (решение владельца 03.12.2026)
+    if (!me.employee) return drawWho();
     loadCars();
   }).catch(function (e) {
     if (e.status === 401) return showStranger();
@@ -899,6 +899,7 @@ function start() {
 
 function drawWho() {
   state.picked = null;
+  $('whoNoPin').hidden = true;
   $('who').textContent = 'Кто вы?';
   $('whoSalary').hidden = !state.me.salary_visible;
   $('pinCard').hidden = true;
@@ -908,6 +909,7 @@ function drawWho() {
   }).join('');
   [].slice.call($('people').querySelectorAll('button')).forEach(function (button) {
     button.addEventListener('click', function () {
+      if (button.className === 'nopin') return askPin(button.getAttribute('data-id'));
       [].slice.call($('people').querySelectorAll('button')).forEach(function (other) {
         other.setAttribute('aria-pressed', String(other === button));
       });
@@ -922,6 +924,18 @@ function drawWho() {
   show('screenWho');
 }
 
+// ПИН могли задать только что — спрашиваем заново
+function askPin(id) {
+  api('/m/me').then(function (me) {
+    state.me = me;
+    drawWho();
+    var button = $('people').querySelector('[data-id="' + id + '"]');
+    if (button && button.className !== 'nopin') return button.click();
+    $('whoNoPin').textContent = (button ? button.textContent + ': ' : '') + 'ПИН ещё не задан, без него войти нельзя';
+    $('whoNoPin').hidden = false;
+  }).catch(function (e) { alert(e.message); });
+}
+
 function doLogin() {
   var pin = $('pin').value.replace(/\D/g, '');
   if (!state.picked || pin.length !== 4) return;
@@ -929,7 +943,7 @@ function doLogin() {
   api('/m/login', { method: 'POST', json: { employee_local_id: state.picked, pin: pin } })
     .then(function (me) {
       state.me = me;
-      try { localStorage.removeItem(SKIP); } catch (e) {}
+      try { } catch (e) {}
       $('doLogin').disabled = false;
       loadCars();
     }).catch(function (e) {
@@ -942,10 +956,6 @@ function doLogin() {
 
 $('doLogin').addEventListener('click', doLogin);
 $('pin').addEventListener('input', function () { if ($('pin').value.length === 4) doLogin(); });
-$('skipLogin').addEventListener('click', function () {
-  try { localStorage.setItem(SKIP, '1'); } catch (e) {}
-  loadCars();
-});
 $('logoutBtn').addEventListener('click', function () {
   if (!confirm('Выйти? Телефон останется подключённым к цеху.')) return;
   api('/m/logout', { method: 'POST' }).then(start).catch(start);
@@ -998,8 +1008,7 @@ function loadCars(quiet) {
     $('newPlate').hidden = !canOrders();
     $('newPlate').className = $('newCar').hidden ? '' : 'ghost';
     $('newPlate').textContent = $('newCar').hidden ? 'Новая машина' : 'Вписать номер без фото';
-    var canLogin = state.me && state.me.employees.some(function (person) { return person.has_pin; });
-    $('who').textContent = data.name ? data.name : (canLogin ? 'Без входа — только фото' : '');
+    $('who').textContent = data.name || '';
 
     var mine = data.cars.filter(function (car) { return car.mine; });
     var others = data.cars.filter(function (car) { return !car.mine; });

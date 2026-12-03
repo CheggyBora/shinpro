@@ -291,11 +291,20 @@ def phone_pin(employee_id, value):
     from services import EmployeeService
 
     def run(db):
+        from services import tariff
         emp = _employee(db, employee_id)
+        first = not emp.phone_pin_hash
         EmployeeService(db).set_phone_pin(emp.id, value or '', CHECKED)
+        if not emp.phone_pin_hash:
+            _changed()
+            return {'ok': True, 'message': f'ПИН снят: {emp.title}'}
+        # Первый ПИН сразу включает наряды: вторую галочку не находили (03.12.2026)
+        if first and not emp.can_orders and tariff.allowed(db, 'master'):
+            emp.can_orders = True
+            db.commit()
         _changed()
-        done = 'ПИН задан' if str(value or '').strip() else 'ПИН снят'
-        return {'ok': True, 'message': f'{done}: {emp.title}. На телефоне заработает после ближайшего обмена — через минуту-две.'}
+        tail = ' Наряды с телефона включены.' if emp.can_orders else ''
+        return {'ok': True, 'message': f'ПИН задан: {emp.title}.{tail} На телефоне заработает через минуту.'}
     return _run(run)
 
 

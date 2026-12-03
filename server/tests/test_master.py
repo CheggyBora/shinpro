@@ -162,11 +162,10 @@ with TestClient(app) as http:
     check('пока не вошёл', me['employee'] is None)
     check('заработок выключен, пока владелец не включил', me['salary_visible'] is False)
 
-    cars = phone.get('/m/cars').json()['cars']
-    check('без входа «моих» нет, но машины видны и фото слать можно',
-          len(cars) == 2 and not any(car['mine'] for car in cars), str(cars)[:200])
+    cars = phone.get('/m/cars')
+    check('без ПИН машины не видны', cars.status_code == 403 and 'ПИН' in cars.text, cars.text)
     refused = phone.post('/m/order/101/start')
-    check('без входа «Начал» не нажать', refused.status_code == 400, refused.text)
+    check('без входа «Начал» не нажать', refused.status_code == 403, refused.text)
 
     bad = phone.post('/m/login', json={'employee_local_id': 1, 'pin': '1111'})
     check('чужой ПИН не пускает', bad.status_code == 400 and 'Неверный' in bad.text, bad.text)
@@ -233,7 +232,7 @@ with TestClient(app) as http:
     link2 = http.post('/sync/master-link', headers=KEY).json()['link']
     stranger.post('/m/connect', json={'link': link2})
     foreign = stranger.post(f"/m/video/part?upload={start['upload']}&offset=0", content=b'x')
-    check('чужой телефон чужую загрузку не продолжит', foreign.status_code in (400, 401), foreign.text)
+    check('чужой телефон чужую загрузку не продолжит', foreign.status_code in (400, 401, 403), foreign.text)
 
     offset, step = 0, start['part_bytes']
     while offset < len(video):

@@ -291,14 +291,16 @@ ever_seen = False
 
 
 def ping(page):
-    """Страница жива; заодно — вышла ли новая версия: полоска «Обновить» появляется сама."""
+    """Страница жива; заодно — новая версия («Обновить» появляется сама) и машина с телефона."""
     from services import updater
+    from webui import orders_api
     page_seen(page)
+    answer = {'ok': True, 'car': orders_api.waiting_car()}
     if not updater.is_frozen():
-        return {'ok': True}
+        return answer
     db = api._db()
     try:
-        return {'ok': True, 'update': updater.banner(db)}
+        return {**answer, 'update': updater.banner(db)}
     finally:
         db.close()
 

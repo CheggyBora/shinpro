@@ -113,6 +113,8 @@ with TestClient(app) as http:
     link = http.post('/sync/master-link', headers=KEY).json()['link']
     phone = TestClient(app)
     check('телефон подключён', phone.post('/m/connect', json={'link': link}).status_code == 200)
+    from phone_login import sign_in
+    sign_in()
 
     print('\n=== Выключено ===')
     me = phone.get('/m/me').json()

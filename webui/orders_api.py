@@ -553,8 +553,18 @@ def _arrival_done(arrival_id, order_id=None):
     threading.Thread(target=worker, daemon=True).start()
 
 
+def waiting_car():
+    """Машина с телефона, которую ещё не открывали: о ней говорит любой раздел."""
+    from services import phone_desk
+    for key, plate in sorted(phone_desk.waiting().items()):
+        if key not in _SEEN:
+            return {'id': key, 'plate': plate}
+    return None
+
+
 def arrivals():
-    """Новые машины с телефона — страница спрашивает сама раз в полминуты."""
+    """Новые машины с телефона — страница спрашивает, как только о них узнали."""
+    from services import phone_desk
     from services.sync_service import SyncService
     from services.arrival_service import ArrivalService
     from services.shift_service import ShiftService
@@ -564,6 +574,7 @@ def arrivals():
             if not SyncService(db).is_enabled() or ShiftService(db).get_current_shift() is None:
                 return {'arrivals': []}
             found = ArrivalService(db).pending()
+            phone_desk.set_waiting(found)
         except Exception as e:
             db.rollback()
             log.warning(f'Машины с телефона не получены: {e}')

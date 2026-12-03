@@ -6,8 +6,11 @@ docs/phone_orders.md).
 забирает её сразу: он не опрашивает сервер по расписанию, а ждёт ответа
 на открытый запрос. Что именно сделать с нарядом, знает webui/phone_api.py.
 
+Тем же запросом приходит и «машина с телефона», которую оформит приёмщик:
+раньше её искали, только пока открыт раздел «Наряды».
+
 Работает, только когда это кому-то нужно: есть сотрудник с правом «Наряды
-с телефона». Нет такого — сервер не дёргаем вовсе.
+с телефона» или включён наряд по фото. Иначе сервер не дёргаем вовсе.
 """
 import threading
 import time
@@ -21,6 +24,25 @@ IDLE_SECONDS = 20
 RETRY_SECONDS = 10
 # Сколько ответов помнить: сервер мог не получить ответ и прислать снова
 KEEP = 200
+
+
+_waiting = {}      # машины с телефона, ждущие приёмщика: id → номер
+
+
+def waiting():
+    return dict(_waiting)
+
+
+def set_waiting(rows):
+    _waiting.clear()
+    _waiting.update({int(r['id']): r.get('plate') or '' for r in rows})
+
+
+def arrivals_wanted(db):
+    """Машины с телефона цеху нужны: обмен включён и наряд по фото тоже."""
+    from services import directions
+    from services.sync_service import SyncService
+    return SyncService(db).is_enabled() and bool(directions.photo_directions(db))
 
 
 def wanted(db):
@@ -39,6 +61,7 @@ class PhoneDesk(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True, name='phone-desk')
         self.done = OrderedDict()
+        self.last_arrival = 0
         self.stopped = threading.Event()
 
     def run(self):
@@ -58,15 +81,21 @@ class PhoneDesk(threading.Thread):
         from services.sync_service import SyncService
         db = SessionLocal()
         try:
-            if not wanted(db):
+            cars = arrivals_wanted(db)
+            if not cars and not wanted(db):
                 return IDLE_SECONDS
             sync = SyncService(db)
             began = time.monotonic()
-            commands = sync._call('GET', f'/sync/desk?wait={wait}', timeout=wait + 15).get('commands') or []
+            tail = f'&arrival={self.last_arrival}' if cars else ''
+            got = sync._call('GET', f'/sync/desk?wait={wait}{tail}', timeout=wait + 15)
+            commands, fresh = got.get('commands') or [], got.get('arrivals') or []
+            if fresh:
+                set_waiting(fresh)
+                self.last_arrival = max(_waiting)
             for command in commands:
                 self.serve(sync, command)
             # Сервер ответил сразу и пусто — не крутимся вхолостую
-            return 1 if not commands and wait and time.monotonic() - began < 1 else 0
+            return 1 if not commands and not fresh and wait and time.monotonic() - began < 1 else 0
         finally:
             db.close()
 

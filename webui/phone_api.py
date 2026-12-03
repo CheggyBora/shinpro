@@ -104,8 +104,9 @@ def _tell(order_id, text=''):
 
 def news():
     """«Наряды» на компьютере спрашивают сами: поменялось — перерисовать."""
+    from webui import orders_api
     with _LOCK:
-        return dict(_news)
+        return dict(_news, car=orders_api.waiting_car())
 
 
 # ----------------------------------------------------------------------

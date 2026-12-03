@@ -262,6 +262,23 @@ desk.serve(sync, {'id': 8, 'op': 'create', 'employee_local_id': washer_id, 'args
 check('отказ — словами', sync.sent[-1][1]['ok'] is False and 'не включены' in sync.sent[-1][1]['answer'])
 check('обмен выключен — сервер не дёргаем', phone_desk.wanted(db) is False)
 
+print('=== Машина с телефона приходит сразу ===')
+from services.sync_service import SyncService
+from webui import orders_api, server as web_server
+asked = []
+real = phone_desk.arrivals_wanted, SyncService._call
+phone_desk.arrivals_wanted = lambda db: True
+SyncService._call = lambda self, method, path, *a, **k: asked.append(path) or (
+    {'commands': [], 'arrivals': [{'id': 41, 'plate': 'А123ВВ777'}]} if len(asked) == 1 else {'commands': []})
+desk.turn(wait=0)
+check('любой раздел знает о машине', web_server.ping('t1')['car'] == {'id': 41, 'plate': 'А123ВВ777'}
+      and phone_api.news()['car']['id'] == 41)
+desk.turn(wait=0)
+check('второй раз о ней не спрашиваем', asked == ['/sync/desk?wait=0&arrival=0', '/sync/desk?wait=0&arrival=41'], str(asked))
+orders_api.arrival_dismiss(41)
+check('окно закрыли — больше не зовём', web_server.ping('t1')['car'] is None)
+phone_desk.arrivals_wanted, SyncService._call = real
+
 print('=== Частые услуги в настройках ===')
 key = settings_api.login('0000')['key']
 first = phone_api.frequent(db, 'tire')

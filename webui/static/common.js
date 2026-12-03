@@ -90,10 +90,10 @@ function ping() {
   if (!TOKEN) return;
   // Вышла новая версия — полоска «Обновить» появляется сама, раздел менять не надо
   fetch(`/api/ping?page=${PAGE_ID}`, {headers: {'X-Token': TOKEN}}).then((r) => r.json())
-    .then((d) => { if (d.update) drawUpdateStrip(d.update); }).catch(() => {});
+    .then((d) => { if (d.update) drawUpdateStrip(d.update); drawCarStrip(d.car); }).catch(() => {});
 }
 ping();
-setInterval(ping, 15000);
+setInterval(ping, 5000);
 // Программа только что запущена — о новой версии скажет через пару секунд
 for (const wait of [2000, 5000, 9000]) setTimeout(ping, wait);
 window.addEventListener('pagehide', () => {
@@ -458,6 +458,20 @@ function drawUpdateStrip(update) {
   strip.replaceChildren(
     h('b', {}, update.title), update.note ? h('span', {class: 'muted'}, update.note) : null, go,
     h('button', {type: 'button', class: 'btn', onclick: () => { sessionStorage.setItem('update-later', update.id); strip.remove(); }}, 'Позже'));
+}
+
+// Сняли машину телефоном (03.12.2026): «Наряды» открывают её сами, остальные разделы зовут туда
+function drawCarStrip(car) {
+  if (EMBED) return;
+  if (['/', '/orders'].includes(location.pathname)) { if (car && typeof checkArrivals === 'function') checkArrivals(); return; }
+  let strip = $('car-strip');
+  const top = $('top2') || document.querySelector('.top');
+  if (!car || !top) { if (strip) strip.remove(); return; }
+  if (strip && strip.dataset.id === String(car.id)) return;
+  if (!strip) { strip = h('div', {class: 'update-strip', id: 'car-strip', role: 'status'}); top.after(strip); }
+  strip.dataset.id = car.id;
+  strip.replaceChildren(h('b', {}, `Машина с телефона: ${car.plate}`), h('span', {class: 'muted'}, 'ждёт наряда'),
+    h('button', {type: 'button', class: 'btn main', onclick: () => nav(navHref('/orders'))}, 'Создать наряд'));
 }
 
 // Переключили направление: раздел есть и там (Наряды, Запись, Прайс) —

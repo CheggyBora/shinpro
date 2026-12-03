@@ -220,6 +220,9 @@ with TestClient(app) as http:
 
     master = Phone(KEY, 'Андрей')
     stranger = Phone(OTHER, 'Чужой')
+    check('без ПИН номер не прочитать', master.post('/m/arrival/hints', json={'plate': 'А123ВВ777'}).status_code == 403)
+    from phone_login import sign_in
+    sign_in()
 
     def recognize(phone=master, data=JPEG, kind='image/jpeg'):
         return phone.post('/m/arrival/recognize',

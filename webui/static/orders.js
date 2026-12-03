@@ -1411,9 +1411,12 @@ $('qrBtn').addEventListener('click', async () => {
 });
 
 // Машина с телефона: записан на сегодня — наряд по записи, иначе окно создания
+let arrivalsBusy = false;
 async function checkArrivals() {
-  if (!$('modal').hidden || document.hidden) return;
+  if (arrivalsBusy || !$('modal').hidden || document.hidden) return;
+  arrivalsBusy = true;
   const data = await api('GET', '/api/orders/arrivals').catch(() => null);
+  arrivalsBusy = false;
   if (!data || !data.arrivals.length || !$('modal').hidden) return;
   const first = data.arrivals[0];
   const res = await act(() => api('POST', `/api/orders/arrivals/${first.id}/open`, {}));
@@ -1465,8 +1468,8 @@ window.addEventListener('message', (e) => {
   setInterval(() => { if ($('modal').hidden && state.orderId && !typing() && !document.hidden) openOrder(state.orderId); }, 30000);
   setInterval(() => { if (!document.hidden) loadTop(); }, 60000);
   setInterval(checkArrivals, 30000);
-  setInterval(phoneNews, 5000);
-  setTimeout(checkArrivals, 3000);
+  setInterval(phoneNews, 3000);
+  setTimeout(checkArrivals, 300);
 })();
 // Наряд завели или поменяли с телефона (03.12.2026) — обновить, но не мешать вводу
 let phoneSeq = null;
@@ -1474,6 +1477,7 @@ async function phoneNews() {
   if (document.hidden) return;
   let news;
   try { news = await api('GET', '/api/orders/phone-news'); } catch (e) { return; }
+  if (news.car) checkArrivals();
   if (phoneSeq === null) { phoneSeq = news.seq; return; }
   if (news.seq === phoneSeq || !$('modal').hidden || typing()) return;
   phoneSeq = news.seq;

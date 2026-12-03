@@ -107,6 +107,20 @@ with TestClient(app) as http:
     check('цех спрашивает — команд нет', r.json() == {'commands': []}, r.text)
     check('чужой ключ не пускает', http.get('/sync/desk?wait=0', headers={'X-Sync-Key': 'чужой'.encode().hex()}).status_code in (401, 403))
 
+    from app.models import Arrival
+    db = SessionLocal()
+    row = Arrival(shop_id=db.query(Shop).first().id, plate='Р111РР77', directions='tire', created_at=shop_now())
+    db.add(row)
+    db.commit()
+    began = time.monotonic()
+    r = http.get('/sync/desk?wait=10&arrival=0', headers=KEY).json()
+    check('машина с телефона приходит сразу', r['arrivals'] == [{'id': row.id, 'plate': 'Р111РР77'}]
+          and time.monotonic() - began < 2, str(r))
+    check('о ней знаем — ждём дальше', http.get(f'/sync/desk?wait=0&arrival={row.id}', headers=KEY).json() == {'commands': []})
+    db.delete(row)
+    db.commit()
+    db.close()
+
     db = SessionLocal()
     photo = OrderPhoto(shop_id=1, kind='cover', path='x.jpg', created_at=shop_now())
     photo.shop_id = db.query(Shop).first().id

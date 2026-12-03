@@ -139,6 +139,10 @@ with TestClient(app) as client:
     check('пропуск выдан', bool(connected.json()['key']))
 
     print()
+    check('без входа машины не видны', client.get('/m/cars', headers=master).status_code == 403)
+    from phone_login import sign_in
+    sign_in()
+
     print('=== Тот же код второй раз не работает ===')
     # Код висит на экране в цеху, его видит кто угодно из стоящих рядом
     again = client.post('/m/connect', json={'link': link['link']})

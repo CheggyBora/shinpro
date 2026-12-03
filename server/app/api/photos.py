@@ -134,11 +134,17 @@ def places(request: Request, db: Session):
     return [(device, db.get(Shop, shop_id)) for shop_id, device in found.items()]
 
 
+# По этим словам страница телефона открывает «Кто вы?»
+NEED_LOGIN = 'Войдите под своим именем и ПИН'
+
+
 def _device(request: Request, db: Session, response: Response = None,
-            features=('master',)):
+            features=('master',), signed=True):
     """
     Телефон, который уже заходил. features — что из тарифа открывает
     этот запрос: наряд по фото (plates) или кабинет мастера (master).
+    signed — сотрудник вошёл: без ПИН в телефоне не работают (решение
+    владельца 03.12.2026), кроме самой страницы входа.
     """
     token = _token_of(request)
     device = photos.device_by_token(db, token)
@@ -157,6 +163,10 @@ def _device(request: Request, db: Session, response: Response = None,
     if response is not None:
         _keep(response, token, request)
 
+    if signed:
+        from app.services import master
+        if master.employee_of(db, device) is None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail=NEED_LOGIN)
     return device
 
 

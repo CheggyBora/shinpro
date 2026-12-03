@@ -62,8 +62,6 @@ def _worker(db, request, op=''):
     """Сотрудник с правом «Наряды с телефона» и его точка."""
     device = _device(request, db)
     person = master.employee_of(db, device)
-    if person is None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail='Войдите под своим именем и ПИН')
     if op.startswith('cal_'):
         if not person.calendar_access:
             raise HTTPException(status.HTTP_403_FORBIDDEN,
@@ -134,7 +132,8 @@ def _shop_id(db, key):
 
 
 @sync_router.get('/desk', summary='Команды с телефонов — ждёт, пока появятся')
-async def wait_commands(request: Request, wait: int = HOLD_SECONDS):
+async def wait_commands(request: Request, wait: int = HOLD_SECONDS, arrival: Optional[int] = None):
+    """arrival — последняя машина с телефона, о которой цех уже знает."""
     shop_id = await run_in_threadpool(_with_db, _shop_id, request.headers.get('x-sync-key') or '')
     await run_in_threadpool(_with_db, desk.seen, shop_id)
     until = time.monotonic() + max(0, min(wait, HOLD_SECONDS))
@@ -143,8 +142,9 @@ async def wait_commands(request: Request, wait: int = HOLD_SECONDS):
         if await request.is_disconnected():
             return {'commands': []}
         rows = await run_in_threadpool(_with_db, desk.take, shop_id)
-        if rows or time.monotonic() >= until:
-            return {'commands': rows}
+        cars = [] if arrival is None else await run_in_threadpool(_with_db, arrivals.fresh, shop_id, arrival)
+        if rows or cars or time.monotonic() >= until:
+            return {'commands': rows, **({'arrivals': cars} if cars else {})}
         await asyncio.sleep(STEP)
 
 
