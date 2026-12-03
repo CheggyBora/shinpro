@@ -131,6 +131,8 @@ class SyncService:
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 body = response.read()
+                from services import updater
+                updater.heard(response.headers.get('X-Program'))
                 # raw — файл (снимок машины), а не ответ JSON
                 return body if raw else json.loads(body.decode('utf-8'))
         except urllib.error.HTTPError as e:

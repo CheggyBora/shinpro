@@ -88,10 +88,14 @@ window.addEventListener('storage', (e) => { if (e.key === 'rif.theme') applyThem
 const PAGE_ID = Math.random().toString(36).slice(2, 12);
 function ping() {
   if (!TOKEN) return;
-  fetch(`/api/ping?page=${PAGE_ID}`, {headers: {'X-Token': TOKEN}}).catch(() => {});
+  // Вышла новая версия — полоска «Обновить» появляется сама, раздел менять не надо
+  fetch(`/api/ping?page=${PAGE_ID}`, {headers: {'X-Token': TOKEN}}).then((r) => r.json())
+    .then((d) => { if (d.update) drawUpdateStrip(d.update); }).catch(() => {});
 }
 ping();
 setInterval(ping, 15000);
+// Программа только что запущена — о новой версии скажет через пару секунд
+for (const wait of [2000, 5000, 9000]) setTimeout(ping, wait);
 window.addEventListener('pagehide', () => {
   try { navigator.sendBeacon(`/bye?t=${encodeURIComponent(TOKEN)}&page=${PAGE_ID}`); } catch (e) { /* не страшно */ }
 });
@@ -438,10 +442,12 @@ function drawUpdateStrip(update) {
   if (!update) { if (strip) strip.remove(); return; }
   // «Позже» прячет только эту версию: название у версий одного дня одинаковое
   if (sessionStorage.getItem('update-later') === update.id) return;
+  if (strip && strip.dataset.id === update.id) return;
   if (!strip) {
     strip = h('div', {class: 'update-strip', id: 'update-strip', role: 'status'});
     ($('top2') || document.querySelector('.top')).after(strip);
   }
+  strip.dataset.id = update.id;
   const go = h('button', {type: 'button', class: 'btn main', onclick: async () => {
     if (!confirm('Обновить программу сейчас? Она закроется и откроется заново через несколько секунд. Перед обновлением делается копия базы.')) return;
     go.disabled = true; go.textContent = 'Обновляем…';

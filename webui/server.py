@@ -126,7 +126,7 @@ ROUTES = [
     ('GET', ('api', 'update'), lambda p, b, q: update_state(False)),
     ('POST', ('api', 'update', 'check'), lambda p, b, q: update_state(True)),
     ('POST', ('api', 'update', 'install'), lambda p, b, q: update_install()),
-    ('GET', ('api', 'ping'), lambda p, b, q: (page_seen(q.get('page')), {'ok': True})[1]),
+    ('GET', ('api', 'ping'), lambda p, b, q: ping(q.get('page'))),
 ]
 
 # Страницы нового вида: адрес → файл в static
@@ -288,6 +288,19 @@ _pages = {}
 _pages_lock = threading.Lock()
 PAGE_STALE_SECONDS = 300
 ever_seen = False
+
+
+def ping(page):
+    """Страница жива; заодно — вышла ли новая версия: полоска «Обновить» появляется сама."""
+    from services import updater
+    page_seen(page)
+    if not updater.is_frozen():
+        return {'ok': True}
+    db = api._db()
+    try:
+        return {'ok': True, 'update': updater.banner(db)}
+    finally:
+        db.close()
 
 
 def page_seen(page):

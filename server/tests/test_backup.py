@@ -54,6 +54,11 @@ with TestClient(app) as http:
     check('последняя отдаётся той же', back.status_code == 200 and back.content == data)
     listing = http.get('/sync/backup', headers=KEY).json()['copies']
     check('в списке — одна, с датой', len(listing) == 1 and listing[0]['taken'], str(listing))
+    # Вышла новая версия программы — цех узнаёт из любого ответа обмена (03.12.2026)
+    real = onboarding.program_for
+    onboarding.program_for = lambda shop: ('x', {'sha256': 'a' * 64})
+    check('версия — в ответе обмена', http.get('/sync/backup', headers=KEY).headers.get('X-Program') == 'a' * 64)
+    onboarding.program_for = real
     check('не gzip — отказ', http.post('/sync/backup', headers=KEY, content=b'plain').status_code == 400)
     check('без ключа — отказ', http.post('/sync/backup', content=data).status_code in (401, 403))
 

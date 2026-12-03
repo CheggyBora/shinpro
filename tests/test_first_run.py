@@ -147,6 +147,17 @@ _answer['sha256'] = 'b' * 64
 second = server.update_state(True)['update']
 check('вторая версия того же дня — другой id: «Позже» её не прячет',
       first['title'] == second['title'] and first['id'] != second['id'], f'{first} {second}')
+# Сервер называет версию в каждом ответе обмена — программа спрашивает сразу (03.12.2026)
+import time
+asked = []
+_check = updater.check
+updater.check = lambda db_: asked.append(1)
+for sha_ in ('', 'old', 'c' * 64, 'c' * 64, 'c' * 64):
+    updater.heard(sha_)
+time.sleep(0.5)
+check('вышла новая — спросили сразу и один раз', len(asked) == 1, str(asked))
+updater.check = _check
+check('страница узнаёт сама, без перехода', server.ping('p1')['update']['id'] == second['id'])
 _answer['sha256'] = 'old'
 check('стоит последняя — обновлять нечего', server.update_state(True)['update'] is None)
 updater.is_frozen, updater.own_sha, SyncService.get_key, SyncService._call = _real

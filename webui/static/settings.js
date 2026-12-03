@@ -1389,7 +1389,7 @@ function classCard(c, list, go) {
         hint(list.truck ? 'Грузовой — в прайсе диаметры R15–R19, на схеме спаренные задние колёса.' : 'Цены и время по классам — в прайсе мойки.'))));
 }
 
-// «Проверить обновления» (решение владельца 03.12.2026): сама программа спрашивает раз в день
+// «Проверить обновления» (решение владельца 03.12.2026): сама программа узнаёт при обмене с сервером
 function updateCard() {
   const status = h('p', {class: 'st-status', role: 'status'}, st.d.program_version ? `Стоит версия от ${st.d.program_version}.` : '');
   const say = (text, ok) => { status.textContent = text; status.className = 'st-status ' + (ok ? 'ok' : 'bad'); };
@@ -1405,7 +1405,7 @@ function updateCard() {
     say(`${res.update.title} — нажмите «Обновить» вверху`, true);
   });
   return card('update', 'Обновление программы',
-    hint('Программа сама проверяет раз в день и при каждом запуске. Есть новая версия — вверху появится «Обновить».'), btns(go), status);
+    hint('Программа узнаёт о новой версии сама, за минуту-две. Вышла — вверху появится «Обновить».'), btns(go), status);
 }
 function pageSync() {
   return [planCard(), updateCard(), card('main', 'Приложение для клиентов',

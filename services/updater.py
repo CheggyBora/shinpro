@@ -34,7 +34,7 @@ CHECK_EVERY_SECONDS = 24 * 3600
 NEW_SUFFIX = '.new.exe'
 OLD_SUFFIX = '.old.exe'
 
-_own = {'sha': None}
+_own = {'sha': None, 'heard': None}
 
 
 class UpdateError(Exception):
@@ -80,6 +80,32 @@ def check(db):
         info = {key: answer.get(key) for key in ('sha256', 'size', 'uploaded_at', 'note', 'sig', 'version')}
     _settings(db).set(KEY, json.dumps(info, ensure_ascii=False) if info else '')
     return info
+
+
+def heard(sha):
+    """
+    Сервер при обмене назвал положенную версию (владелец 03.12.2026: «выложил,
+    а кнопки нет»). Не наша и ещё не спрашивали — спрашиваем сразу, в стороне:
+    обмен ждать не должен.
+    """
+    if not sha or not is_frozen() or sha == _own['heard']:
+        return
+    _own['heard'] = sha
+    if sha == own_sha():
+        return
+
+    def ask():
+        from config import get_db
+        db = get_db()
+        try:
+            check(db)
+        except Exception as e:
+            _own['heard'] = None      # спросим при следующем обмене
+            log.debug(f'Обновление: не проверили ({e})')
+        finally:
+            db.close()
+
+    threading.Thread(target=ask, name='updater-heard', daemon=True).start()
 
 
 SIGN_PREFIX = b'tireshop-release:'
@@ -268,7 +294,6 @@ def start_background():
         return
 
     def loop():
-        time.sleep(60)
         while True:
             from config import get_db
             db = get_db()

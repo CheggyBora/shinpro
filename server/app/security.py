@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime, timedelta
 
 import jwt
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -340,7 +340,7 @@ def require(permission):
 
 
 def require_sync_key(x_sync_key: str = Header(default=''),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db), response: Response = None):
     """
     Пропустить программу из цеха и сказать, какая это точка.
 
@@ -359,6 +359,13 @@ def require_sync_key(x_sync_key: str = Header(default=''),
     if shop is not None:
         shop.last_sync_at = shop_now()
         db.commit()
+        if response is not None:
+            # Какая версия программы положена точке — в каждом ответе обмена:
+            # вышла новая — программа узнаёт сразу, а не раз в день (03.12.2026)
+            from app.services import onboarding
+            sha = (onboarding.program_for(shop)[1] or {}).get('sha256')
+            if sha:
+                response.headers['X-Program'] = sha
         return shop
 
     from app.models import Shop
