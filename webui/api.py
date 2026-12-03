@@ -619,6 +619,7 @@ def service_buttons(direction, order_id=None, query=''):
     """
     from services.order_service import OrderService
     from services import search_service, service_layout
+    from services.tire_storage_service import takes_in
     from services.wash_timing import service_minutes
     db = _db()
     try:
@@ -652,7 +653,7 @@ def service_buttons(direction, order_id=None, query=''):
                            'group': getattr(row, 'group_name', None) or '',
                            'price': _money(price) if price is not None else None,
                            'minutes': minutes or None, 'wheels': wheels.asks(row.name),
-                           'editable': bool(row.editable_price)})
+                           'editable': bool(row.editable_price), 'storage': takes_in(db, row.name)})
         # Услуги одной группы — вместе: «Мойка», потом «Детейлинг» (01.12.2026).
         # Расставили сами — как расставили
         if not service_layout.places(db, direction) and any(item['group'] for item in result):
@@ -755,6 +756,7 @@ def services(order_id, direction, query=''):
     """Услуги направления с ценой для этого наряда; поиск — умный."""
     from services.order_service import OrderService
     from services import search_service, service_layout
+    from services.tire_storage_service import takes_in
     from services.wash_timing import service_minutes
     db = _db()
     try:
@@ -780,7 +782,7 @@ def services(order_id, direction, query=''):
                            'group': getattr(row, 'group_name', None) or '',
                            'price': _money(OrderService.price_for(row, order.wheel_diameter, order.wash_class)),
                            'minutes': minutes or None, 'wheels': wheels.asks(row.name),
-                           'editable': bool(row.editable_price)})
+                           'editable': bool(row.editable_price), 'storage': takes_in(db, row.name)})
         # Окно «+ услуга» рисует группы заголовками — услуги группы вместе
         if any(item['group'] for item in result):
             order_of = {}
@@ -809,6 +811,10 @@ def add_item(order_id, service_id, wheels=None):
     db = _db()
     try:
         order = _open_order(db, order_id)
+        from services.tire_storage_service import takes_in
+        chosen = db.query(Service).filter(Service.id == int(service_id)).first()
+        if chosen is not None and takes_in(db, chosen.name):
+            raise ApiError('Шины сначала принимают: «Ещё» → «Принять на хранение». Цена встанет в наряд сама')
         try:
             OrderService(db).add_service_to_order(order.id, int(service_id), wheels=_wheels(wheels))
         except ValueError as e:
@@ -837,6 +843,8 @@ def update_item(order_id, item_id, quantity=None, minutes=None, price=None, disc
                 raise ApiError('Количество — целым числом')
             if not 1 <= quantity <= 99:
                 raise ApiError('Количество — от 1 до 99')
+            if item.storage_id and quantity != 1:
+                raise ApiError('Одна строка — один комплект. Ещё один — кнопкой «Хранение шин»')
             service.update_item_full(item.id, quantity, item.price, item.discount_percent or 0)
         if price is not None:
             if not (item.service and item.service.editable_price):
@@ -891,6 +899,10 @@ def delete_item(order_id, item_id):
             raise ApiError('Строка не найдена')
         if getattr(item, 'partner_task_uid', None):
             raise ApiError('Работу у партнёра убирают в её карточке — щёлкните по строке')
+        from services.tire_storage_service import lying
+        if lying(db, [item.storage_id]):
+            raise ApiError(f'Комплект №{item.storage_id} лежит на хранении. Сначала выдайте его: '
+                           '«Ещё» → «Выдать с хранения» — потом строку можно убрать')
         OrderService(db).delete_item(item.id)
         db.refresh(order)
         return _order_json(db, order)

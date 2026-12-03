@@ -175,6 +175,8 @@ async function addService(s, direction) {
     toast(`В наряде нет «${TITLES[d]}» — добавьте кнопкой «+ ${TITLES[d]}»`, true);
     return null;
   }
+  // Хранение — это приём комплекта: размер, акт, срок; цена вернётся строкой в наряд
+  if (s.storage) { go('storage', `order=${o.id}`); return null; }
   // Ремонт и правка: сначала — на каком колесе («Пропустить» — без колеса)
   let wheels;
   if (s.wheels) {

@@ -943,6 +943,11 @@ def delete(order_id):
         _need_shift(db)
         if order.status != 'draft':
             raise ApiError('Нельзя удалить наряд в работе или оплаченный. Можно удалять только черновики.')
+        from services.tire_storage_service import lying
+        kits = lying(db, [i.storage_id for i in order.items])
+        if kits:
+            raise ApiError(f'По этому наряду на хранении лежит комплект №{kits[0].id}. Сначала выдайте его: '
+                           '«Ещё» → «Выдать с хранения»')
         try:
             ok, message = OrderService(db).hard_delete_unpaid_order(order.id)
         except Exception as e:

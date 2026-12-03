@@ -211,6 +211,8 @@ def _from_order(db, order_id):
         raise ApiError(f'Наряд №{order_id} не найден')
     client = order.client
     return {'order_id': order.id, 'plate': order.car.license_plate,
+            # Наряд ещё не пробит — хранение строкой в него, платят вместе (04.12.2026)
+            'open': order.status != 'paid' and 'tire' in (order.directions or 'tire').split(','),
             'license': (client.driver_license or '') if client else '',
             'name': (client.name or '') if client else '',
             'phone': format_phone(client.phone) if client and client.phone else '',
@@ -356,11 +358,21 @@ def accept(body):
     from logger import log
     body = body or {}
     method = body.get('method')
-    if method not in METHODS:
+    into = body.get('order_id')
+    if method not in METHODS and not into:
         raise ApiError('Выберите способ оплаты')
     data = _clean(body)
     db = _db()
     try:
+        target = None
+        if into:
+            # Из открытого наряда: комплект — на склад, цена — строкой в наряд,
+            # платят за всё вместе по «Пробить» (решение владельца 04.12.2026)
+            from webui.api import _open_order
+            target = _open_order(db, into)
+            if target.car is None or target.car.license_plate != data['plate']:
+                raise ApiError(f'В наряде №{target.id} другая машина. Верните её номер или примите шины '
+                               'в разделе «Хранение шин» — без наряда')
         service = TireStorageService(db)
         price = service.calculate_price(data['diameter'])
         # Услугу ищем до того, как что-то записали: без неё приёмка не
@@ -371,9 +383,9 @@ def accept(body):
         try:
             orders = OrderService(db)
             # create_client=False: хранение — не клиент, служебных записей не заводим
-            work_order = orders.create_order(license_plate=data['plate'], wheel_diameter=data['diameter'],
-                                             vehicle_type=data['vehicle'], client_id=data['client_id'],
-                                             create_client=False)
+            work_order = target or orders.create_order(
+                license_plate=data['plate'], wheel_diameter=data['diameter'], vehicle_type=data['vehicle'],
+                client_id=data['client_id'], create_client=False)
             storage = service.accept_storage(
                 data['plate'], data['license'], data['storage_type'], data['diameter'], data['brand'],
                 data['damage'], data['wear'], data['comments'], data['wheel_type'],
@@ -393,15 +405,16 @@ def accept(body):
                 if client is not None and not client.driver_license:
                     client.driver_license = data['license']
             storage.work_order_id = work_order.id
-            db.commit()
+            # Зарплаты с хранения нет; общая скидка наряда его не трогает
             db.add(WorkOrderItem(work_order_id=work_order.id, service_id=storage_service.id,
-                                 quantity=1, price=price, discount_percent=0))
-            db.flush()
-            # Оплата без начисления зарплаты
-            work_order.paid_at = get_moscow_time()
-            work_order.payment_method = method
-            work_order.total_amount = price
-            work_order.status = 'paid'
+                                 quantity=1, price=price, discount_percent=0, no_salary=True,
+                                 discount_manual=target is not None,
+                                 storage_id=storage.id if target is not None else None))
+            if target is None:
+                work_order.paid_at = get_moscow_time()
+                work_order.payment_method = method
+                work_order.total_amount = price
+                work_order.status = 'paid'
             db.commit()
             db.refresh(work_order)
             db.refresh(storage)
@@ -415,7 +428,8 @@ def accept(body):
             log.error(f'Хранение: приёмка не прошла: {e}')
             raise ApiError(f'Не удалось принять: {e}')
         try:
-            PrintService().generate_receipt(work_order, orders.get_order_items(work_order.id), price)
+            if target is None:
+                PrintService().generate_receipt(work_order, orders.get_order_items(work_order.id), price)
         except Exception as e:
             log.error(f'Хранение: чек оплаты не собран: {e}')
         # Отвезти на склад — не вышло, приёмка всё равно состоялась
@@ -429,7 +443,7 @@ def accept(body):
                 log.error(f'Хранение: «отвезти на склад» не поставлено: {e}')
         _changed()
         return {'ok': True, 'id': storage.id, 'order_id': work_order.id, 'price_text': _rub(price),
-                'method_title': METHODS[method], 'warehouse': warehouse,
+                'method_title': METHODS.get(method), 'in_order': target is not None, 'warehouse': warehouse,
                 'message': f'Комплект №{storage.id} принят на хранение'}
     finally:
         db.close()
@@ -628,7 +642,10 @@ def details(storage_id):
                 'accepted': _dt(storage.accepted_date),
                 'released': _dt(storage.released_date) if storage.released_date else None,
                 'order_id': storage.work_order_id,
-                'method_title': METHODS.get(order.payment_method, order.payment_title) if order else None,
+                'method_title': (METHODS.get(order.payment_method, order.payment_title)
+                                 if order and order.status == 'paid' else None),
+                # В непробитом наряде: платят вместе с ним
+                'unpaid': order is not None and order.status != 'paid',
                 'call_day': (as_naive(get_moscow_time()) + timedelta(days=1)).date().isoformat(),
                 'call_time': '10:00', 'call_why': 'Запись на перекидку',
                 'label_enabled': LabelService(db).is_enabled()}
@@ -656,7 +673,7 @@ def print_accept(storage_id):
         files = []
         try:
             order = storage.work_order
-            if order is not None:
+            if order is not None and order.status == 'paid':
                 files.append(PrintService().generate_receipt(
                     order, OrderService(db).get_order_items(order.id), float(order.total_amount or storage.price)))
             _acts().print_receipt(None, storage, copies=2)
@@ -665,10 +682,11 @@ def print_accept(storage_id):
             db.rollback()
             raise ApiError(f'Не удалось собрать документы: {e}. Что успело — в папке receipts')
         printed = [_print(path) for path in files]
+        what = 'чек и акт приёма' if len(files) > 1 else 'акт приёма'
         if all(printed) and printed:
-            message = f'Комплект №{storage.id}: чек и акт приёма (2 экз.) отправлены на печать'
+            message = f'Комплект №{storage.id}: {what} (2 экз.) — на печать'
         else:
-            message = f'Комплект №{storage.id}: чек и акт приёма сохранены в папке receipts'
+            message = f'Комплект №{storage.id}: {what} — в папке receipts'
         return {'ok': True, 'printed': all(printed) and bool(printed), 'files': files, 'message': message}
     finally:
         db.close()
@@ -745,6 +763,8 @@ def reprint(storage_id, what):
                 order = storage.work_order
                 if order is None:
                     raise ApiError('У этого комплекта нет наряда оплаты — чек не собрать')
+                if order.status != 'paid':
+                    raise ApiError(f'Наряд №{order.id} ещё не пробит — чек будет после оплаты')
                 path = PrintService().generate_receipt(
                     order, OrderService(db).get_order_items(order.id), float(order.total_amount or storage.price))
                 title = 'чек оплаты'

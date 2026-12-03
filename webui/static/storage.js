@@ -91,6 +91,8 @@ function clearForm() {
   $('fVehicle').value = sg.vehicle;
   sg.clientId = null;
   sg.orderId = null;
+  sg.into = null;
+  $('payBtn').textContent = 'Оплатить';
   sg.touched = new Set();
   sg.auto = new Set();
   sg.looked = '';
@@ -235,7 +237,10 @@ function prefill(p) {
   drawKnown({history: p.history || []});
   drawWheel();
   sg.orderId = p.order_id || null;
-  $('fromOrder').textContent = `Из наряда №${p.order_id} — данные клиента подставлены`;
+  // Наряд ещё не пробит — хранение строкой в него, платят вместе (04.12.2026)
+  sg.into = p.open ? p.order_id : null;
+  if (sg.into) $('payBtn').textContent = `Принять и добавить в наряд №${sg.into}`;
+  $('fromOrder').textContent = `Из наряда №${p.order_id} — данные клиента подставлены` + (sg.into ? '. Оплата — вместе с нарядом' : '');
   $('fromOrder').hidden = !p.order_id;
   drawPrice();
 }
@@ -266,7 +271,15 @@ $('acceptForm').addEventListener('submit', async (e) => {
   if (!$('fPlate').value.trim()) { toast('Введите номер автомобиля', true); $('fPlate').focus(); return; }
   if (!$('fSize1').value.trim()) { toast('Впишите размер шин, например 225/45 R17', true); $('fSize1').focus(); return; }
   const check = await act(() => api('POST', '/api/storage/check', formBody()));
-  if (check) payWindow(check);
+  if (!check) return;
+  if (!sg.into) { payWindow(check); return; }
+  $('payBtn').disabled = true;
+  const res = await act(() => api('POST', '/api/storage/accept', Object.assign(formBody(), {order_id: sg.into})));
+  $('payBtn').disabled = false;
+  if (!res) return;
+  clearForm();
+  loadSets();
+  docsWindow(res.id, res);
 });
 
 // Оплата: сумма, наличные или безнал — как окно старого экрана
@@ -304,12 +317,12 @@ async function docsWindow(id, done) {
     if (res) { closeModal(); toast(res.message); }
   }}, 'Печать документов');
   box(`Комплект №${d.id} принят`, [
-    done ? h('p', {class: 'banner ok'}, `${done.message}. Оплата прошла.`) : null,
+    done ? h('p', {class: 'banner ok'}, `${done.message}. ` + (done.in_order ? `Цена — в наряде №${done.order_id}, оплата вместе с ним.` : 'Оплата прошла.')) : null,
     kv([['Комплект', d.title], ['Автомобиль', d.plate + (d.who ? ' · ' + d.who : '')],
-      ['Оплата', d.method_title ? `${d.method_title} · ${d.price_text}` : d.price_text],
+      ['Оплата', d.method_title ? `${d.method_title} · ${d.price_text}` : d.price_text + (d.unpaid ? ' · в наряде, ещё не пробит' : '')],
       d.order_id ? ['Наряд', `№${d.order_id}`] : null,
       done && done.warehouse ? ['Отвезти на склад', `к ${done.warehouse} — в «Надо отвезти на склад»`] : null]),
-    h('p', {class: 'sg-note'}, 'На печать: чек оплаты (1 экз.) и акт приёма (2 экз.).'),
+    h('p', {class: 'sg-note'}, d.unpaid ? 'На печать: акт приёма (2 экз.). Чек — после оплаты наряда.' : 'На печать: чек оплаты (1 экз.) и акт приёма (2 экз.).'),
     h('div', {class: 'sg-stack'}, printBtn,
       d.label_enabled ? h('button', {type: 'button', class: 'btn lg wide', onclick: () => printLabel(id)}, 'Печать наклейки') : null,
       h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, fromOrder ? 'Вернуться в наряд' : 'Закрыть'))], 'mid');

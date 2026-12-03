@@ -393,5 +393,77 @@ code, d = call('GET', f'/api/storage/{STAG}')
 check('окно «Документы»: когда принят и выдан', d.get('accepted') and d.get('released'), str(d))
 check('на странице кнопка «Документы»', 'id="docsBtn"' in page)
 
+print('\n=== Хранение из наряда: одна оплата (04.12.2026) ===')
+from models import Employee, WorkShift, SalaryTransaction
+from services.shift_service import ShiftService
+db = SessionLocal()
+if ShiftService(db).get_current_shift() is None:
+    ShiftService(db).open_shift(2)
+db.add(Service(name='Балансировка', vehicle_type='all', price_r18=1000))
+man = Employee(name='Иван', salary_percent=50)
+db.add(man)
+db.commit()
+db.add(WorkShift(employee_id=man.id))
+orders = OrderService(db)
+mine = orders.create_order('А111АА77', 'R18', 'suv', client_id=ANNA_ID, create_client=False)
+mine.employee_ids = str(man.id)
+BAL = db.query(Service).filter_by(name='Балансировка').first().id
+STO = db.query(Service).filter_by(name='Хранение шин').first().id
+db.commit()
+MINE, MAN = mine.id, man.id
+KIT_FORM = {'plate': 'а111аа77', 'vehicle': 'suv', 'storage_type': 'Шины', 'sizes': [{'size': '245/40 R18', 'qty': 4}], 'client_id': ANNA_ID}
+db.close()
+code, res = call('GET', f'/api/services?direction=tire&order={MINE}')
+check('кнопка «Хранение шин» — приём, остальные — как были',
+      {s['name']: s['storage'] for s in res['services']}['Хранение шин'] is True
+      and {s['name']: s['storage'] for s in res['services']}['Балансировка'] is False)
+code, res = call('POST', f'/api/order/{MINE}/items', {'service_id': STO})
+check('просто строкой хранение не добавить', code == 400 and 'Принять на хранение' in res['error'], str(res))
+call('POST', f'/api/order/{MINE}/items', {'service_id': BAL})
+code, f = call('GET', f'/api/storage/form?order={MINE}')
+check('приём знает, что наряд не пробит', f['prefill']['open'] is True, str(f['prefill'])[:200])
+code, res = call('POST', '/api/storage/accept', dict(KIT_FORM, plate='В777ВВ77', order_id=MINE))
+check('другая машина — отказ', code == 400 and 'другая машина' in res['error'], str(res))
+code, res = call('POST', '/api/storage/accept', dict(KIT_FORM, order_id=MINE))
+KIT = res.get('id')
+check('принят, цена — в том же наряде', code == 200 and res['in_order'] and res['order_id'] == MINE, str(res))
+db = SessionLocal()
+wo = db.get(WorkOrder, MINE)
+line = next(i for i in wo.items if i.storage_id)
+check('наряд не оплачен, строка по цене размера, без зарплаты', wo.status != 'paid' and line.price == 5000
+      and line.storage_id == KIT and line.no_salary and line.discount_percent == 0)
+LINE = line.id
+db.close()
+code, d = call('GET', f'/api/storage/{KIT}')
+check('в документах — «ещё не пробит»', d['unpaid'] and d['method_title'] is None, str(d))
+code, res = call('POST', f'/api/storage/{KIT}/documents', {})
+check('до оплаты печатаем только акт', code == 200 and len(res['files']) == 1, str(res))
+code, res = call('POST', f'/api/storage/{KIT}/reprint', {'what': 'receipt'})
+check('чек — после оплаты', code == 400 and 'не пробит' in res['error'], str(res))
+code, res = call('DELETE', f'/api/order/{MINE}/items/{LINE}')
+check('комплект лежит — строку не убрать', code == 400 and 'Сначала выдайте' in res['error'], str(res))
+code, res = call('POST', f'/api/order/{MINE}/delete', {})
+check('и наряд не удалить', code != 200, str(res))
+code, res = call('POST', f'/api/order/{MINE}/discount', {'percent': 10})
+db = SessionLocal()
+check('общая скидка хранение не трогает', db.get(WorkOrderItem, LINE).discount_percent == 0)
+OrderService(db).set_general_discount(MINE, 0) if hasattr(OrderService, 'set_general_discount') else None
+db.close()
+code, res = call('POST', f'/api/order/{MINE}/pay', {'method': 'cash'})
+db = SessionLocal()
+wo = db.get(WorkOrder, MINE)
+got = sum(t.amount for t in db.query(SalaryTransaction).filter_by(work_order_id=MINE, employee_id=MAN))
+work = sum(OrderService.item_total(i) for i in wo.items if not i.storage_id)
+check('пробили вместе: хранение и работа', code == 200 and wo.status == 'paid' and wo.total_amount == 5000 + work,
+      f'{code} {res} {wo.total_amount}')
+check('зарплата — только с работы', got == work / 2, f'{got} {work}')
+db.close()
+code, res = call('GET', '/api/history')
+if code == 200:
+    ids = [r['id'] for r in res['orders']]
+    check('в истории нарядов он есть, чисто хранение — нет', MINE in ids and NEW_ORDER not in ids, str(ids))
+else:
+    check('история нарядов', False, str(res))
+
 server.stop()
 finish()

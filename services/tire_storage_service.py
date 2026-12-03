@@ -26,6 +26,18 @@ DEFAULT_STORAGE_PRICES = {
 SERVICE_NAME = 'Хранение шин'
 
 
+def takes_in(db, name):
+    """«Хранение шин» в наряде — не просто строка, а приём комплекта (04.12.2026)."""
+    from services import tariff
+    return name == SERVICE_NAME and tariff.allowed(db, 'storage')
+
+
+def lying(db, storage_ids):
+    """Комплекты из этих, что ещё лежат: их строку из наряда не убрать."""
+    ids = [i for i in storage_ids if i]
+    return db.query(TireStorage).filter(TireStorage.id.in_(ids), TireStorage.status == 'stored').all() if ids else []
+
+
 class TireStorageService:
     # Отметка о том, что сроки уже проставлены разом. Живёт в настройках,
     # а не в коде: иначе переустановка программы прошлась бы по складу

@@ -35,9 +35,12 @@ def _names(db, direction):
     rows = db.query(Service).filter(
         Service.is_active.isnot(False), Service.direction == direction,
         Service.is_partner.isnot(True), Service.is_custom.isnot(True)).order_by(Service.id).all()
+    # Шины на хранение принимают на компьютере: размер, акт, место
+    from services.tire_storage_service import takes_in
     names = {}
     for row in rows:
-        names.setdefault(row.name, bool(row.is_extra))
+        if not takes_in(db, row.name):
+            names.setdefault(row.name, bool(row.is_extra))
     return names
 
 
@@ -214,8 +217,11 @@ def _services(db, direction, vehicle_type, diameter, wash_class):
     for row in rows:
         if row.name not in unique or row.vehicle_type == vehicle_type:
             unique[row.name] = row
+    from services.tire_storage_service import takes_in
     result = []
     for row in unique.values():
+        if takes_in(db, row.name):
+            continue
         price = OrderService.price_for(row, diameter, wash_class)
         result.append({'id': row.id, 'name': row.name, 'price': round(float(price or 0), 2),
                        'group': getattr(row, 'group_name', None) or '', 'goods': bool(row.is_goods),

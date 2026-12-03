@@ -360,8 +360,10 @@ def history(query='', page=1):
 
             rows = db.query(WorkOrder).options(joinedload(WorkOrder.items))
             # Наряды хранения шин — не здесь
-            rows = rows.outerjoin(TireStorage, WorkOrder.id == TireStorage.work_order_id)
-            rows = rows.filter(TireStorage.id == None)  # noqa: E711
+            # (хранение строкой в обычном наряде — обычный наряд)
+            inside = db.query(WorkOrderItem.storage_id).filter(WorkOrderItem.storage_id.isnot(None))
+            rows = rows.filter(WorkOrder.id.notin_(db.query(TireStorage.work_order_id).filter(
+                TireStorage.work_order_id.isnot(None), TireStorage.id.notin_(inside))))
             conditions = []
             if car_ids:
                 conditions.append(WorkOrder.car_id.in_(car_ids))
