@@ -160,6 +160,9 @@ async function loadServices() {
     h('b', {}, s.name),
     h('small', {}, [s.price !== null ? money(s.price) : null, s.minutes ? `${s.minutes} мин` : null, s.goods ? 'товар' : null]
       .filter(Boolean).join(' · ') || ' '))) : [h('p', {class: 'muted'}, 'Ничего не нашлось')]));
+  // Сколько кнопок в ряду — такая же сетка откроется в настройках
+  const cols = getComputedStyle($('svcGrid')).gridTemplateColumns.split(' ').filter((c) => /^[\d.]+px$/.test(c)).length;
+  if (cols) { try { localStorage.setItem('svcCols', cols); } catch (e) { /* без неё — по ширине окна */ } }
 }
 $('svcSearch').addEventListener('input', () => { clearTimeout(svcTimer); svcTimer = setTimeout(loadServices, 200); });
 

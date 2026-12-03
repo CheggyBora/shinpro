@@ -148,8 +148,13 @@ body{overflow:hidden}
 .modal .form > .st-check{white-space:normal}
 .st-salary{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--sub)}
 .st-picks{max-height:46vh;min-height:160px;padding:8px 12px;gap:6px}
-.st-layout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.st-lcol{height:min(46vh,420px);max-height:none}
+.st-svcs{max-height:62vh;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:6px;align-content:start;padding:2px}
+.st-tile{min-height:54px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:7px 10px;
+  font-family:inherit;font-weight:700;font-size:13.5px;line-height:1.25;text-align:left;overflow-wrap:anywhere;cursor:grab;touch-action:none;user-select:none}
+.st-tile:hover{border-color:var(--accent-line);background:var(--hover)}
+.st-tile:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.st-hole{opacity:.35;border-style:dashed}
+.st-ghost{position:fixed;z-index:60;pointer-events:none;cursor:grabbing;border-color:var(--accent);box-shadow:0 10px 28px rgba(0,0,0,.28)}
 .st-dial{font-size:26px;font-weight:800;color:var(--accent-text);letter-spacing:.04em}
 .st-dial:empty{display:none}
 

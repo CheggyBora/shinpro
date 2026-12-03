@@ -70,6 +70,35 @@ def _read_saved(db):
     return result or None
 
 
+def places(db, direction):
+    """{название: место} — порядок, расставленный перетаскиванием. Пусто — не расставляли."""
+    from models import Service
+    result = {}
+    for name, place in db.query(Service.name, Service.button_order).filter(
+            Service.direction == direction, Service.button_order.isnot(None)):
+        result[name] = min(place, result.get(name, place))
+    return result
+
+
+def arrange(db, direction, rows):
+    """Услуги — в порядке кнопок; новые, которых ещё не ставили, в конце."""
+    order = places(db, direction)
+    return sorted(rows, key=lambda s: order.get(s.name, len(order) + 10 ** 6)) if order else rows
+
+
+def save_places(db, direction, names):
+    """Новый порядок кнопок; names пуст — как было до перестановок."""
+    from models import Service
+    order = {name: i for i, name in enumerate(dict.fromkeys(names))}
+    for row in db.query(Service).filter(Service.direction == direction).all():
+        # Скрытую не трогаем: вернут — встанет на своё место
+        if row.name in order:
+            row.button_order = order[row.name]
+        elif not order:
+            row.button_order = None
+    db.commit()
+
+
 def build_columns(db, available_names):
     """
     Разложить услуги прайс-листа по колонкам кнопок.

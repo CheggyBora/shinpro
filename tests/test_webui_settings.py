@@ -236,7 +236,7 @@ code, res, _ = post('/api/settings/directions', {'tire': False, 'wash': False})
 check('оба выключить нельзя', code == 400 and 'Хотя бы одно' in res['error'], str(res))
 code, res, _ = post('/api/settings/directions', {'tire': True, 'wash': True})
 st = state()
-check('мойка включена — её блоки видны', st['wash'] is not None and {'wash', 'washhours', 'washbooking'}
+check('мойка включена — её блоки видны', st['wash'] is not None and {'wash', 'washhours', 'washbuttons', 'washbooking'}
       == set(st['visible']['wash']) and 'Мойка' in group_map(st), str(st['visible']))
 check('мойка включена — выбор мастеров закреплён', st['masters']['tire_assign'] and st['masters']['assign_locked'])
 code, res, _ = post('/api/settings/switch', {'name': 'tire_assign', 'value': False})
@@ -322,20 +322,36 @@ kit = state()['queue']['kits']['assembled']
 check('комплект «в сборе» поправлен', 'Ремонт кордовой заплаткой' in kit and 'Мойка' not in kit, str(kit))
 
 print('=== Наряды: кнопки услуг, выбор колеса ===')
-code, lay, _ = get('/api/settings/layout')
-check('раскладка — четыре колонки', len(lay['columns']) == 4)
-cols = [list(c) for c in lay['columns']]
-moved = next(n for c in cols for n in c)
-for c in cols:
-    if moved in c:
-        c.remove(moved)
-cols[3].append(moved)
-code, res, _ = post('/api/settings/layout', {'columns': cols})
-check('порядок сохранён', code == 200 and 'сохранён' in res['message'] and get('/api/settings/layout')[1]['columns'][3][-1] == moved)
-code, res, _ = post('/api/settings/layout', {'columns': cols[:2]})
-check('не четыре колонки — отказ', code == 400)
-code, lay2, _ = post('/api/settings/layout/reset')
-check('«Вернуть порядок по умолчанию»', code == 200 and len(lay2['columns']) == 4)
+code, lay, _ = get('/api/settings/layout?direction=tire')
+names = lay['names']
+check('сетка кнопок — как в наряде', code == 200 and len(names) == len(set(names)) and not lay['changed'], str(lay)[:200])
+
+
+def buttons():
+    return [s['name'] for s in get('/api/services?direction=tire')[1]['services']]
+
+
+check('не расставляли — порядок прежний', buttons() == [n for n in names if n in buttons()])
+before = buttons()
+moved = before[-1]
+code, res, _ = post('/api/settings/layout', {'direction': 'tire', 'names': [moved] + [n for n in names if n != moved]})
+check('перетащили последнюю вперёд — в наряде она первая', code == 200 and buttons() == [moved] + before[:-1], str(buttons())[:200])
+_db = SessionLocal()
+from models import Service as _S
+_db.add(_S(name='Азот новый', vehicle_type='all', direction='tire', flat_price=10))
+_db.commit()
+check('новая услуга — в конце', buttons()[-1] == 'Азот новый')
+from services.price_list_service import PriceListService as _P
+_P(_db).rename(moved, 'Переименованная')
+check('переименовали — место осталось', buttons()[0] == 'Переименованная', str(buttons()[:3]))
+_P(_db).rename('Переименованная', moved)
+_db.query(_S).filter_by(name='Азот новый').delete()
+_db.commit()
+_db.close()
+code, res, _ = post('/api/settings/layout', {'direction': 'tire', 'names': []})
+check('пустой порядок — отказ', code == 400)
+code, lay2, _ = post('/api/settings/layout/reset', {'direction': 'tire'})
+check('«Вернуть как было»', code == 200 and lay2['names'] == names and buttons() == before)
 post('/api/settings/switch', {'name': 'wheels', 'value': False})
 post('/api/settings/wheels', {'remove': 'Ремонт жгутом'})
 post('/api/settings/wheels', {'add': ['Балансировка']})

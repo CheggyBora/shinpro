@@ -487,6 +487,8 @@ function pageWash() {
     out.push(card('washhours', 'Мойка — посты', line('Постов мойки:', washPostsField()),
       askPosts('wash', 'shift_ask_wash_posts'), hoursTable(w.hours, '/api/settings/wash/hours', true),
       hint('Не задано — время работы мойки. Пост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
+    out.push(card('washbuttons', 'Кнопки услуг мойки в наряде',
+      hint('Порядок кнопок: перетащите их, как удобно.'), btns(btn('Настроить порядок кнопок', () => openLayout('wash')))));
     const wf = (name, label, ph) => [h('label', {}, label), liveField(w.fields[name], (v) => sapi('POST', '/api/settings/wash/booking', {name, value: v}), {'aria-label': label, placeholder: ph || null})];
     out.push(card('washbooking', 'Запись на мойку',
       check('Принимать запись на мойку через личный кабинет', w.booking, (v) => run('POST', '/api/settings/switch', {name: 'wash_booking_enabled', value: v})),
@@ -504,8 +506,8 @@ function pageTireOrders() {
     card('main', 'Наряды', grid([['order_base_minutes', numOf('order_base_minutes')],
       ['order_autosave_minutes', numOf('order_autosave_minutes')]])),
     card('buttons', 'Кнопки услуг в наряде',
-      hint('Кнопки берутся из прайс-листа: новая услуга получает кнопку сама. Здесь задаётся только порядок — что в какой колонке и на каком месте.'),
-      btns(btn('Настроить порядок кнопок', openLayout))),
+      hint('Кнопки берутся из прайс-листа: новая услуга получает кнопку сама. Здесь задаётся только порядок: перетащите кнопки, как удобно.'),
+      btns(btn('Настроить порядок кнопок', () => openLayout('tire')))),
     card('wheels', 'Выбор колеса',
       hint('Когда в наряд пробивают услугу из списка, открывается схема машины сверху: приёмщик отмечает колёса, на которых делали работу. Количество в наряде встаёт по числу колёс, а сами колёса видны в строке наряда, в чеке и в истории машины — «Ремонт жгутом (ПЛ, ЗП)». Не знают, какое колесо, — «Пропустить». Правки здесь сохраняются сразу.'),
       check('Спрашивать колесо при ремонте и правке', wh.enabled, (v) => run('POST', '/api/settings/switch', {name: 'wheels', value: v})),
@@ -521,55 +523,92 @@ function pageTireOrders() {
   ];
 }
 
-async function openLayout() {
-  const res = await act(() => sapi('GET', '/api/settings/layout'));
+// Та же сетка, что в наряде: кнопку берут и тянут на место (решение владельца 04.12.2026)
+async function openLayout(direction) {
+  const res = await act(() => sapi('GET', `/api/settings/layout?direction=${direction}`));
   if (!res) return;
-  const cols = res.columns.map((c) => [...c]);
-  let pick = null; // [колонка, строка]
-  const box = h('div', {class: 'st-layout'});
-  const draw = () => {
-    box.replaceChildren(...cols.map((names, ci) => h('div', {class: 'st-col'}, h('div', {class: 'st-col-t'}, `Колонка ${ci + 1}`),
-      h('div', {class: 'st-list st-lcol', role: 'listbox', 'aria-label': `Колонка ${ci + 1}`}, names.map((n, ri) =>
-        h('button', {type: 'button', class: 'st-item', role: 'option', 'aria-selected': String(!!pick && pick[0] === ci && pick[1] === ri),
-          onclick: () => { pick = [ci, ri]; draw(); }}, h('span', {class: 'st-item-t'}, n)))))));
-    const sel = box.querySelector('[aria-selected="true"]');
-    if (sel) sel.scrollIntoView({block: 'nearest'});
-  };
-  const need = () => { if (!pick) { toast('Сначала выберите услугу'); return false; } return true; };
-  const inside = (step) => {
-    if (!need()) return;
-    const [ci, ri] = pick, t = ri + step;
-    if (t < 0 || t >= cols[ci].length) return;
-    [cols[ci][ri], cols[ci][t]] = [cols[ci][t], cols[ci][ri]];
-    pick = [ci, t]; draw();
-  };
-  const between = (step) => {
-    if (!need()) return;
-    const [ci, ri] = pick, t = ci + step;
-    if (t < 0 || t >= cols.length) return;
-    const [name] = cols[ci].splice(ri, 1);
-    cols[t].push(name);
-    pick = [t, cols[t].length - 1]; draw();
-  };
-  draw();
+  const box = h('div', {class: 'st-svcs'});
+  let cols = 0;
+  try { cols = Number(localStorage.getItem('svcCols')) || 0; } catch (e) { /* по ширине окна */ }
+  if (cols) box.style.gridTemplateColumns = `repeat(${Math.min(cols, 9)},minmax(0,1fr))`;
+  const tiles = () => [...box.children];
+  const save = () => act(() => sapi('POST', '/api/settings/layout', {direction, names: tiles().map((t) => t.dataset.name)}));
+  const fill = (names) => box.replaceChildren(...names.map((name) => h('button', {type: 'button', class: 'st-tile', 'data-name': name,
+    onpointerdown: (e) => dragTile(e, box, save),
+    onkeydown: (e) => {
+      const step = {ArrowLeft: -1, ArrowRight: 1}[e.key], t = e.currentTarget;
+      const near = step && (step < 0 ? t.previousElementSibling : t.nextElementSibling);
+      if (!near) return;
+      e.preventDefault();
+      if (step < 0) near.before(t); else near.after(t);
+      t.focus(); save();
+    }}, name)));
+  fill(res.names);
   openSt('Порядок кнопок услуг', [
-    h('p', {class: 'st-text muted'}, 'Выберите услугу и переставьте её стрелками или перенесите в другую колонку. Услуги из прайс-листа, которых нет в раскладке, добавятся в конец сами.'),
+    h('p', {class: 'st-text muted'}, 'Возьмите кнопку мышкой и перетащите на нужное место. Сохраняется сразу.'),
     box,
-    h('div', {class: 'st-btns'}, btn('◀ Влево', () => between(-1)), btn('Вправо ▶', () => between(1)),
-      btn('▲ Выше', () => inside(-1)), btn('▼ Ниже', () => inside(1)), h('span', {class: 'st-grow'}),
-      btn('Вернуть порядок по умолчанию', async () => {
-        if (!await ask('Кнопки услуг', 'Вернуть порядок по умолчанию? Ваша раскладка будет забыта.', 'Вернуть', true)) return;
-        const r = await act(() => sapi('POST', '/api/settings/layout/reset', {}));
-        if (!r) return;
-        cols.splice(0, cols.length, ...r.columns.map((c) => [...c]));
-        pick = null; draw();
-      })),
-    h('div', {class: 'acts2 st-acts'}, btn('Закрыть', closeModal, 'lg'),
-      btn('Сохранить', async () => {
-        const r = await act(() => sapi('POST', '/api/settings/layout', {columns: cols}));
-        if (!r) return;
-        closeModal(); toast(r.message);
-      }, 'lg accent'))], 'st-lg');
+    h('div', {class: 'acts2 st-acts'}, btn('Вернуть как было', async () => {
+      if (!await ask('Кнопки услуг', 'Вернуть обычный порядок? Ваша расстановка будет забыта.', 'Вернуть', true)) return;
+      const r = await act(() => sapi('POST', '/api/settings/layout/reset', {direction}));
+      if (r) fill(r.names);
+    }, 'lg'), btn('Готово', closeModal, 'lg accent'))], 'st-lg');
+}
+
+function dragTile(e, box, done) {
+  if (e.button) return;
+  const tile = e.currentTarget, r = tile.getBoundingClientRect();
+  const from = {x: e.clientX, y: e.clientY}, at = {...from};
+  const before = [...box.children].indexOf(tile);
+  let ghost = null, timer = null, rest = 0;
+  const tick = () => {
+    const b = box.getBoundingClientRect();
+    if (at.y < b.top + 30) box.scrollTop -= 12; else if (at.y > b.bottom - 30) box.scrollTop += 12;
+    if (Date.now() < rest) return;   // соседи ещё раздвигаются
+    const all = [...box.children];
+    let over = document.elementFromPoint(at.x, at.y);
+    over = over === box ? null : over && over.closest('.st-tile');
+    if (!over) {
+      // Пустое место после последней кнопки — в конец
+      const last = all[all.length - 1].getBoundingClientRect();
+      if (at.x > b.left && at.x < b.right && at.y < b.bottom && (at.y > last.bottom || (at.y > last.top && at.x > last.right))) over = all[all.length - 1];
+    }
+    if (!over || over === tile || over.parentNode !== box) return;
+    const was = new Map(all.map((t) => [t, t.getBoundingClientRect()]));
+    if (all.indexOf(over) > all.indexOf(tile)) over.after(tile); else over.before(tile);
+    for (const t of all) {
+      const a = was.get(t), n = t.getBoundingClientRect();
+      if (t !== tile && (a.left !== n.left || a.top !== n.top)) {
+        t.animate([{transform: `translate(${a.left - n.left}px,${a.top - n.top}px)`}, {transform: 'none'}], 140);
+      }
+    }
+    rest = Date.now() + 160;
+  };
+  const move = (ev) => {
+    at.x = ev.clientX; at.y = ev.clientY;
+    if (!ghost) {
+      if (Math.hypot(at.x - from.x, at.y - from.y) < 6) return;
+      ghost = tile.cloneNode(true);
+      ghost.classList.add('st-ghost');
+      ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+      document.body.append(ghost);
+      tile.classList.add('st-hole');
+      timer = setInterval(tick, 30);
+    }
+    ghost.style.left = r.left + at.x - from.x + 'px';
+    ghost.style.top = r.top + at.y - from.y + 'px';
+  };
+  const stop = () => {
+    for (const n of ['pointerup', 'pointercancel']) window.removeEventListener(n, stop);
+    window.removeEventListener('pointermove', move);
+    if (!ghost) return;
+    clearInterval(timer);
+    rest = 0; tick();
+    ghost.remove();
+    tile.classList.remove('st-hole');
+    if ([...box.children].indexOf(tile) !== before) done();
+  };
+  window.addEventListener('pointermove', move);
+  for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, stop);
 }
 
 async function wheelScheme(name) {
@@ -1488,7 +1527,7 @@ function pageTelegram() {
     h('p', {class: 'st-status' + (t.bot ? ' ok' : ''), id: 'tgStatus'}, t.bot ? (t.bot_local ? `✓ Бот @${t.bot} работает из программы на этом компьютере — сообщения уходят, пока программа открыта.`
       : `✓ Бот @${t.bot} работает на сервере.`) : 'Бот ещё не подключён.')));
   out.push(card('people', '2. Люди — кто нажал «Старт» у бота',
-    hint('Дайте человеку «Ссылку на бота», он нажмёт «Старт» — и появится здесь после «Обновить список». Номера чатов вводить не нужно.'),
+    hint('Дайте человеку «Ссылку на бота», он нажмёт «Старт» — и появится здесь после «Обновить список». Номера чатов вводить не нужно.\nРабочий чат — так же: добавьте бота в группу и нажмите «Обновить список», группа встанет в список.'),
     h('div', {class: 'st-tablebox'}, h('table', {class: 'table st-table'},
       h('thead', {}, h('tr', {}, h('th', {}, 'Кто'), h('th', {}, 'Ник'), h('th', {}, 'Что получает'))),
       h('tbody', {}, people.map((p) => h('tr', {'aria-selected': String(p.index === st.sel.person),

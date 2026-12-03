@@ -618,7 +618,7 @@ def service_buttons(direction, order_id=None, query=''):
     если она одна на все диаметры.
     """
     from services.order_service import OrderService
-    from services import search_service
+    from services import search_service, service_layout
     from services.wash_timing import service_minutes
     db = _db()
     try:
@@ -635,7 +635,7 @@ def service_buttons(direction, order_id=None, query=''):
         for row in rows:
             if row.name not in unique or row.vehicle_type == vehicle:
                 unique[row.name] = row
-        rows = list(unique.values())
+        rows = service_layout.arrange(db, direction, list(unique.values()))
         if query:
             rows = search_service.filter_rows(rows, query, lambda s: dict(texts=[s.name]))
         from services.wheel_service import WheelSettings
@@ -653,8 +653,9 @@ def service_buttons(direction, order_id=None, query=''):
                            'price': _money(price) if price is not None else None,
                            'minutes': minutes or None, 'wheels': wheels.asks(row.name),
                            'editable': bool(row.editable_price)})
-        # Услуги одной группы — вместе: «Мойка», потом «Детейлинг» (01.12.2026)
-        if any(item['group'] for item in result):
+        # Услуги одной группы — вместе: «Мойка», потом «Детейлинг» (01.12.2026).
+        # Расставили сами — как расставили
+        if not service_layout.places(db, direction) and any(item['group'] for item in result):
             order_of = {}
             for item in result:
                 order_of.setdefault(item['group'], len(order_of))
@@ -753,7 +754,7 @@ def create_order(plate, direction=None, wash_class=None, diameter=None):
 def services(order_id, direction, query=''):
     """Услуги направления с ценой для этого наряда; поиск — умный."""
     from services.order_service import OrderService
-    from services import search_service
+    from services import search_service, service_layout
     from services.wash_timing import service_minutes
     db = _db()
     try:
@@ -766,7 +767,7 @@ def services(order_id, direction, query=''):
         for row in rows:
             if row.name not in unique or row.vehicle_type == order.vehicle_type:
                 unique[row.name] = row
-        rows = list(unique.values())
+        rows = service_layout.arrange(db, direction, list(unique.values()))
         if query:
             rows = search_service.filter_rows(rows, query, lambda s: dict(texts=[s.name]))
         from services.wheel_service import WheelSettings

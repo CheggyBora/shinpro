@@ -154,7 +154,7 @@ def _float(value, what):
 
 def _tire_services(db, vehicle):
     """Позиции для типа машин — как load_services старого экрана."""
-    from services.service_layout import build_columns
+    from services.service_layout import arrange, build_columns, places
     from services.tire_storage_service import SERVICE_NAME
     # Хранение — отдельным блоком сверху, в общем списке его нет (04.12.2026)
     rows = db.query(Service).filter(
@@ -168,6 +168,8 @@ def _tire_services(db, vehicle):
         current = found.get(row.name)
         if current is None or (current.vehicle_type == 'all' and row.vehicle_type != 'all'):
             found[row.name] = row
+    if places(db, directions.TIRE):
+        return arrange(db, directions.TIRE, list(found.values()))
     order = [name for column in build_columns(db, sorted(found)) for name in column]
     return [found[name] for name in order]
 
@@ -716,6 +718,8 @@ def wash(key, query=''):
         services = db.query(Service).filter(
             Service.direction == directions.WASH,
             Service.is_active.isnot(False)).order_by(Service.is_goods, Service.name).all()
+        from services.service_layout import arrange
+        services = arrange(db, directions.WASH, services)
         total = len(services)
         if query:
             services = search_service.filter_rows(services, query, lambda s: dict(texts=[s.name]))

@@ -48,6 +48,10 @@ class Service(Base):
     # направления, которое можно назвать по-своему (01.12.2026)
     group_name = Column(String(60), nullable=True)
 
+    # Место кнопки в сетке наряда (перетаскивают в настройках, 04.12.2026);
+    # пусто — порядок не меняли, services/service_layout.py
+    button_order = Column(Integer, nullable=True)
+
     is_active = Column(Boolean, default=True)
     # Удалена насовсем, но по ней были наряды: в прайсе и «Скрытых» её нет,
     # в старых нарядах — есть (services/catalog.py, решение 29.11.2026)

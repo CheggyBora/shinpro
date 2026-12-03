@@ -146,5 +146,50 @@ check('ссылка собрана',
       telegram.bot_link() == 'https://t.me/rif_service_bot',
       telegram.bot_link())
 
+print()
+print('=== Рабочий чат: бота добавили в группу ===')
+answers['getUpdates'] = [{'update_id': 108, 'message': {'chat': {'id': -700, 'title': 'Покраска РИФ', 'type': 'group'},
+                                                        'new_chat_members': [{'is_bot': True}]}}]
+telegram.fetch_people()
+people = {r.chat_id: r for r in telegram.get_recipients()}
+check('группа в списке, с названием', '-700' in people and people['-700'].title == 'Покраска РИФ', str(list(people)))
+
+from services import telegram_outbox
+import io
+import json
+import urllib.error
+import urllib.request
+import config
+telegram_outbox.set_route(db, 'task_paint', ['-700', '555'])
+telegram_outbox.queue(db, 'task_paint', 'Забрать диски', chats=['-700'])
+del telegram._call
+telegram.save_token('1:x')
+sent = []
+
+
+class Answer(io.BytesIO):
+    pass
+
+
+def fake_open(request, timeout=None):
+    body = request.data.decode()
+    if 'chat_id=-700&' in body + '&':
+        raise urllib.error.HTTPError('', 400, 'Bad Request', {}, io.BytesIO(json.dumps(
+            {'ok': False, 'description': 'group chat was upgraded to a supergroup chat',
+             'parameters': {'migrate_to_chat_id': -100700}}).encode()))
+    sent.append(body)
+    return Answer(b'{"ok": true, "result": {}}')
+
+
+real_open, real_mode = urllib.request.urlopen, config.offline_test_mode
+urllib.request.urlopen, config.offline_test_mode = fake_open, lambda: False
+done = telegram_outbox.flush(db)
+urllib.request.urlopen, config.offline_test_mode = real_open, real_mode
+check('группе сменили номер — задача дошла', done == 1 and len(sent) == 1 and 'chat_id=-100700' in sent[0], str(sent))
+people = {r.chat_id: r for r in telegram.get_recipients()}
+check('в получателях новый номер, название на месте', '-700' not in people and people['-100700'].title == 'Покраска РИФ')
+check('и в «Что кому отправлять»', telegram_outbox.route(db, 'task_paint') == ['-100700', '555'],
+      str(telegram_outbox.route(db, 'task_paint')))
+
 db.close()
 finish()

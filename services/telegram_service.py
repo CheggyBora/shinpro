@@ -434,11 +434,17 @@ class TelegramService:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 payload = json.loads(response.read().decode('utf-8'))
         except urllib.error.HTTPError as e:
-            detail = ''
+            detail, moved = '', None
             try:
-                detail = json.loads(e.read().decode('utf-8')).get('description', '')
+                answer = json.loads(e.read().decode('utf-8'))
+                detail = answer.get('description', '')
+                moved = (answer.get('parameters') or {}).get('migrate_to_chat_id')
             except Exception:
                 pass
+            if moved and not files and str(fields.get('chat_id')) != str(moved):
+                # Рабочий чат стал «супергруппой» — у него новый номер
+                self._chat_moved(fields['chat_id'], moved)
+                return self._call(method, {**fields, 'chat_id': moved})
             raise TelegramError(f"Telegram отклонил запрос: {detail or e}")
         except urllib.error.URLError as e:
             raise TelegramError(f"Нет связи с Telegram: {e.reason}")
@@ -449,6 +455,23 @@ class TelegramService:
             raise TelegramError(payload.get('description', 'Telegram вернул ошибку'))
 
         return payload.get('result')
+
+    def _chat_moved(self, old, new):
+        """Telegram сменил номер группы: меняем в получателях и в «Что кому отправлять»."""
+        from models import Settings
+        old, new = str(old), str(new)
+        people = [r for r in self.get_recipients() if r.chat_id != new]
+        for r in people:
+            if r.chat_id == old:
+                r.chat_id = new
+        self.save_recipients(people)
+        for row in self.db.query(Settings).filter(Settings.key.like('telegram_route_%')).all():
+            try:
+                chats = [str(c) for c in json.loads(row.value or '[]')]
+            except (ValueError, TypeError):
+                continue
+            if old in chats:
+                self._settings().set(row.key, json.dumps(list(dict.fromkeys(new if c == old else c for c in chats))))
 
     def _send_to_all(self, build_call, kind=None):
         """

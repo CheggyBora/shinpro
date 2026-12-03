@@ -273,7 +273,8 @@ BLOCKS = [
      'принимать запись всегда по сезону осенью весной сезон часы записывать с до постов под запись машин в час '
      'шаг окон колёса в сборе шины россыпью не выяснили минут услуги за комплект', 'tire'),
     ('tire_orders', 'main', 'Наряды', 'базовое время наряда автосохранение', 'tire'),
-    ('tire_orders', 'buttons', 'Кнопки услуг в наряде', 'порядок кнопок колонка раскладка', 'tire'),
+    ('tire_orders', 'buttons', 'Кнопки услуг в наряде', 'порядок кнопок расставить перетащить раскладка', 'tire'),
+    ('wash', 'washbuttons', 'Кнопки услуг мойки в наряде', 'порядок кнопок расставить перетащить раскладка мойка', 'wash'),
     ('tire_orders', 'wheels', 'Выбор колеса', 'схема машины колёса ремонт жгутом правка диска', 'tire'),
     ('tire_storage', 'storage', 'Хранение и сезон',
      'хранение шин срок хранения месяцев предупредить вызов со склада сезонная перекидка осенью весной напоминание',
@@ -1188,34 +1189,51 @@ def wash_booking(key, name, value):
 # Наряды: кнопки услуг, выбор колеса
 # ----------------------------------------------------------------------
 
-def layout(key):
-    from services import OrderService
-    from services.service_layout import build_columns
+def _lane(value):
+    return directions.WASH if value == directions.WASH else directions.TIRE
+
+
+def layout(key, direction=None):
+    """Сетка кнопок наряда — в том же порядке, что видит приёмщик."""
+    from webui import api as orders
 
     def work(db):
-        names = [s.name for s in OrderService(db).get_all_services()]
-        return {'columns': build_columns(db, list(dict.fromkeys(names)))}
+        from models import Service
+        from services import service_layout
+        lane = _lane(direction)
+        rows = orders.service_buttons(lane)['services']
+        seen = {r['name'] for r in rows}
+        # Услуги только других классов машин — тоже в сетке
+        more = db.query(Service).filter(
+            Service.is_active.isnot(False), Service.direction == lane, Service.is_partner.isnot(True),
+            Service.is_custom.isnot(True)).order_by(Service.id).all()
+        names = [r['name'] for r in rows] + [s.name for s in more if s.name not in seen]
+        order = service_layout.places(db, lane)
+        names = list(dict.fromkeys(names))
+        if order:
+            names.sort(key=lambda n: order.get(n, 10 ** 6))
+        return {'names': names, 'direction': lane, 'changed': bool(order)}
     return _run(key, work, changed=False)
 
 
-def layout_save(key, columns):
-    from services.service_layout import save_layout, COLUMN_COUNT
-    if not isinstance(columns, list) or len(columns) != COLUMN_COUNT:
-        raise ApiError('Нужно четыре колонки')
+def layout_save(key, direction, names):
+    from services.service_layout import save_places
+    if not isinstance(names, list) or not names:
+        raise ApiError('Нет ни одной кнопки')
 
     def work(db):
-        save_layout(db, [[str(n) for n in col if n] for col in columns])
-        return {'message': 'Порядок сохранён. В нарядах он появится при следующем переходе в раздел.'}
+        save_places(db, _lane(direction), [str(n) for n in names if n])
+        return {'message': 'Порядок сохранён'}
     return _run(key, work)
 
 
-def layout_reset(key):
-    from services.service_layout import reset_layout
+def layout_reset(key, direction):
+    from services.service_layout import save_places
 
     def work(db):
-        reset_layout(db)
+        save_places(db, _lane(direction), [])
     _run(key, work)
-    return layout(key)
+    return layout(key, direction)
 
 
 def wheel_names(key, query=''):
@@ -2236,9 +2254,9 @@ ROUTES = [
     ('POST', S + ('wash', 'takes'), lambda p, b, q: wash_takes(b.get('key'), b.get('post'), b.get('yes'))),
     ('POST', S + ('wash', 'booking'), lambda p, b, q: wash_booking(b.get('key'), b.get('name'), b.get('value'))),
     # Наряды
-    ('GET', S + ('layout',), lambda p, b, q: layout(q.get('key'))),
-    ('POST', S + ('layout',), lambda p, b, q: layout_save(b.get('key'), b.get('columns'))),
-    ('POST', S + ('layout', 'reset'), lambda p, b, q: layout_reset(b.get('key'))),
+    ('GET', S + ('layout',), lambda p, b, q: layout(q.get('key'), q.get('direction'))),
+    ('POST', S + ('layout',), lambda p, b, q: layout_save(b.get('key'), b.get('direction'), b.get('names'))),
+    ('POST', S + ('layout', 'reset'), lambda p, b, q: layout_reset(b.get('key'), b.get('direction'))),
     ('GET', S + ('phone', 'names'), lambda p, b, q: phone_names(q.get('key'), q.get('direction'), q.get('q', ''))),
     ('POST', S + ('phone',), lambda p, b, q: phone_change(b.get('key'), b.get('direction'), b.get('add'),
                                                           b.get('remove'), b.get('up'))),
