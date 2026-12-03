@@ -4690,7 +4690,7 @@ function openTask(task, kind, preset) {
   var cpSelect = $('tCp');
   function fillPeople() {
     var mine = people.filter(function (row) {
-      return String(row.shop_id) === String(shopId);
+      return String(row.shop_id) === String(shopId) && row.is_executor !== false;
     });
     cpSelect.innerHTML = '<option value="">—</option>' + mine.map(function (row) {
       return '<option value="' + attr(row.uid) + '"' + (row.uid === task.counterparty_uid

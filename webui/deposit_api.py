@@ -197,13 +197,8 @@ def _open_order(db, order_id):
 
 
 def order_customers(order_id):
-    """
-    Кого можно выбрать заказчиком в наряде: сначала заказчики направлений
-    наряда, ниже — остальные контрагенты: выбрали — стал заказчиком
-    (решение владельца 03.12.2026).
-    """
+    """Кого можно выбрать заказчиком в наряде: только заказчики, исполнителей здесь нет."""
     from services import directions
-    from services.calendar_service import CalendarService
     from services.deposit_service import DepositService
 
     def work(db):
@@ -215,10 +210,7 @@ def order_customers(order_id):
         have = set(directions.parse(order.directions)) | {'shop'}
         balances = service.balances()
         rows = [_row(service, p, balances) for p in service.customers(have)]
-        others = [{'uid': p.uid, 'name': p.name, 'kind': p.kind or '',
-                   'direction_title': DIRECTION_TITLES.get(p.direction or 'tire', '')}
-                  for p in CalendarService(db).counterparties() if not p.is_customer and (p.direction or 'tire') in have]
-        return {'rows': rows, 'others': others, 'current': order.counterparty_uid}
+        return {'rows': rows, 'current': order.counterparty_uid}
     return _run(work)
 
 

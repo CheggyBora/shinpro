@@ -180,9 +180,8 @@ from models import Counterparty
 from services.calendar_service import CalendarService
 weld = CalendarService(db).save_counterparty(None, name='Сварка Север', direction='tire')
 lists = run('customers', id=both['id'])
-check('заказчиков нет, но контрагента выбрать можно', lists['rows'] == [] and [o['name'] for o in lists['others']] == ['Сварка Север']
-      and view['customer']['can'], str(lists))
-view = run('customer', id=both['id'], uid=weld.uid)
+check('исполнитель в заказчиках не маячит', lists['rows'] == [] and 'others' not in lists and view['customer']['can'], str(lists))
+view = run('customer', id=both['id'], name='сварка север')
 db.expire_all()
 check('стал заказчиком, исполнителем остался', view['customer']['name'] == 'Сварка Север' and weld.is_customer and weld.is_executor)
 refused('скидка — под ПИН настроек', 'ПИН', lambda: settings_api.party_discount('9999', weld.uid, 15))

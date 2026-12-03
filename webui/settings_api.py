@@ -1447,15 +1447,11 @@ def parties(key, direction='tire', query=''):
     def work(db):
         where = _party_direction(db, direction)
         rows = [{'uid': p.uid, 'name': p.name, 'kind': p.kind or '',
-                 'sub': ' · '.join(x for x in (_roles_text(p), p.kind or '') if x)}
+                 'executor': p.is_executor is not False, 'customer': bool(p.is_customer)}
                 for p in CalendarService(db).counterparties(where)]
         found = search_service.filter_rows(rows, query or '', lambda r: dict(texts=[r['name'], r['kind']]))
         return {'direction': where, 'rows': found, 'total': len(rows), 'fields': PARTY_FIELDS}
     return _run(key, work, changed=False)
-
-def _roles_text(party):
-    roles = [t for flag, t in ((party.is_executor is not False, 'исполнитель'), (bool(party.is_customer), 'заказчик')) if flag]
-    return ' и '.join(roles)
 
 
 def _telegram_hint(db, nick):

@@ -459,6 +459,9 @@ check('новый — в направлении своей страницы (м�
 lists = {d: [r['uid'] for r in get('/api/settings/parties?direction=' + d)[1]['rows']] for d in ('tire', 'wash', 'shop')}
 check('на каждой странице — только свои контрагенты', uid in lists['tire'] and lists['wash'] == [wash_uid]
       and lists['shop'] == [shop_uid] and wash_uid not in lists['tire'], str(lists))
+post('/api/settings/party', {'values': {'name': 'Таксопарк', 'is_executor': False, 'is_customer': True}, 'direction': 'shop'})
+roles = {r['name']: (r['executor'], r['customer']) for r in get('/api/settings/parties?direction=shop')[1]['rows']}
+check('заказчики и исполнители порознь', roles == {'Аксессуары-М': (True, False), 'Таксопарк': (False, True)}, str(roles))
 code, card, _ = get('/api/settings/party?uid=' + shop_uid)
 check('контрагент магазина: direction=shop', card['direction'] == 'shop', str(card.get('direction')))
 post('/api/settings/party', {'uid': shop_uid, 'values': dict(card['values'], phone='+7 900 555-55-55'),

@@ -382,7 +382,7 @@ async function pickCustomer(o) {
     closeModal();
     toast(uid || name ? 'Заказчик выбран' : 'Заказчик убран');
   };
-  // Любой контрагент становится заказчиком; нет в списке — добавляем по названию (03.12.2026)
+  // Только заказчики: исполнители здесь не маячат; нет в списке — добавляем по названию
   const find = h('input', {class: 'field', maxlength: 200, placeholder: 'Найти или вписать нового', 'aria-label': 'Найти или вписать нового'});
   const list = h('div', {class: 'cust-list'});
   const draw = () => {
@@ -393,13 +393,11 @@ async function pickCustomer(o) {
       h('b', {}, r.name), h('span', {class: 'muted small'},
         [r.direction_title, r.kind, r.discount ? `скидка ${r.discount}%` : null].filter(Boolean).join(' · ')),
       r.balance_text ? h('span', {class: 'dep' + (r.balance > 0 ? '' : ' bad')}, r.balance_text) : null);
-    const others = data.others.filter(fit);
-    const same = [...data.rows, ...data.others].some((r) => r.name.toLowerCase() === low);
+    const same = data.rows.some((r) => r.name.toLowerCase() === low);
     list.replaceChildren(...data.rows.filter(fit).map(item),
-      ...(others.length ? [h('span', {class: 'muted small'}, 'Другие контрагенты — станут заказчиками'), ...others.map(item)] : []),
       ...(text && !same ? [h('button', {type: 'button', class: 'cust-item', onclick: () => choose(null, text)},
         h('b', {}, `+ Добавить «${text}»`), h('span', {class: 'muted small'}, 'Новый заказчик. Телефон, ИНН и скидку — потом в «Контрагентах»'))] : []),
-      ...(!text && !data.rows.length && !data.others.length ? [h('p', {class: 'muted'}, 'Контрагентов пока нет — впишите название')] : []));
+      ...(!text && !data.rows.length ? [h('p', {class: 'muted'}, 'Заказчиков пока нет — впишите название')] : []));
   };
   find.addEventListener('input', draw);
   draw();

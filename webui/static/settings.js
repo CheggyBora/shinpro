@@ -1046,6 +1046,8 @@ async function loadParty(uid) {
     const res = await act(() => sapi('GET', `/api/settings/party?uid=${enc(uid)}`));
     if (!res || p.uid !== uid) return;
     p.data = res;
+    // Открыли или сохранили того, кого в этой вкладке нет, — показываем его вкладку
+    if (!res['is_' + p.role]) p.role = res.is_customer ? 'customer' : 'executor';
   }
   p.form = Object.fromEntries((p.list ? p.list.fields : []).map(([k]) => [k, p.data ? p.data.values[k] : '']));
   partyRoles(p);
@@ -1056,30 +1058,37 @@ const PARTY_HINTS = {tire: 'Поставщики шин и расходнико�
   wash: 'Поставщики химии и расходников мойки.', shop: 'Поставщики товаров магазина.'};
 // Контрагенты — у каждого направления свои: направление задаёт сама страница
 function pageParties(dir) {
-  if (st.party.dir !== dir) st.party = {dir, uid: null, q: '', data: null, list: null, form: null};
+  if (st.party.dir !== dir) st.party = {dir, role: st.party.role, uid: null, q: '', data: null, list: null, form: null};
   const p = st.party;
+  p.role = p.role || 'customer';
   if (!p.list) { loadParties().then(() => loadParty(p.uid)); }
   // Вернулись в раздел или страница перерисовалась — список и карточка рисуются заново
   else queueMicrotask(() => { drawPartyList(); drawPartyForm(); });
   const search = h('input', {class: 'field', type: 'search', placeholder: 'Поиск контрагента', value: p.q, autocomplete: 'off', 'aria-label': 'Поиск контрагента',
     oninput: debounce((e) => { p.q = e.target.value.trim(); loadParties(); }, 200)});
   return [card('main', PARTY_TITLES[dir],
-    hint(PARTY_HINTS[dir] + ' В задаче календаря контрагент выбирается из этого списка. Правки здесь сохраняются сразу.'),
+    hint('Заказчики привозят машины и платят с депозита — их выбирают в наряде. Исполнителям отдаём работу — их выбирают в задачах и работах у партнёра. '
+      + PARTY_HINTS[dir]),
     h('div', {class: 'st-parties'},
-      h('div', {class: 'st-col st-party-list'}, search, h('div', {id: 'partyList'}), btn('+ Добавить', () => { loadParty(null).then(() => { const f = $('pf-name'); if (f) f.focus(); }); }, 'wide')),
+      h('div', {class: 'st-col st-party-list'}, h('div', {id: 'partyRoles'}), search, h('div', {id: 'partyList'}), btn('+ Добавить', () => { loadParty(null).then(() => { const f = $('pf-name'); if (f) f.focus(); }); }, 'wide')),
       h('div', {class: 'st-party', id: 'partyForm'})))];
 }
 // Кто он: исполнитель (отдаём ему работу), заказчик (его машины, депозит) или оба
 function partyRoles(p) {
   const d = p.data;
-  Object.assign(p.form, {is_executor: d ? d.is_executor : true, is_customer: d ? d.is_customer : false,
+  Object.assign(p.form, {is_executor: d ? d.is_executor : p.role === 'executor', is_customer: d ? d.is_customer : p.role === 'customer',
     discount_percent: d ? String(d.discount || 0) : '0'});
 }
 function drawPartyList() {
   const p = st.party, box = $('partyList');
   if (!box || !p.list) return;
-  box.replaceChildren(listBox(p.list.rows.map((r) => ({value: r.uid, text: r.name, sub: r.sub || r.kind})), p.uid, (uid) => loadParty(uid),
-    {label: 'Контрагенты', cls: 'st-plist', empty: p.q ? 'Ничего не нашлось' : 'Контрагентов пока нет'}));
+  // Заказчики и исполнители — порознь (решение владельца 03.12.2026)
+  const of = (role) => p.list.rows.filter((r) => r[role]);
+  $('partyRoles').replaceChildren(seg([['customer', `Заказчики · ${of('customer').length}`], ['executor', `Исполнители · ${of('executor').length}`]], p.role,
+    (role) => { p.role = role; loadParty(null); }, 'Кого показать'));
+  box.replaceChildren(listBox(of(p.role).map((r) => ({value: r.uid, text: r.name, sub: r.kind})), p.uid, (uid) => loadParty(uid),
+    {label: p.role === 'customer' ? 'Заказчики' : 'Исполнители', cls: 'st-plist',
+      empty: p.q ? 'Ничего не нашлось' : p.role === 'customer' ? 'Заказчиков пока нет' : 'Исполнителей пока нет'}));
 }
 function drawPartyForm() {
   const p = st.party, box = $('partyForm');
@@ -1101,12 +1110,10 @@ function drawPartyForm() {
       form.append(h('span', {class: 'st-label'}, 'Кто он'), h('div', {class: 'st-checks st-row-checks'},
         check('Исполнитель — отдаём ему работу', p.form.is_executor, (v) => { p.form.is_executor = v; drawPartyForm(); }),
         check('Заказчик — привозит машины, платит с депозита', p.form.is_customer, (v) => { p.form.is_customer = v; drawPartyForm(); })));
-      // Скидка на виду у каждого: вписали — значит, он заказчик (03.12.2026)
-      form.append(h('label', {for: 'pf-discount'}, 'Скидка ему, %'),
+      if (p.form.is_customer) form.append(h('label', {for: 'pf-discount'}, 'Скидка ему, %'),
         h('div', {class: 'st-inline'}, h('input', {class: 'field st-num', id: 'pf-discount', value: p.form.discount_percent, inputmode: 'numeric',
-          'aria-label': 'Скидка ему, %', oninput: (e) => { p.form.discount_percent = e.target.value; },
-          onchange: () => { if (Number(p.form.discount_percent) > 0 && !p.form.is_customer) { p.form.is_customer = true; drawPartyForm(); } }}),
-        h('span', {class: 'muted'}, 'сама встаёт в наряд, где он заказчик')));
+          'aria-label': 'Скидка ему, %', oninput: (e) => { p.form.discount_percent = e.target.value; }}),
+        h('span', {class: 'muted'}, 'сама встаёт в его наряды')));
     }
   }
   const d = p.data;

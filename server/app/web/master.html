@@ -2799,10 +2799,10 @@ function customSheet() {
   });
 }
 
-// Заказчик-юрлицо: любой контрагент или новый — впишите название
+// Заказчик-юрлицо: из заказчиков или новый — впишите название
 function custSheet(button) {
   busy(button, desk('customers', { id: state.live.id })).then(function (data) {
-    var rows = data.rows.concat(data.others);
+    var rows = data.rows;
     var box = sheet('<h3>Заказчик</h3><input id="shFind" type="text" maxlength="200" autocomplete="off" aria-label="Найти или вписать нового" placeholder="Найти или вписать нового">'
       + '<div id="shList" class="field-gap"></div>'
       + (data.current ? '<div class="acts"><button type="button" class="ghost" data-none>Без заказчика</button></div>' : ''));
@@ -2815,7 +2815,7 @@ function custSheet(button) {
         return '<button type="button" class="opt" data-uid="' + escape(r.uid) + '">' + (r.uid === data.current ? '✓ ' : '')
           + escape(r.name) + (r.balance ? ' · ' + escape(r.balance_text) : '') + '</button>';
       }).join('') + (text && !same ? '<button type="button" class="opt" data-new>Добавить «' + escape(text) + '»</button>' : '')
-        + (!found.length && !text ? '<p class="note">Контрагентов пока нет — впишите название</p>' : '');
+        + (!found.length && !text ? '<p class="note">Заказчиков пока нет — впишите название</p>' : '');
       all($('shList'), '[data-uid]').forEach(function (b) { b.addEventListener('click', function () { pick(b, { uid: b.getAttribute('data-uid') }); }); });
       var add = $('shList').querySelector('[data-new]');
       if (add) add.addEventListener('click', function () { pick(add, { name: text }); });

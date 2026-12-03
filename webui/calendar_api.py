@@ -509,7 +509,10 @@ def _form(db, service, task=None):
               'directions': [{'key': d, 'title': _directions.TITLES[d]} for d in dirs],
               'categories': {d: _category_rows(d, keep) for d in dirs},
               'parties': {d: [{'uid': c.uid, 'name': c.name, 'telegram': c.telegram or ''}
-                              for c in service.counterparties(d)] for d in dirs},
+                              for c in service.counterparties(d)
+                              # Заказчику задачу не отдают; выбранный раньше остаётся
+                              if c.is_executor is not False or (task is not None and c.uid == task.counterparty_uid)]
+                          for d in dirs},
               'people': [{'chat': p.chat_id, 'title': p.title + (f'  @{p.username}' if p.username else ''),
                           'username': p.username or ''} for p in people]}
     if task is None:
