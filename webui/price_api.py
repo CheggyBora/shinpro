@@ -155,7 +155,10 @@ def _float(value, what):
 def _tire_services(db, vehicle):
     """Позиции для типа машин — как load_services старого экрана."""
     from services.service_layout import build_columns
+    from services.tire_storage_service import SERVICE_NAME
+    # Хранение — отдельным блоком сверху, в общем списке его нет (04.12.2026)
     rows = db.query(Service).filter(
+        Service.name != SERVICE_NAME,
         (Service.vehicle_type == vehicle) | (Service.vehicle_type == 'all'),
         Service.is_active.isnot(False),
         Service.direction != 'wash').order_by(Service.id).all()
@@ -252,6 +255,10 @@ def save_tire(key, vehicle, rows, storage):
             else:
                 storage_changes += 1
                 db.add(Settings(key=setting_key, value=str(int(new_price))))
+        if storage_changes:
+            from services.tire_storage_service import TireStorageService
+            db.flush()
+            TireStorageService(db).sync_service_prices()
 
         price_fields = [f'price_r{n}' for n in range(13, 25)]
         for service_id, values in row_values.items():
@@ -351,7 +358,7 @@ def add_service(key, body):
             given = (body.get('prices') or {}).get(kind) or {}
             table[kind] = {int(r): _float(v, f'Цена R{r}') for r, v in given.items() if str(r).isdigit()}
         minutes = _float(body.get('minutes'), 'Время')
-        cost = _float(body.get('cost'), 'Себестоимость')
+        cost = _float(body.get('cost'), 'Расходник')
         try:
             rows = PriceListService(db).add_service(
                 body.get('name'), direction=direction, mode=mode, prices=table,
@@ -483,11 +490,11 @@ DIFFERENT = 'разное'
 # Колонка → (поле, заголовок, вопрос, целое ли, верхний предел)
 NUMBERS = {
     'price': ('flat_price', 'Единая цена', 'Цена при любом диаметре, ₽. 0 — цена из таблицы по диаметрам', False, None),
-    'cost': ('cost', 'Себестоимость', 'Закупка товара или материалы внутри работы, ₽', False, None),
+    'cost': ('cost', 'Расходник', 'Материалы на одну работу, ₽. У товара — закупка', False, None),
     'minutes': ('duration_minutes', 'Время выполнения', 'Сколько минут занимает услуга', True, None),
     'discount': ('max_discount_percent', 'Максимальная скидка', 'Наибольшая скидка, %. 100 — без ограничений', True, 100),
 }
-TOGGLES = {'extra': 'is_extra', 'goods': 'is_goods', 'editable': 'editable_price'}
+TOGGLES = {'extra': 'is_extra', 'goods': 'is_goods', 'editable': 'editable_price', 'pay': 'no_salary'}
 
 
 def _cost(row):
@@ -500,6 +507,13 @@ def _show(field, value):
     if field == 'max_discount_percent':
         return 'без огр.' if value is None or value >= 100 else f'{value}'
     return f'{value or 0:.0f}'
+
+
+def _paid_to(db, row):
+    """Кому идёт зарплата с позиции: с товаров — только при базе «от выручки»."""
+    masters = not row.is_goods or directions.salary_base(db, row.direction or 'tire') == 'revenue'
+    admin = not row.is_goods or directions.admin_salary_base(db) == 'revenue'
+    return 'да' if masters and admin else 'админу' if admin else 'мастерам' if masters else 'нет'
 
 
 def _value(row, field):
@@ -543,6 +557,7 @@ def props(key, query=''):
                     'extra': _same(rows, lambda r: 'допродажа' if r.is_extra else 'основная'),
                     'goods': _same(rows, lambda r: 'товар' if r.is_goods else 'работа'),
                     'editable': _same(rows, lambda r: 'да' if r.editable_price else '—'),
+                    'pay': _same(rows, lambda r: 'нет' if r.no_salary else _paid_to(db, r)),
                     'each': [{'id': r.id, 'title': _class_title(db, r)} for r in rows]}
             for column, (field, *_rest) in NUMBERS.items():
                 item[column] = _same(rows, lambda r, f=field: _show(f, _value(r, f)))
@@ -581,6 +596,8 @@ def props_toggle(key, direction, name, column, value=None):
     try:
         rows = _group_rows(db, direction, name)
         service = PriceListService(db)
+        if field == 'no_salary' and not any(r.no_salary or _paid_to(db, r) != 'нет' for r in rows):
+            raise ApiError('Это товар: зарплата с него и так не идёт')
         values = {bool(getattr(r, field)) for r in service.shown(rows) or rows}
         if len(values) == 1:
             new = not values.pop()
@@ -604,7 +621,8 @@ def props_toggle(key, direction, name, column, value=None):
         if changed:
             word = {'is_extra': 'допродажа' if new else 'основная',
                     'is_goods': 'товар' if new else 'работа',
-                    'editable_price': 'цена в наряде' if new else 'цена из прайса'}[field]
+                    'editable_price': 'цена в наряде' if new else 'цена из прайса',
+                    'no_salary': 'зарплата не начисляется' if new else 'зарплата начисляется'}[field]
             _log(db, f'«{rows[0].name}» — {word}')
         return {'ok': True}
     finally:
@@ -627,6 +645,9 @@ def props_set(key, direction, name, column, value=None, values=None):
     _check(key)
     if column not in NUMBERS:
         raise ApiError('Непонятное свойство')
+    from services.tire_storage_service import SERVICE_NAME
+    if column == 'price' and name == SERVICE_NAME:
+        raise ApiError('Цена хранения — в блоке «Цены на хранение шин»')
     field, title, _prompt, _whole, maximum = NUMBERS[column]
 
     def number(raw):

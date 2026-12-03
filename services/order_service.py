@@ -253,6 +253,7 @@ class OrderService:
                 # это его закупочная цена
                 consumable_cost=self._consumable_cost(service),
                 is_goods=bool(service.is_goods),
+                no_salary=bool(service.no_salary),
                 direction=getattr(service, 'direction', None) or 'tire',
             )
             # Мойка: минуты по классу машины из прайса — в строку, в наряде

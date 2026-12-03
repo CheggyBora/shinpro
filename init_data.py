@@ -282,6 +282,10 @@ def initialize_data():
         db.add(storage_service)
         db.commit()
         print("Услуга 'Хранение шин' добавлена успешно")
+    # Цена хранения одна — из блока «Цены на хранение шин» прайса
+    from services.tire_storage_service import TireStorageService
+    TireStorageService(db).sync_service_prices()
+    db.commit()
     
     # Проверка и добавление услуги "Ремонт кордовой заплаткой"
     cord_repair_service = db.query(Service).filter(Service.name == 'Ремонт кордовой заплаткой').first()

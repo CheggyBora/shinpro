@@ -430,11 +430,11 @@ function newService() {
     editableBox.hidden = wash || f.mode !== 'editable';
     washBox.hidden = !wash;
   };
-  const cost = moneyField({'aria-label': 'Себестоимость, ₽'});
+  const cost = moneyField({'aria-label': 'Расходник, ₽'});
   const minutes = field({inputmode: 'numeric', class: 'field pr-num pr-short', 'aria-label': 'Время, мин'});
   const props = h('div', {class: 'pr-inline'},
     h('label', {class: 'pr-check', for: 'nsExtra'}, extra, 'допродажа'),
-    h('span', {class: 'muted'}, 'себестоимость, ₽'), cost, h('span', {class: 'muted'}, 'время, мин'), minutes);
+    h('span', {class: 'muted'}, 'расходник, ₽'), cost, h('span', {class: 'muted'}, 'время, мин'), minutes);
   const save = h('button', {type: 'submit', class: 'btn lg accent'}, 'Добавить услугу');
   const form = h('form', {class: 'form', onsubmit: async (e) => {
     e.preventDefault();
@@ -494,10 +494,11 @@ function newGoods() {
 
 // --- Свойства позиций -------------------------------------------------------------------
 const PROP_COLUMNS = [['title', 'Позиция'], ['machines', 'Для каких машин'], ['extra', 'Вид'], ['goods', 'Тип'], ['price', 'Цена, ₽'],
-  ['cost', 'Себестоимость'], ['minutes', 'Время, мин'], ['discount', 'Макс. скидка, %'], ['editable', 'Цена в наряде']];
+  ['cost', 'Расходник, ₽'], ['pay', 'Зарплата'], ['minutes', 'Время, мин'], ['discount', 'Макс. скидка, %'], ['editable', 'Цена в наряде']];
 const TOGGLE_ASK = {
   extra: ['Сделать у всех типов машин «допродажа» или у всех «основная»?', 'Допродажа', 'Основная'],
   goods: ['Сделать у всех типов машин «товар» или у всех «работа»?', 'Товар', 'Работа'],
+  pay: ['Начислять зарплату с этой позиции у всех типов машин?', 'Не начислять', 'Начислять'],
   editable: ['Вписывать цену в наряде у всех типов машин или у всех брать из прайса?', 'В наряде', 'Из прайса'],
 };
 const props_ = {data: null, focus: null, selected: null};
@@ -510,7 +511,7 @@ function openProps(focusName) {
   search.addEventListener('input', debounce(() => loadProps(search.value), 200));
   openPr('Свойства позиций', [
     h('p', {class: 'pr-text muted'}, 'Одна строка на позицию: меняете время или расходник — меняется сразу у легковых, джипов и категории С. ' +
-      '«разное» — у типов машин значения не совпадают. Двойной щелчок по ячейке — изменить; вид, тип и цену в наряде он переключает.'),
+      '«разное» — у типов машин значения не совпадают. Двойной щелчок по ячейке — изменить; вид, тип, зарплату и цену в наряде он переключает. «Зарплата: нет» — с позиции никому не начисляется.'),
     h('div', {class: 'row'}, search, h('span', {class: 'pr-grow'}), h('span', {class: 'muted', id: 'propsCount'})),
     h('div', {class: 'pr-scroll pr-props-box'}, h('table', {class: 'table pr-table pr-props'},
       h('thead', {}, h('tr', {}, PROP_COLUMNS.map(([k, t]) => h('th', {class: k === 'title' || k === 'machines' ? null : 'pr-c'}, t)))),

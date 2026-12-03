@@ -24,6 +24,9 @@ class WorkOrderItem(Base):
     # поменяться задним числом
     is_goods = Column(Boolean, default=False, nullable=False)
 
+    # Снимок «зарплата с позиции не идёт» — по той же причине
+    no_salary = Column(Boolean, default=False, nullable=False, server_default='0')
+
     # Скидку по этой позиции поставили вручную. Общая скидка на наряд
     # такую позицию не трогает: значение выставил человек осознанно,
     # и затирать его автоматикой нельзя.

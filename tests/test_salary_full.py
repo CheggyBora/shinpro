@@ -274,6 +274,31 @@ orders.set_order_admin(order.id, 'tire', OLGA)
 got = pay(order, 'mixed', 500)
 check('раздельная оплата не меняет зарплату: Иван 680, Ольга 100',
       got == {IVAN: 680.0, OLGA: 100.0}, str(got))
+
+print('\n=== З. Позиция, с которой зарплата не идёт ===')
+db.add(Service(name='Вентиль под датчик', vehicle_type='car', price_r16=700, no_salary=True))
+db.commit()
+sensor = db.query(Service).filter_by(name='Вентиль под датчик').first()
+for base in ('minus', 'revenue'):
+    settings.set('salary_base_tire', base)
+    order = tire_order('З001ЗЗ77', BAL)
+    orders.set_order_masters(order.id, [IVAN])
+    orders.set_order_admin(order.id, 'tire', OLGA)
+    stock.set_enabled(False)
+    orders.add_service_to_order(order.id, sensor.id)
+    sensor.no_salary = False
+    db.commit()
+    got = pay(order)
+    sensor.no_salary = True
+    db.commit()
+    # Балансировка 800: Ольга 5% = 40; вентиль 700 не начислен никому, хоть отметку и сняли потом
+    check(f'с вентиля не начислено ({base})', got == {IVAN: 296.0 if base == 'minus' else 320.0, OLGA: 40.0}, str(got))
+settings.set('salary_base_tire', 'minus')
+order = tire_order('З002ЗЗ77', sensor.id)
+orders.set_order_masters(order.id, [IVAN])
+orders.set_order_admin(order.id, 'tire', OLGA)
+check('наряд из одного вентиля пробивается', pay(order) == {})
+
 db.refresh(shift)
 totals = CashService(db).totals(shift)
 # Наличными пришло всё, что пробили наличными, + 500 из раздельной; ушло — возвраты

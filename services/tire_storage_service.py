@@ -22,6 +22,10 @@ DEFAULT_STORAGE_PRICES = {
 }
 
 
+# Услуга прайса, которой хранение стоит в наряде
+SERVICE_NAME = 'Хранение шин'
+
+
 class TireStorageService:
     # Отметка о том, что сроки уже проставлены разом. Живёт в настройках,
     # а не в коде: иначе переустановка программы прошлась бы по складу
@@ -51,6 +55,20 @@ class TireStorageService:
                 pass
 
         return float(DEFAULT_STORAGE_PRICES[diameter_num])
+
+    def sync_service_prices(self):
+        """
+        Цена хранения одна — та, что в блоке «Цены на хранение шин». Услуга
+        «Хранение шин», добавленная прямо в наряд, берёт её же (04.12.2026:
+        были две цены в двух местах прайса). Не коммитит.
+        """
+        from models import Service
+        for row in self.db.query(Service).filter(Service.name == SERVICE_NAME).all():
+            row.flat_price = None
+            for diameter in DEFAULT_STORAGE_PRICES:
+                price = self.calculate_price(diameter)
+                if getattr(row, f'price_r{diameter}') != price:
+                    setattr(row, f'price_r{diameter}', price)
 
     def storage_months(self):
         """Срок хранения в месяцах. Ноль — срок не ставим."""

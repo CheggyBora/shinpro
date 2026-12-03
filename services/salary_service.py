@@ -94,8 +94,9 @@ class SalaryService:
             direction = getattr(item, 'direction', None) or 'tire'
             if direction == directions.SHOP:
                 continue
-            # Работа у партнёра — делали не мастера: начисляется по её правилу
-            if getattr(item, 'partner_task_uid', None):
+            # Работа у партнёра — делали не мастера: начисляется по её правилу.
+            # «Зарплата: нет» в прайсе — с позиции не начисляется никому
+            if getattr(item, 'partner_task_uid', None) or item.no_salary:
                 continue
             if getattr(item, 'is_goods', False) and \
                     directions.salary_base(self.db, direction) != 'revenue':
@@ -414,7 +415,7 @@ class SalaryService:
         for item in items:
             direction = getattr(item, 'direction', None) or 'tire'
             admin = admins.get(direction)
-            if admin is None or float(admin.admin_percent or 0) <= 0:
+            if admin is None or float(admin.admin_percent or 0) <= 0 or item.no_salary:
                 continue
             goods = bool(getattr(item, 'is_goods', False))
             if getattr(order, 'is_warranty', False) and getattr(item, 'partner_task_uid', None):

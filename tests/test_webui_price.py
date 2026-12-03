@@ -36,6 +36,7 @@ directions.set_enabled(db, True, True)
 db.add(Service(name='Шиномонтаж', vehicle_type='car', price_r16=1000, price_r17=1200, duration_minutes=20))
 db.add(Service(name='Шиномонтаж', vehicle_type='suv', price_r16=1500))
 db.add(Service(name='Шиномонтаж', vehicle_type='truck', price_r16=2500))
+db.add(Service(name='Хранение шин', vehicle_type='all', price_r16=1))
 db.add(Service(name='Вентиль чёрный', vehicle_type='all', flat_price=150, is_goods=True, is_extra=True))
 db.commit()
 MOUNT_CAR = db.query(Service).filter_by(name='Шиномонтаж', vehicle_type='car').first().id
@@ -120,6 +121,15 @@ code, res = post('/api/price/tire/save', {'vehicle': 'car', 'storage': {'storage
 check('правка хранения — в журнале', code == 200 and audit_has('Хранение R16: 5500 -> 6000'), str(res))
 code, res = post('/api/price/tire/save', {'vehicle': 'car', 'rows': {str(MOUNT_CAR): {'16': '-5'}}})
 check('минус — понятная ошибка', code == 400 and 'меньше нуля' in res['error'], str(res))
+_db = SessionLocal()
+from services import OrderService
+_st = _db.query(Service).filter_by(name='Хранение шин').first()
+check('в наряде хранение — по той же цене', OrderService.price_for(_st, 'R16') == 6000 and OrderService.price_for(_st, 'R13') == 4000,
+      str((_st.price_r13, _st.price_r16)))
+code, res = post('/api/price/props/set', {'direction': 'tire', 'name': 'Хранение шин', 'column': 'price', 'value': '900'})
+check('вторую цену хранения в свойствах не поставить', code == 400 and 'Цены на хранение' in res['error'], str(res))
+_db.close()
+check('в общем списке хранения нет — только блок сверху', all(r['name'] != 'Хранение шин' for r in get('/api/price/tire?vehicle=car')[1]['rows']))
 code, res = post('/api/price/tire/save', {'vehicle': 'car', 'storage': {'storage_price_r13': 'много'}})
 check('хранение не числом — ошибка, ничего не сохранено', code == 400 and 'числом' in res['error'], str(res))
 
@@ -134,7 +144,7 @@ code, res = post('/api/price/service', {'name': 'Правка диска', 'mode
 check('услуга по радиусам добавлена', code == 200 and res['name'] == 'Правка диска', str(res))
 s = SessionLocal()
 rows = s.query(Service).filter_by(name='Правка диска').all()
-check('одна строка «для любых машин», минуты и себестоимость',
+check('одна строка «для любых машин», минуты и расходник',
       len(rows) == 1 and rows[0].vehicle_type == 'all' and rows[0].price_r16 == 800
       and rows[0].duration_minutes == 30 and rows[0].consumable_cost == 50 and rows[0].is_extra, str(rows))
 s.close()
@@ -188,10 +198,16 @@ check('теперь одинаково — 25', mount['minutes'] == '25', str(mo
 ids = {e['title']: e['id'] for e in mount['each']}
 code, res = post('/api/price/props/set', {'direction': 'tire', 'name': 'Шиномонтаж', 'column': 'cost',
                                           'values': {str(ids['Легковой']): '10', str(ids['Джип/Кроссовер']): '20', str(ids['Категория С']): '30'}})
-check('себестоимость — своя у каждого типа', code == 200 and res['changed'] == 3, str(res))
-check('в журнале — с типом машины', audit_has('«Шиномонтаж» (Джип/Кроссовер) — себестоимость: 0 -> 20'))
+check('расходник — свой у каждого типа', code == 200 and res['changed'] == 3, str(res))
+check('в журнале — с типом машины', audit_has('«Шиномонтаж» (Джип/Кроссовер) — расходник: 0 -> 20'))
 code, res = post('/api/price/props/set', {'direction': 'tire', 'name': 'Шиномонтаж', 'column': 'discount', 'value': '150'})
 check('скидка больше 100 — нельзя', code == 400 and 'не больше 100' in res['error'], str(res))
+pay = lambda: next(r for r in get('/api/price/props')[1]['rows'] if r['name'] == 'Шиномонтаж' and r['direction'] == 'tire')['pay']
+before = pay()
+code, res = post('/api/price/props/toggle', {'direction': 'tire', 'name': 'Шиномонтаж', 'column': 'pay'})
+check('зарплата с позиции выключается', before == 'да' and code == 200 and pay() == 'нет', str(res))
+post('/api/price/props/toggle', {'direction': 'tire', 'name': 'Шиномонтаж', 'column': 'pay'})
+check('и включается обратно', pay() == 'да')
 code, res = post('/api/price/props/toggle', {'direction': 'tire', 'name': 'Правка литого диска', 'column': 'extra'})
 s = SessionLocal()
 check('вид переключился: допродажа → основная', code == 200
