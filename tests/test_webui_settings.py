@@ -117,7 +117,7 @@ def group_map(st):
 check('группы: ОБЩИЕ и ШИНОМОНТАЖ; мойки и магазина нет', list(group_map(st)) == ['Общие', 'Шиномонтаж'],
       str(group_map(st)))
 check('ОБЩИЕ: «Название и реквизиты» первым, «Печать и отчёты», связь в конце',
-      group_map(st)['Общие'] == ['company', 'what', 'shift', 'payments', 'classes', 'masters', 'clients', 'print', 'sync', 'telegram', 'verify'],
+      group_map(st)['Общие'] == ['company', 'what', 'shift', 'payments', 'classes', 'people', 'masters', 'clients', 'print', 'sync', 'telegram', 'verify'],
       str(group_map(st)['Общие']))
 check('ШИНОМОНТАЖ: посты и очередь, наряды и кнопки, хранение шин, контрагенты',
       group_map(st)['Шиномонтаж'] == ['tire_queue', 'tire_orders', 'tire_storage', 'parties_tire'], str(group_map(st)))

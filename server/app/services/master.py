@@ -113,8 +113,8 @@ def login(db, device, local_id, pin):
     if row is None:
         raise MasterError('Такого сотрудника в этой точке нет')
     if not row.pin_hash:
-        raise MasterError('ПИН ещё не задан. Попросите приёмщика: '
-                          '«Сотрудники» → «ПИН для телефона»')
+        raise MasterError('ПИН ещё не задан. Попросите администратора: '
+                          '«Настройки» → «Сотрудники» → «ПИН для телефона»')
 
     if not hmac.compare_digest(row.pin_hash, hash_pin(pin)):
         device.pin_fails = (device.pin_fails or 0) + 1

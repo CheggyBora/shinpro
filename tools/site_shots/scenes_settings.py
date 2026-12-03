@@ -168,6 +168,11 @@ def masters_salary(s):
     return block(s, '#b-masters-salary', max_ratio=0.9)
 
 
+def people(s):
+    open_settings(s, 'people', STEP_WIDTH, 1000, 2.0)
+    return block(s, '#b-people-list', max_ratio=0.9)
+
+
 def telegram(s):
     open_settings(s, 'telegram', 1440, 1700, 2.0)
     # Вся страница в окне: убираем внутреннюю прокрутку
@@ -270,6 +275,7 @@ SCENES = {
     'settings-tire-storage': tire_storage,
     'settings-wash': wash,
     'settings-masters-salary': masters_salary,
+    'settings-people': people,
     'settings-telegram': telegram,
     'settings-parties': parties,
     'settings-sync': sync,

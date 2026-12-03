@@ -71,7 +71,7 @@ def steps(db, account):
     add('staff', 'Мастера и администраторы заведены',
         ids and db.query(ShopEmployee).filter(ShopEmployee.shop_id.in_(ids),
                                               ShopEmployee.is_active.is_(True)).count() > 0,
-        'Программа: раздел «Сотрудники».')
+        'Программа: «Настройки» → «Сотрудники».')
     if 'master' in have:
         add('master', 'Телефоны мастеров подключены',
             ids and db.query(MasterDevice).filter(MasterDevice.shop_id.in_(ids),

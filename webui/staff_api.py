@@ -8,14 +8,11 @@
   · кто на смене: «Начать смену» / «Закончить смену» по номеру, зарплата
     за текущую смену с разбором по нарядам, посты мойки на день
     (окно «Закрыть пост…»);
-  · новый сотрудник: номер, имя, категория, администратор с процентом;
-  · список: имя, категория, ставка, ПИН для телефона, партнёры — правки
-    по админскому PIN там же, где и в старом экране; «мастера видят свой
-    заработок»;
   · зарплата за период по сменам, выдача (аванс — отдельным «да»),
     история выплат и отмена, ведомость за период в файл;
-  · категории мастеров (ui/employee_roles_editor.py — в старом окне это
-    Настройки → «Категории мастеров»).
+  · новый сотрудник, имя, категория, ставка, ПИН и права телефона — в
+    «Настройки» → «Сотрудники» (решение владельца 03.12.2026), сюда из
+    настроек приходят с ключом входа по ПИН.
 
 Считают и проверяют services (EmployeeService, ShiftService, CashService,
 PayoutService, EmployeeRoleService, WashTiming); здесь только данные для
@@ -28,6 +25,7 @@ import threading
 from datetime import datetime, timedelta
 
 from models import Employee
+from services.auth_service import CHECKED
 from utils import as_naive, get_moscow_time
 from webui.api import ApiError, _db
 
@@ -93,13 +91,6 @@ def _nudge(reason):
         sync_nudge.request(reason)
     except Exception:
         pass
-
-
-def _verify(db, pin):
-    from services.auth_service import AuthService
-    if not str(pin or '').strip():
-        raise ApiError('Введите админский PIN-код')
-    return AuthService(db).verify_pin(str(pin))
 
 
 # ---------------------------------------------------------------------------
@@ -189,47 +180,76 @@ def overview():
     def build(db):
         service = EmployeeService(db)
         roles = EmployeeRoleService(db)
-        try:
-            role_rows = roles.offered()
-        except Exception:
-            db.rollback()
-            role_rows = []
         people = []
         for emp in service.get_all_employees():
             people.append({'id': emp.id, 'name': emp.name or '', 'title': emp.title,
                            'place': _place_of(db, emp, roles),
-                           'role': roles.role_title(emp), 'percent': _percent_text(db, emp, roles),
-                           'phone': ('ПИН есть' if emp.phone_pin_hash else '—')
-                                    + (' · партнёры' if emp.can_partners else '')
-                                    + (' · наряды' if emp.can_orders else '')
-                                    + (' · календарь' if emp.calendar_access else ''),
-                           'calendar': int(emp.calendar_access or 0),
-                           'created': as_naive(emp.created_at).strftime('%d.%m.%Y') if emp.created_at else ''})
+                           'role': roles.role_title(emp)})
         on_shift = []
         for ws in service.get_active_shifts():
             emp = db.query(Employee).filter(Employee.id == ws.employee_id).first()
             on_shift.append({'id': ws.employee_id, 'title': emp.title if emp else f'№{ws.employee_id}',
                              'since': as_naive(ws.start_time).strftime('%H:%M') if ws.start_time else ''})
         people.sort(key=lambda p: ['tire', 'wash', 'both', 'admin'].index(p['place']))
-        where = ' и '.join({'tire': 'шиномонтажа', 'wash': 'мойки'}[d] for d in directions.enabled(db))
         today = as_naive(get_moscow_time()).date()
         return {'shift': _shift_status(db, ShiftService(db).get_current_shift()),
                 'on_shift': on_shift, 'employees': people,
-                'roles': [{'id': r.id, 'title': r.title, 'is_admin': bool(r.is_admin), 'place': r.place} for r in role_rows],
                 'places': _places(db) + [{'key': 'admin', 'title': 'Администратор'}],
-                'admin_hint': f'с {where}, сверху — мастерам не меньше',
-                'salary_visible': SettingsService(db).get('master_salary_visible', '0') == '1',
                 # Зарплата — с «Бизнеса» (01.12.2026)
                 'salary_on': _salary_on(db),
                 'payouts_on': _payouts_on(db),
-                'removed': len(service.removed_employees()),
                 'period': {'from': (today - timedelta(days=30)).isoformat(), 'to': today.isoformat()}}
     return _run(build)
 
 
 # ---------------------------------------------------------------------------
-# Новый сотрудник и правки
+# Новый сотрудник и правки — «Настройки» → «Сотрудники» (решение владельца
+# 03.12.2026: в цеху этих кнопок нет). ПИН спросили при входе в настройки
 # ---------------------------------------------------------------------------
+
+def _admin(handler):
+    """Только из «Настроек»: нужен ключ входа по ПИН."""
+    def guarded(p, b, q):
+        from webui.settings_api import _check as check_key
+        check_key((b or {}).get('key') or (q or {}).get('key'))
+        return handler(p, b, q)
+    return guarded
+
+
+def cards():
+    """«Настройки» → «Сотрудники»: карточки всех людей."""
+    from services import EmployeeService, directions, tariff
+    from services.employee_role_service import EmployeeRoleService
+    from services.settings_service import SettingsService
+
+    def build(db):
+        service, roles = EmployeeService(db), EmployeeRoleService(db)
+        offered = roles.offered()
+        places = _places(db)
+
+        def role_rows(own=None):
+            # Категория выключенного направления видна тому, у кого она уже стоит
+            rows = offered + ([own] if own is not None and own not in offered else [])
+            return [{'id': r.id, 'title': r.title, 'place': r.place, 'is_admin': bool(r.is_admin)} for r in rows]
+        people = []
+        for emp in service.get_all_employees():
+            people.append({'id': emp.id, 'name': emp.name or '', 'title': emp.title, 'place': _place_of(db, emp, roles),
+                           'role_id': emp.role_id, 'role': roles.role_title(emp), 'roles': role_rows(roles.role_of(emp)),
+                           'percent': _percent_text(db, emp, roles), 'rates': _rate_choices(db, emp),
+                           'pin': bool(emp.phone_pin_hash), 'partners': bool(emp.can_partners),
+                           'orders': bool(emp.can_orders), 'calendar': int(emp.calendar_access or 0),
+                           'created': as_naive(emp.created_at).strftime('%d.%m.%Y') if emp.created_at else ''})
+        people.sort(key=lambda p: (['tire', 'wash', 'both', 'admin'].index(p['place']), p['id']))
+        where = ' и '.join({'tire': 'шиномонтажа', 'wash': 'мойки'}[d] for d in directions.enabled(db))
+        return {'employees': people, 'roles': role_rows(),
+                'places': places + [{'key': 'admin', 'title': 'Администратор'}],
+                'admin_hint': f'с {where}, сверху — мастерам не меньше',
+                'phone_lock': None if tariff.allowed(db, 'master') else tariff.lock_text(db, 'master'),
+                'salary_on': _salary_on(db),
+                'salary_visible': SettingsService(db).get('master_salary_visible', '0') == '1',
+                'removed': len(service.removed_employees())}
+    return _run(build)
+
 
 def register(body):
     from services import EmployeeService
@@ -267,72 +287,37 @@ def set_name(employee_id, name):
     return _run(run)
 
 
-def phone_pin(employee_id, value, admin_pin):
+def phone_pin(employee_id, value):
     from services import EmployeeService
 
     def run(db):
         emp = _employee(db, employee_id)
-        if not str(admin_pin or '').strip():
-            raise ApiError('Введите админский PIN-код')
-        EmployeeService(db).set_phone_pin(emp.id, value or '', str(admin_pin))
+        EmployeeService(db).set_phone_pin(emp.id, value or '', CHECKED)
         _changed()
         done = 'ПИН задан' if str(value or '').strip() else 'ПИН снят'
         return {'ok': True, 'message': f'{done}: {emp.title}. На телефоне заработает после ближайшего обмена — через минуту-две.'}
     return _run(run)
 
 
-def role_form(employee_id):
-    """Окно «Категория»: категории с пояснением, с чего не начисляется."""
-    from services.employee_role_service import EmployeeRoleService
-
-    def build(db):
-        emp = _employee(db, employee_id)
-        options = []
-        service = EmployeeRoleService(db)
-        rows = service.offered()
-        # Категория выключенного направления видна тому, у кого она уже стоит
-        own = service.role_of(emp)
-        if own is not None and own not in rows:
-            rows.append(own)
-        for role in sorted(rows, key=lambda r: (bool(r.is_admin), r.place == 'wash', r.id)):
-            excluded = sorted(role.excluded)
-            note = f'не начисляется: {", ".join(excluded)}' if excluded else 'начисляется со всех услуг'
-            if role.place == 'wash':
-                note = 'процент с мойки'
-            elif role.is_admin:
-                note = 'свой процент с выручки'
-            if role.can_work_alone is False:
-                note += '; один на смене не стоит'
-            options.append({'id': role.id, 'title': role.title, 'note': note, 'place': role.place, 'is_admin': bool(role.is_admin)})
-        places = _places(db)
-        return {'id': emp.id, 'title': f'Категория: {emp.title}', 'current': emp.role_id, 'roles': options,
-                'places': places if len(places) > 1 else [], 'place': emp.place or 'both'}
-    return _run(build)
-
-
-def set_role(employee_id, role_id, pin, place=None):
+def set_role(employee_id, role_id, place=None):
     from services import EmployeeService
 
     def run(db):
         emp = _employee(db, employee_id)
-        if not str(pin or '').strip():
-            raise ApiError('Введите админский PIN-код')
         role = None if role_id in (None, '') else _int(role_id, 'Категория')
-        EmployeeService(db).update_role(emp.id, role, str(pin), place or None)
+        EmployeeService(db).update_role(emp.id, role, CHECKED, place or None)
         _changed()
         return {'ok': True, 'message': f'Категория сохранена: {emp.title}'}
     return _run(run)
 
 
-def set_active(employee_id, active, pin):
+def set_active(employee_id, active):
     """Убрать сотрудника или вернуть (владелец 29.11.2026: «просто можно убирать»)."""
     from services import EmployeeService, PayoutService
 
     def run(db):
         emp = _employee(db, employee_id)
-        if not str(pin or '').strip():
-            raise ApiError('Введите админский PIN-код')
-        EmployeeService(db).set_active(emp.id, bool(active), str(pin))
+        EmployeeService(db).set_active(emp.id, bool(active), CHECKED)
         _changed()
         if active:
             return {'ok': True, 'message': f'{emp.title} снова в списке'}
@@ -380,14 +365,7 @@ def _rate_choices(db, emp):
     return [{'key': k, 'title': t, 'value': f'{current[k] or 0:g}'} for k, t in choices]
 
 
-def rate_form(employee_id):
-    def build(db):
-        emp = _employee(db, employee_id)
-        return {'id': emp.id, 'title': f'Ставка: {emp.title}', 'choices': _rate_choices(db, emp)}
-    return _run(build)
-
-
-def set_rate(employee_id, direction, percent, pin):
+def set_rate(employee_id, direction, percent):
     from services import EmployeeService
 
     def run(db):
@@ -396,8 +374,6 @@ def set_rate(employee_id, direction, percent, pin):
         direction_ = direction or keys[0]
         if direction_ not in keys:
             raise ApiError('Какую ставку меняем?')
-        if not str(pin or '').strip():
-            raise ApiError('Введите админский PIN-код')
         text = str(percent if percent is not None else '').strip().replace(',', '.')
         if not text:
             raise ApiError('Введите новый процент')
@@ -405,26 +381,14 @@ def set_rate(employee_id, direction, percent, pin):
             value = float(text)
         except ValueError:
             raise ApiError('Процент — числом, например 40')
-        EmployeeService(db).update_salary_percent(emp.id, value, str(pin), direction_)
+        EmployeeService(db).update_salary_percent(emp.id, value, CHECKED, direction_)
         _changed()
         return {'ok': True, 'message': f'Ставка обновлена на {value:g}%'}
     return _run(run)
 
 
-def partners_info(employee_id):
-    def build(db):
-        emp = _employee(db, employee_id)
-        on = not bool(emp.can_partners)
-        question = (f'{emp.title}: согласовывать работы с партнёрами? В кабинете на телефоне появится вкладка '
-                    '«Партнёры»: переписка с партнёром, его цена, «готово», цена клиенту.' if on
-                    else f'{emp.title}: больше не согласовывает с партнёрами?')
-        return {'id': emp.id, 'on': on, 'question': question,
-                'ok_text': 'Согласовывает' if on else 'Не согласовывает'}
-    return _run(build)
-
-
 def set_partners(employee_id, on):
-    """Как toggle_partners в старом экране: без PIN, флаг и обмен."""
+    """Кто согласует работы с партнёрами: флаг и обмен."""
     def run(db):
         emp = _employee(db, employee_id)
         emp.can_partners = bool(on)
@@ -433,22 +397,6 @@ def set_partners(employee_id, on):
         _changed()
         return {'ok': True, 'message': f'{emp.title}: ' + ('согласует с партнёрами' if on else 'не согласует с партнёрами')}
     return _run(run)
-
-
-def orders_info(employee_id):
-    """Право «Наряды с телефона» (решение владельца 03.12.2026, docs/phone_orders.md)."""
-    def build(db):
-        emp = _employee(db, employee_id)
-        on = not bool(emp.can_orders)
-        if not on:
-            question = f'{emp.title}: больше не создаёт и не ведёт наряды с телефона?'
-        else:
-            question = (f'{emp.title}: наряды с телефона? Сможет создать наряд, поставить машину на пост, добавить '
-                        'услуги, написать клиенту и согласовать с ним работу. Оплата остаётся на компьютере.')
-            if not emp.phone_pin_hash:
-                question += ' Чтобы войти в телефоне, нужен ещё ПИН: кнопка «ПИН для телефона».'
-        return {'id': emp.id, 'on': on, 'question': question, 'ok_text': 'Включить' if on else 'Выключить'}
-    return _run(build)
 
 
 def set_calendar(employee_id, access):
@@ -491,13 +439,11 @@ def set_orders(employee_id, on):
     return _run(run)
 
 
-def salary_visible(on, pin):
-    """«Мастера видят свой заработок в телефоне» — по админскому PIN."""
+def salary_visible(on):
+    """«Мастера видят свой заработок в телефоне»."""
     from services.settings_service import SettingsService
 
     def run(db):
-        if not _verify(db, pin):
-            raise ApiError('Неверный PIN-код')
         SettingsService(db).set('master_salary_visible', '1' if on else '0')
         _nudge('заработок мастеров в телефоне')
         return {'ok': True, 'on': bool(on),
@@ -968,134 +914,23 @@ def post_unblock(direction, post):
     return _run(run)
 
 
-# ---------------------------------------------------------------------------
-# Категории мастеров (ui/employee_roles_editor.py): с каких услуг не начислять
-# ---------------------------------------------------------------------------
-
-def _role(db, role_id):
-    from services.employee_role_service import EmployeeRoleService
-    role = EmployeeRoleService(db).get(_int(role_id, 'Категория'))
-    if role is None:
-        raise ApiError('Категория не найдена')
-    return role
-
-
-def _role_groups(db, service, role):
-    """Какие услуги показать галочками; одна группа — без заголовка."""
-    groups = service.service_groups(role)
-    return [(None, groups[0][1])] if len(groups) == 1 else groups
-
-
-def roles():
-    from services.employee_role_service import EmployeeRoleService
-
-    def build(db):
-        rows = EmployeeRoleService(db).offered()
-        return {'roles': [{'id': r.id, 'title': r.title, 'excluded': len(r.excluded)} for r in rows]}
-    return _run(build)
-
-
-def role_card(role_id):
-    from services import directions
-    from services.employee_role_service import EmployeeRoleService
-
-    def build(db):
-        service = EmployeeRoleService(db)
-        role = _role(db, role_id)
-        excluded = role.excluded
-        groups = _role_groups(db, service, role)
-        notes = []
-        if not groups:
-            notes.append('Мойщикам — только процент мойки, исключать нечего.')
-        if role.is_admin:
-            notes.append('Товары наряда (вентили, грузики, химия): при базе «от выручки» процент идёт и с них, '
-                         'при «минус расходники» — нет.'
-                         + (' Магазин — по правилам в «Мастерах и зарплате».' if directions.shop_on(db) else ''))
-        gone = sorted(excluded - set(service.service_names()))
-        if gone:
-            notes.append('Нет в прайсе, но исключены: ' + ', '.join(gone))
-        return {'id': role.id, 'title': role.title, 'can_work_alone': role.can_work_alone is not False,
-                'is_admin': bool(role.is_admin), 'employees': service.count_employees(role.id),
-                'places': _places(db) if len(directions.enabled(db)) > 1 and not role.is_admin else [],
-                'place': role.place or 'both',
-                'groups': [{'title': t, 'names': [{'name': n, 'off': n in excluded} for n in names]}
-                           for t, names in groups],
-                'notes': notes}
-    return _run(build)
-
-
-def role_add(title):
-    from services.employee_role_service import EmployeeRoleService
-
-    def run(db):
-        role = EmployeeRoleService(db).add(title or '')
-        _changed()
-        return {'ok': True, 'id': role.id, 'message': f'Категория «{role.title}» добавлена'}
-    return _run(run)
-
-
-def role_update(role_id, body):
-    """Правки категории сохраняются сразу — как в старом редакторе."""
-    from services.employee_role_service import EmployeeRoleService
-
-    def run(db):
-        service = EmployeeRoleService(db)
-        role = _role(db, role_id)
-        if 'title' in body:
-            service.rename(role.id, body.get('title') or '')
-        if 'can_work_alone' in body:
-            service.set_can_work_alone(role.id, bool(body.get('can_work_alone')))
-        if 'place' in body:
-            service.set_place(role.id, body.get('place'))
-        if 'is_admin' in body:
-            service.set_admin(role.id, bool(body.get('is_admin')))
-        if 'excluded' in body:
-            names = body.get('excluded') or []
-            if not isinstance(names, list):
-                raise ApiError('Непонятный список услуг')
-            shown = {n for _t, group in _role_groups(db, service, role) for n in group}
-            # Исключённое, чего в окне не видно (мойка у мастерской категории,
-            # снятые с прайса), не теряем
-            keep = role.excluded - shown
-            service.set_excluded(role.id, {str(n) for n in names if str(n) in shown} | keep)
-        _changed()
-        return {'ok': True}
-    return _run(run)
-
-
-def role_delete(role_id):
-    from services.employee_role_service import EmployeeRoleService
-
-    def run(db):
-        role = _role(db, role_id)
-        title = role.title
-        EmployeeRoleService(db).delete(role.id)
-        _changed()
-        return {'ok': True, 'message': f'Категория «{title}» удалена'}
-    return _run(run)
-
-
 ROUTES = [
     ('GET', ('api', 'people'), lambda p, b, q: overview()),
-    ('POST', ('api', 'people'), lambda p, b, q: register(b)),
-    ('POST', ('api', 'people', '{id}', 'name'), lambda p, b, q: set_name(p[2], b.get('name'))),
-    ('GET', ('api', 'people', 'removed'), lambda p, b, q: removed_list()),
-    ('GET', ('api', 'people', '{id}', 'owed'), lambda p, b, q: owed_before_remove(p[2])),
-    ('POST', ('api', 'people', '{id}', 'remove'), lambda p, b, q: set_active(p[2], False, b.get('pin'))),
-    ('POST', ('api', 'people', '{id}', 'restore'), lambda p, b, q: set_active(p[2], True, b.get('pin'))),
-    ('POST', ('api', 'people', '{id}', 'phone-pin'), lambda p, b, q: phone_pin(p[2], b.get('phone_pin'), b.get('pin'))),
-    ('GET', ('api', 'people', '{id}', 'role'), lambda p, b, q: role_form(p[2])),
-    ('POST', ('api', 'people', '{id}', 'role'), lambda p, b, q: set_role(p[2], b.get('role_id'), b.get('pin'),
-                                                                          b.get('place'))),
-    ('GET', ('api', 'people', '{id}', 'rate'), lambda p, b, q: rate_form(p[2])),
-    ('POST', ('api', 'people', '{id}', 'rate'), lambda p, b, q: set_rate(
-        p[2], b.get('direction'), b.get('percent'), b.get('pin'))),
-    ('POST', ('api', 'people', '{id}', 'calendar'), lambda p, b, q: set_calendar(p[2], b.get('access'))),
-    ('GET', ('api', 'people', '{id}', 'orders'), lambda p, b, q: orders_info(p[2])),
-    ('POST', ('api', 'people', '{id}', 'orders'), lambda p, b, q: set_orders(p[2], b.get('on'))),
-    ('GET', ('api', 'people', '{id}', 'partners'), lambda p, b, q: partners_info(p[2])),
-    ('POST', ('api', 'people', '{id}', 'partners'), lambda p, b, q: set_partners(p[2], b.get('on'))),
-    ('POST', ('api', 'people', 'salary-visible'), lambda p, b, q: salary_visible(b.get('on'), b.get('pin'))),
+    ('GET', ('api', 'people', 'cards'), _admin(lambda p, b, q: cards())),
+    ('POST', ('api', 'people'), _admin(lambda p, b, q: register(b))),
+    ('POST', ('api', 'people', '{id}', 'name'), _admin(lambda p, b, q: set_name(p[2], b.get('name')))),
+    ('GET', ('api', 'people', 'removed'), _admin(lambda p, b, q: removed_list())),
+    ('GET', ('api', 'people', '{id}', 'owed'), _admin(lambda p, b, q: owed_before_remove(p[2]))),
+    ('POST', ('api', 'people', '{id}', 'remove'), _admin(lambda p, b, q: set_active(p[2], False))),
+    ('POST', ('api', 'people', '{id}', 'restore'), _admin(lambda p, b, q: set_active(p[2], True))),
+    ('POST', ('api', 'people', '{id}', 'phone-pin'), _admin(lambda p, b, q: phone_pin(p[2], b.get('phone_pin')))),
+    ('POST', ('api', 'people', '{id}', 'role'), _admin(lambda p, b, q: set_role(p[2], b.get('role_id'), b.get('place')))),
+    ('POST', ('api', 'people', '{id}', 'rate'), _admin(lambda p, b, q: set_rate(
+        p[2], b.get('direction'), b.get('percent')))),
+    ('POST', ('api', 'people', '{id}', 'calendar'), _admin(lambda p, b, q: set_calendar(p[2], b.get('access')))),
+    ('POST', ('api', 'people', '{id}', 'orders'), _admin(lambda p, b, q: set_orders(p[2], b.get('on')))),
+    ('POST', ('api', 'people', '{id}', 'partners'), _admin(lambda p, b, q: set_partners(p[2], b.get('on')))),
+    ('POST', ('api', 'people', 'salary-visible'), _admin(lambda p, b, q: salary_visible(b.get('on')))),
     ('POST', ('api', 'people', 'work', 'start'), lambda p, b, q: start_work(b.get('id'))),
     ('POST', ('api', 'people', 'work', 'end'), lambda p, b, q: end_work(b.get('id'))),
     ('GET', ('api', 'people', 'shift', 'salary'), lambda p, b, q: shift_salary()),
@@ -1114,11 +949,6 @@ ROUTES = [
     ('POST', ('api', 'people', 'posts', '{id}', 'block'), lambda p, b, q: post_block(
         b.get('direction'), p[3], b.get('reason'), b.get('always'))),
     ('POST', ('api', 'people', 'posts', '{id}', 'unblock'), lambda p, b, q: post_unblock(b.get('direction'), p[3])),
-    ('GET', ('api', 'people', 'roles'), lambda p, b, q: roles()),
-    ('POST', ('api', 'people', 'roles'), lambda p, b, q: role_add(b.get('title'))),
-    ('GET', ('api', 'people', 'roles', '{id}'), lambda p, b, q: role_card(p[3])),
-    ('PATCH', ('api', 'people', 'roles', '{id}'), lambda p, b, q: role_update(p[3], b)),
-    ('DELETE', ('api', 'people', 'roles', '{id}'), lambda p, b, q: role_delete(p[3])),
 ]
 PAGES = {'/staff': 'staff.html'}
 NAV = {'Сотрудники': '/staff'}

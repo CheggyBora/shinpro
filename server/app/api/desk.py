@@ -67,10 +67,10 @@ def _worker(db, request, op=''):
     if op.startswith('cal_'):
         if not person.calendar_access:
             raise HTTPException(status.HTTP_403_FORBIDDEN,
-                                detail='Календарь в телефоне вам не включён. Включают в программе: «Сотрудники»')
+                                detail='Календарь в телефоне вам не включён. Включают в программе: «Настройки» → «Сотрудники»')
     elif not person.can_orders:
         raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            detail='Наряды с телефона вам не включены. Включают в программе: «Сотрудники»')
+                            detail='Наряды с телефона вам не включены. Включают в программе: «Настройки» → «Сотрудники»')
     return person, db.get(Shop, device.shop_id)
 
 

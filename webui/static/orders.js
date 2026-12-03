@@ -571,8 +571,8 @@ function drawFoot(o) {
     [...new Set([...values, value])].sort((a, b) => a - b).map((p) => h('option', {value: p, selected: p === value}, `${p}%`)));
   const discs = h('div', {class: 'discs'},
     // Скидка на диски — только у шиномонтажа: правка литого диска
-    o.show_rim ? [h('label', {for: 'rim'}, 'Диски'), select('rim', [0, 10, 20], o.rim_discount, (e) => setRim(o, e.target.value), 'Скидка на диски')] : null,
-    h('label', {for: 'discount'}, 'Скидка'), select('discount', [0, 5, 10, 15, 20], o.general_discount, (e) => setDiscount(o, e.target.value), 'Общая скидка'));
+    o.show_rim ? [h('label', {for: 'rim'}, 'Диски'), select('rim', o.rim_discounts, o.rim_discount, (e) => setRim(o, e.target.value), 'Скидка на диски')] : null,
+    h('label', {for: 'discount'}, 'Скидка'), select('discount', o.discounts, o.general_discount, (e) => setDiscount(o, e.target.value), 'Общая скидка'));
   const notes = h('div', {class: 'notes'},
     o.time_text ? h('span', {class: 'time'}, o.time_text) : null,
     o.unsaved ? h('span', {class: 'unsaved'}, '⚠ ' + o.unsaved) : null,
@@ -635,7 +635,7 @@ const setMinutes = (o, line) => askNumber(line.name, 'Минуты для это
   (v) => refreshAfter(api('PATCH', `/api/order/${o.id}/items/${line.id}`, {minutes: v})));
 const setPrice = (o, line) => askNumber(line.name, 'Цена в наряде, ₽', line.price,
   (v) => refreshAfter(api('PATCH', `/api/order/${o.id}/items/${line.id}`, {price: v})));
-const setLineDiscount = (o, line) => askNumber(line.name, `Скидка на эту услугу, % (от 0 до ${line.max_discount}). Общая скидка её больше не поменяет`,
+const setLineDiscount = (o, line) => askNumber(line.name, `Скидка на эту услугу, % (от ${line.min_discount} до ${line.max_discount}, 0 — без скидки). Общая скидка её больше не поменяет`,
   line.discount, (v) => refreshAfter(api('PATCH', `/api/order/${o.id}/items/${line.id}`, {discount: v})));
 
 async function pickPost(o, direction) {

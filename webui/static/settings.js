@@ -321,8 +321,8 @@ function pageWhat() {
 function phoneBox(w) {
   const ph = w.phone;
   return h('div', {},
-    hint(ph.people.length ? `Включено: ${ph.people.join(', ')}. Менять — «Сотрудники», кнопка «Наряды с телефона».`
-      : 'Пока никому не включено. Выберите человека в «Сотрудниках» и нажмите «Наряды с телефона».'),
+    hint(ph.people.length ? `Включено: ${ph.people.join(', ')}. Менять — «Настройки» → «Сотрудники».`
+      : 'Пока никому не включено. Включают в «Настройки» → «Сотрудники».'),
     hint('Ниже — услуги, которые видны на телефоне сразу. Остальные открываются там под «Ещё услуги».'),
     Object.keys(ph.often).map((d) => {
       const sk = 'phone_' + d, names = ph.often[d];
@@ -483,7 +483,7 @@ function pageWash() {
   if (shown('wash') && w) {
     out.push(card('wash', 'Мойка', workHours('wash', 'Мойка работает'),
       hint('Это часы мойки. К записи на мойку они не относятся — её часы ниже. Сохраняется сразу.'),
-      hint('Прайс мойки — в разделе «Прайс», кнопка «Мойка». Ставки мойки — в «Сотрудниках», «Изменить ставку».')));
+      hint('Прайс мойки — в разделе «Прайс», кнопка «Мойка». Ставки мойки — в «Настройки» → «Сотрудники».')));
     out.push(card('washhours', 'Мойка — посты', line('Постов мойки:', washPostsField()),
       askPosts('wash', 'shift_ask_wash_posts'), hoursTable(w.hours, '/api/settings/wash/hours', true),
       hint('Не задано — время работы мойки. Пост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
@@ -607,9 +607,130 @@ function pageShop() {
     check('Администратору — его процент и с продаж магазина (продал сам — процент продавца второй раз не получает)', m.shop.admin, (v) => sw('admin_shop', v)),
     h('div', {class: 'st-grid'}, h('span', {class: 'st-glabel'}, 'От чего'), seg([['sale', 'от суммы продажи'], ['margin', 'от наценки (продажа − закупка)']],
       m.shop.base, (v) => sw('shop_salary_base', v), 'Магазин: от чего')),
-    hint('Включено — при продаже выбирают одного продавца (кто на смене), ему процент по его «ставке магазина» («Сотрудники» → «Изменить ставку»). Администратор: с галочкой выше — свой процент со всех продаж магазина, без неё — только если продал сам. У карточки указан бонус, ₽ — по этому товару бонус вместо процента. Выключено — продажа просто пробивается, продавца не спрашиваем.'),
+    hint('Включено — при продаже выбирают одного продавца (кто на смене), ему процент по его «ставке магазина» («Настройки» → «Сотрудники»). Администратор: с галочкой выше — свой процент со всех продаж магазина, без неё — только если продал сам. У карточки указан бонус, ₽ — по этому товару бонус вместо процента. Выключено — продажа просто пробивается, продавца не спрашиваем.'),
     hint('От чего считается зарплата мастеров и администратора — в «Общие → Мастера и зарплата».'))];
 }
+// --- Сотрудники (решение владельца 03.12.2026: из цеха — сюда, под ПИН) ------------------
+// Слева люди, справа карточка выбранного. Всё сохраняется сразу
+const crew = {d: null, id: null};
+function pagePeople() {
+  loadPeople();
+  return [card('list', 'Сотрудники',
+    hint('Имя видно там, где речь о зарплате. В наряде и чеке сотрудник остаётся номером.'),
+    h('div', {class: 'st-parties'},
+      h('div', {class: 'st-col st-party-list'}, h('div', {id: 'crewList'}), btn('+ Новый сотрудник', newPerson, 'wide'),
+        btn('Убранные', removedPeople, 'wide', {id: 'crewRemoved', hidden: true})),
+      h('div', {class: 'st-party', id: 'crewCard'}))),
+  h('div', {id: 'crewVisible'})];
+}
+// full = false — человек пишет в соседнее поле: карточку не трогаем, только список
+async function loadPeople(full = true) {
+  const d = await act(() => sapi('GET', '/api/people/cards'));
+  if (!d || st.page !== 'people' || !$('crewList')) return;
+  crew.d = d;
+  if (!d.employees.some((p) => p.id === crew.id)) crew.id = d.employees.length ? d.employees[0].id : null;
+  const titles = Object.fromEntries(d.places.map((p) => [p.key, p.title]));
+  const many = new Set(d.employees.map((p) => p.place)).size > 1;
+  $('crewList').replaceChildren(listBox(d.employees.map((p) => ({value: p.id, text: p.title, sub: many ? titles[p.place] : p.role})), crew.id,
+    (id) => { crew.id = id; loadPeople(); }, {label: 'Сотрудники', cls: 'st-plist', empty: 'Заведите первого сотрудника'}));
+  $('crewRemoved').hidden = !d.removed;
+  $('crewRemoved').textContent = `Убранные (${d.removed})`;
+  $('crewVisible').replaceChildren(d.salary_on ? card('visible', 'Заработок в телефоне',
+    check('Мастера видят свой заработок в телефоне: сегодня, неделя, к выплате', d.salary_visible, (v) => savePerson('salary-visible', {on: v}))) : '');
+  if (full) drawPerson();
+}
+async function savePerson(path, body, full = true) {
+  const res = await act(() => sapi('POST', '/api/people/' + path, body));
+  if (res) toast(res.message);
+  if (res || full) await loadPeople(full);
+  return res;
+}
+function drawPerson() {
+  const box = $('crewCard'), d = crew.d;
+  const p = d.employees.find((e) => e.id === crew.id);
+  if (!p) { box.replaceChildren(); return; }
+  const live = (label, value, path, body, attrs) => liveField(value, (v) => savePerson(`${p.id}/${path}`, body(v), false), Object.assign({'aria-label': label}, attrs));
+  const form = h('div', {class: 'st-grid st-pform'},
+    h('label', {}, 'Имя'), live('Имя', p.name, 'name', (v) => ({name: v}), {class: 'field', maxlength: 100}),
+    h('label', {}, 'Категория'), h('select', {class: 'field st-select st-crew-role', 'aria-label': 'Категория',
+      onchange: (e) => savePerson(`${p.id}/role`, {role_id: e.target.value || null})},
+    p.role_id === null ? h('option', {value: '', selected: true}, p.role) : null,
+    p.roles.map((r) => h('option', {value: r.id, selected: r.id === p.role_id || null}, r.title))));
+  // Администратор — везде; у остальных — где работает, если направлений несколько
+  const places = d.places.filter((x) => x.key !== 'admin');
+  if (places.length > 1 && p.place !== 'admin') form.append(h('span', {class: 'st-label'}, 'Работает'),
+    seg(places.map((x) => [x.key, x.title]), p.place, (v) => savePerson(`${p.id}/role`, {role_id: p.role_id, place: v}), 'Где работает'));
+  for (const r of p.rates) form.append(h('label', {}, p.rates.length > 1 ? `Ставка, % · ${r.title}` : 'Ставка, %'),
+    live(`Ставка: ${r.title}`, r.value, 'rate', (v) => ({direction: r.key, percent: v}), {inputmode: 'decimal', maxlength: 6}));
+  const phone = [h('div', {class: 'st-col-t st-gap'}, 'Телефон сотрудника')];
+  if (d.phone_lock) phone.push(lockLine('Наряды и календарь с телефона', d.phone_lock));
+  const pin = h('input', {class: 'field st-num', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', 'aria-label': 'ПИН для телефона', placeholder: '4 цифры'});
+  phone.push(h('div', {class: 'st-inline'}, h('span', {class: 'st-label'}, 'ПИН для телефона'), pin,
+    btn(p.pin ? 'Сменить' : 'Задать', () => {
+      if (!pin.value.trim()) { toast('Впишите 4 цифры', true); pin.focus(); return; }
+      savePerson(`${p.id}/phone-pin`, {phone_pin: pin.value});
+    }),
+    p.pin ? btn('Снять', () => savePerson(`${p.id}/phone-pin`, {phone_pin: ''})) : null,
+    h('span', {class: 'muted'}, p.pin ? 'ПИН есть' : 'без ПИН в телефон не войти')));
+  const cal = (bit, text) => check(text, !!(p.calendar & bit), (v) => savePerson(`${p.id}/calendar`,
+    {access: bit === 1 && !v ? 0 : v ? p.calendar | bit | 1 : p.calendar & ~bit}));
+  phone.push(h('div', {class: 'st-checks'},
+    d.phone_lock ? null : check('Наряды: заводит, ведёт, пишет клиенту', p.orders, (v) => savePerson(`${p.id}/orders`, {on: v})),
+    check('Партнёры: переписка и цены работ на стороне', p.partners, (v) => savePerson(`${p.id}/partners`, {on: v})),
+    d.phone_lock ? null : [cal(1, 'Календарь: видит записи и задачи'), cal(2, 'Календарь: записывает машины'), cal(4, 'Календарь: ставит задачи')]));
+  box.replaceChildren(...[h('div', {class: 'st-role-t'}, `${p.title}${p.created ? ` · с ${p.created}` : ''}`), form, phone,
+    h('div', {class: 'st-btns st-gap'}, btn('Убрать сотрудника…', () => removePerson(p)))].flat(Infinity).filter(Boolean));
+}
+// Ничего не удаляется: наряды и зарплата остаются, вернуть можно в «Убранные»
+async function removePerson(p) {
+  const res = await act(() => sapi('GET', `/api/people/${p.id}/owed`));
+  if (!res) return;
+  const owed = res.owed >= 0.01 ? ` Ему ещё к выдаче ${money(res.owed)} — выдать можно и после.` : '';
+  if (await ask(`Убрать ${res.title}?`, `Пропадёт из списка и со смены. Наряды, зарплата и выплаты по нему остаются в отчётах. Вернуть можно в «Убранные».${owed}`, 'Убрать', true))
+    savePerson(`${p.id}/remove`, {});
+}
+async function removedPeople() {
+  const d = await act(() => sapi('GET', '/api/people/removed'));
+  if (!d) return;
+  openSt('Убранные сотрудники', [h('div', {class: 'st-col'}, d.people.map((p) => h('div', {class: 'opt'},
+    h('span', {}, h('b', {}, p.title), p.owed >= 0.01 ? h('small', {class: 'muted'}, ` к выдаче ${money(p.owed)}`) : null),
+    btn('Вернуть', async () => { if (await savePerson(`${p.id}/restore`, {})) { crew.id = p.id; closeModal(); loadPeople(); } }, 'r')))),
+  h('div', {class: 'acts2 st-acts'}, h('span'), btn('Закрыть', closeModal, 'lg'))]);
+}
+function newPerson() {
+  const d = crew.d;
+  if (!d) return;
+  let place = d.places[0].key;
+  const field = (label, attrs) => h('input', Object.assign({class: 'field', autocomplete: 'off', 'aria-label': label}, attrs));
+  const id = field('Номер', {class: 'field st-num', inputmode: 'numeric', maxlength: 6,
+    value: String(Math.max(0, ...d.employees.map((p) => p.id)) + 1)});
+  const name = field('Имя', {maxlength: 100});
+  const role = h('select', {class: 'field', 'aria-label': 'Категория'});
+  const percent = field('Процент от выручки', {class: 'field st-num', inputmode: 'decimal', maxlength: 6});
+  const where = h('div'), more = h('div', {style: 'display:contents'});
+  const draw = () => {
+    where.replaceChildren(seg(d.places.map((x) => [x.key, x.title]), place, (v) => { place = v; draw(); }, 'Где работает'));
+    const fit = d.roles.filter((r) => !r.is_admin && (place === 'both' || !r.place || r.place === place));
+    role.replaceChildren(...(fit.length ? fit : [{id: '', title: 'Без категории'}]).map((r) => h('option', {value: r.id}, r.title)));
+    more.replaceChildren(...(place === 'admin' ? [h('label', {}, '% от выручки'), percent, h('span', {class: 'hint'}, 'Процент — ' + d.admin_hint)]
+      : [h('label', {}, 'Категория'), role]));
+  };
+  draw();
+  openSt('Новый сотрудник', h('form', {class: 'form', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    const admin = place === 'admin';
+    const res = await act(() => sapi('POST', '/api/people', {id: id.value, name: name.value, place,
+      role_id: admin ? null : (role.value || null), admin_percent: percent.value}));
+    if (!res) return;
+    crew.id = Number(id.value);
+    closeModal();
+    toast(res.message);
+    loadPeople();
+  }}, h('label', {}, 'Работает'), where, h('label', {}, 'Номер'), id, h('label', {}, 'Имя'), name, more,
+  h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, 'Добавить'))), 'st-md');
+  name.focus();
+}
+
 // --- Мастера и зарплата ----------------------------------------------------------------
 function pageMasters() {
   const m = st.d.masters;
@@ -632,7 +753,7 @@ function pageMasters() {
       (v) => sw('salary_base_admin', v), 'Администратор')),
     hint(m.admin_hint)));
   out.push(card('roles', 'Категории сотрудников',
-    hint('Отмеченные услуги этой категории не начисляются. Их доля делится только между теми в наряде, кому начисляется: правку делал мастер — мастер и получает за неё полный процент. Категорию сотруднику ставят на вкладке «Сотрудники», кнопкой «Категория».'),
+    hint('Отмеченные услуги этой категории не начисляются. Их доля делится только между теми в наряде, кому начисляется: правку делал мастер — мастер и получает за неё полный процент. Категорию сотруднику ставят в «Настройки» → «Сотрудники».'),
     hint('Правки сохраняются сразу и действуют на следующие оплаты. Уже начисленное не пересчитывается.'),
     rolesEditor()));
   return out;
@@ -709,12 +830,17 @@ function pageShift() {
       grid([['shift_autoclose_time', time, 'Время закрытия']]),
       h('datalist', {id: 'closeTimes'}, st.d.autoclose_times.map((t) => h('option', {value: t}))),
       flagOf('shift_report_to_telegram', 'Отправлять сводку по смене в Telegram')),
+    card('discount', 'Скидка в наряде',
+      h('div', {class: 'st-inline'}, h('span', {class: 'st-label'}, 'От'), discountField('min', 0), h('span', {class: 'st-label'}, 'до'), discountField('max', 1), h('span', {class: 'muted'}, '%')),
+      hint('Больше этого в наряде не поставить — ни на весь наряд, ни на одну услугу. Без скидки — можно всегда. Сохраняется сразу.\nСкидку заказчика и автоскидку клиента это не меняет. Отдельной услуге предел ставят в «Прайсе» — «Макс. скидка».')),
     card('cash', 'Статьи кассовых ордеров',
       hint('Из этих списков выбирают статью в приходном и расходном ордере. Убранная статья остаётся у уже проведённых ордеров. Выдача зарплаты всегда идёт статьёй «Зарплата».'),
       h('div', {class: 'st-cols'}, cashBox('out', 'Статьи расхода'), cashBox('in', 'Статьи прихода')),
       hint('При открытии смены вводят, сколько наличных в кассе, при закрытии — пересчитывают. Без пересчёта смену из программы не закрыть.')),
   ];
 }
+const discountField = (name, at) => liveField(st.d.discount[at], (v) => sapi('POST', '/api/settings/discount', {name, value: v}),
+  {'aria-label': name === 'min' ? 'Скидка от, %' : 'Скидка до, %', inputmode: 'numeric', maxlength: 3});
 function cashBox(kind, title) {
   const names = st.d.cash[kind];
   const sk = 'cash' + kind;
@@ -1554,7 +1680,7 @@ async function callCheck() {
   const watch = setInterval(() => { if ($('modal').hidden) { closed = true; clearTimeout(timer); clearInterval(watch); } }, 300);
 }
 
-const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, payments: pagePayments, classes: pageClasses, masters: pageMasters, clients: pageClients,
+const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, payments: pagePayments, classes: pageClasses, people: pagePeople, masters: pageMasters, clients: pageClients,
   print: printCards, sync: pageSync, telegram: pageTelegram, verify: pageVerify,
   tire_queue: pageTireQueue, tire_orders: pageTireOrders, tire_storage: pageTireStorage, wash: pageWash, shop: pageShop,
   parties_tire: () => pageParties('tire'), parties_wash: () => pageParties('wash'), parties_shop: () => pageParties('shop')};

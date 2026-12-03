@@ -185,9 +185,10 @@ GROUPS = [
     ('Общие', None, [
         ('company', 'Название и реквизиты', 'Как называется точка: шапка программы, чек, акт хранения'),
         ('what', 'Что работает', 'Шиномонтаж, мойка, магазин, склад, наряд по фото'),
-        ('shift', 'Смена и касса', 'Закрытие смены, статьи ордеров'),
+        ('shift', 'Смена и касса', 'Закрытие смены, предел скидки, статьи ордеров'),
         ('payments', 'Способы оплаты', 'Наличные, карта, СБП, безнал — комиссия и правила'),
         ('classes', 'Классы машин', 'Названия классов для шиномонтажа и мойки — раздельные или общие'),
+        ('people', 'Сотрудники', 'Кто работает: категория, ставка, ПИН и права в телефоне'),
         ('masters', 'Мастера и зарплата', 'Кто делит наряд, от чего считается, категории'),
         ('clients', 'Клиенты и календарь', 'Группы клиентов, разделы задач'),
         ('print', 'Печать и отчёты', 'Наклейки, чек на термопринтере, папка для отчётов'),
@@ -237,10 +238,15 @@ BLOCKS = [
     ('what', 'photo', 'Наряд по фото машины', 'qr номер по фото обложка наряда телефон', None),
     ('what', 'phone', 'Наряды с телефона', 'телефон сотрудник создаёт наряд частые услуги кнопки на телефоне', None),
     ('shift', 'autoclose', 'Автоматическое закрытие смены', 'закрывать забытую смену время сводка telegram', None),
+    ('shift', 'discount', 'Скидка в наряде', 'максимальная скидка ограничение процент от до предел наряд', None),
     ('shift', 'cash', 'Статьи кассовых ордеров', 'статьи прихода расхода касса ордер зарплата наличные', None),
     ('payments', 'list', 'Способы оплаты',
      'способ оплаты наличные карта сбп перевод терминал безнал счёт комиссия банк эквайринг номер операции', None),
     ('classes', 'list', 'Классы машин', 'класс машины тип транспорта легковой джип седан кроссовер минивэн категория с грузовой общие раздельные название добавить убрать', None),
+    ('people', 'list', 'Сотрудники',
+     'сотрудник мастер мойщик новый добавить убрать уволить имя номер категория ставка процент зарплата пин для телефона '
+     'партнёры наряды с телефона календарь в телефоне права', None),
+    ('people', 'visible', 'Заработок в телефоне', 'мастера видят свой заработок зарплата телефон', None),
     ('masters', 'tire', 'Мастера шиномонтажа', 'выбирать мастеров на каждый наряд делят смена', 'tire'),
     ('masters', 'sound', 'Звук «Зарплата!»', 'звук голос зарплата за смену аудио выключить', None),
     ('masters', 'salary', 'От чего считается зарплата',
@@ -705,8 +711,8 @@ def _masters(db):
             "расходники» нет; так же у мастеров" + (" и мойщиков" if 'wash' in on else "") + ". "
             + ("Магазин — по правилам в «Магазин → Продажи и зарплата». " if shop else "")
             + "Начисляется тем, кто отметился на смене, сверху — мастерам не меньше. Двое и больше на "
-            "смене — процент получает выбранный в наряде. Ставка — при создании сотрудника или "
-            "«Сотрудники» → «Изменить ставку».")
+            "смене — процент получает выбранный в наряде. Ставка — в «Настройки» → "
+            "«Сотрудники».")
     from services.settings_service import SettingsService as _S
     return {'tire_assign': directions.tire_assign(db), 'assign_locked': directions.wash_on(db),
             'salary_sound': _S(db).get('salary_sound', '1') != '0',
@@ -890,6 +896,7 @@ def state(key):
     from services.label_service import LABEL_SIZES
     from services.export_service import get_default_exports_dir
     from services.company_service import COMPANY_FIELDS
+    from services import discount_limits
     from models.cash import KIND_IN, KIND_OUT
 
     def work(db):
@@ -920,6 +927,7 @@ def state(key):
             'wheels': {'enabled': wheels.enabled(), 'names': wheels.names()},
             'masters': _masters(db), 'roles': _roles(db),
             'cash': {'out': cash.categories(KIND_OUT), 'in': cash.categories(KIND_IN)},
+            'discount': discount_limits.limits(db),
             'payments': [pay_methods.out(m) for m in pay_methods.all_methods(db)],
             'pay_kinds': [[k, t] for k, t in pay_methods.KINDS.items()],
             'groups_list': _groups(db),
@@ -1009,6 +1017,14 @@ def booking_season(key, on):
     """Запись шиномонтажа: всегда или по сезону (02.12.2026)."""
     from services.live_queue_service import LiveQueueService
     return _run(key, lambda db: LiveQueueService(db).set_booking_season(bool(on)))
+
+
+def discount_limit(key, name, value):
+    """«Скидка в наряде: от … до …» (03.12.2026)."""
+    from services import discount_limits
+    if name not in ('min', 'max'):
+        raise ApiError('Такой настройки нет')
+    return _run(key, lambda db: {'ok': True, 'value': str(discount_limits.save(db, name, value))})
 
 
 WORK_HOURS = ('tire_work_opens_at', 'tire_work_closes_at', 'wash_work_opens_at', 'wash_work_closes_at')
@@ -2209,6 +2225,7 @@ ROUTES = [
     # Приём машин
     ('POST', S + ('queue', 'mode'), lambda p, b, q: queue_mode(b.get('key'), b.get('mode'))),
     ('POST', S + ('booking', 'season'), lambda p, b, q: booking_season(b.get('key'), b.get('on'))),
+    ('POST', S + ('discount',), lambda p, b, q: discount_limit(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('work', 'hours'), lambda p, b, q: work_hours(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('queue', 'day'), lambda p, b, q: queue_day(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('queue', 'number'), lambda p, b, q: queue_number(b.get('key'), b.get('name'), b.get('value'))),

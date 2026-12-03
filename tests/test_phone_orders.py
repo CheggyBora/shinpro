@@ -56,11 +56,9 @@ def run(op, **args):
 
 print('=== Право ===')
 refused('без права — отказ', 'не включены', lambda: run('start', plate='А111АА77'))
-info = staff_api.orders_info(master_id)
-check('спрашивает, включить ли, и напоминает про ПИН', info['on'] and 'ПИН' in info['question'], str(info))
 staff_api.set_orders(master_id, True)
 db.expire_all()
-check('в списке людей видно', any('наряды' in e['phone'] for e in staff_api.overview()['employees']))
+check('в карточке человека видно', any(e['orders'] for e in staff_api.cards()['employees']))
 employees = SyncService(db).collect()['employees'] if hasattr(SyncService(db), 'collect') else None
 check('право уходит на сервер', employees is None or any(e.get('can_orders') for e in employees))
 refused('чужая команда', 'обновите программу', lambda: run('delete_everything'))

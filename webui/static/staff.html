@@ -42,59 +42,18 @@
         <div class="st-chips" id="onShift"></div>
       </section>
 
-      <!-- Новый сотрудник -->
-      <section class="card st-card">
-        <div class="st-head">
-          <h2>Новый сотрудник</h2>
-          <div class="seg st-places" id="newPlaces" role="group" aria-label="Куда заводим сотрудника"></div>
-          <button class="btn st-push" type="button" id="rolesBtn">Категории…</button>
-        </div>
-        <form class="st-new" id="newForm" autocomplete="off">
-          <div class="row st-new-row">
-            <label for="newId">Номер</label>
-            <input class="field st-num" id="newId" inputmode="numeric" maxlength="6">
-            <label for="newName">Имя</label>
-            <input class="field grow st-name" id="newName" maxlength="100">
-            <span class="row" id="roleBox">
-              <label for="newRole">Категория</label>
-              <select class="field st-role" id="newRole"></select>
-            </span>
-            <span class="row" id="adminBox" hidden>
-              <label for="newPercent">% от выручки</label>
-              <input class="field st-pct" id="newPercent" inputmode="decimal" maxlength="6">
-            </span>
-            <button class="btn" type="submit">Зарегистрировать</button>
-          </div>
-          <span class="st-hint" id="adminHint" hidden></span>
-        </form>
-      </section>
-
       <!-- Список сотрудников -->
       <section class="card st-card st-grow">
         <div class="st-head">
           <h2>Список сотрудников</h2>
-          <div class="st-tools" role="group" aria-label="Для выбранного сотрудника">
-            <button class="btn" type="button" data-do="pin">ПИН для телефона</button>
-            <button class="btn" type="button" data-do="name">Имя</button>
-            <button class="btn" type="button" data-do="role">Категория</button>
-            <button class="btn" type="button" data-do="orders">Наряды с телефона</button>
-            <button class="btn" type="button" data-do="calendar">Календарь в телефоне</button>
-            <button class="btn" type="button" data-do="partners">Партнёры</button>
-            <button class="btn" type="button" data-do="rate">Изменить ставку</button>
-            <button class="btn" type="button" data-do="remove">Убрать</button>
-          </div>
+          <button class="btn" type="button" id="peopleSetup" title="Новый сотрудник, категория, ставка, ПИН и права телефона">Настроить…</button>
         </div>
-        <label class="st-check st-visible"><input type="checkbox" id="salaryVisible">
-          Мастера видят свой заработок в телефоне (сегодня, неделя, к выплате)</label>
         <div class="st-scroll">
           <table class="table st-table">
-            <thead><tr><th class="st-c-id">Номер</th><th>Имя</th><th>Категория</th><th>Ставка %</th><th>Телефон</th><th class="st-c-date">Дата регистрации</th></tr></thead>
+            <thead><tr><th class="st-c-id">Номер</th><th>Имя</th><th>Категория</th></tr></thead>
             <tbody id="people"></tbody>
           </table>
-          <p class="st-none" id="peopleNone" hidden>Сотрудников ещё нет — заведите первого выше</p>
-        </div>
-        <div class="row st-removed" id="removedRow" hidden>
-          <button class="btn" type="button" id="removedBtn">Убранные</button>
+          <p class="st-none" id="peopleNone" hidden>Сотрудников ещё нет — нажмите «Настроить…»</p>
         </div>
       </section>
     </div>

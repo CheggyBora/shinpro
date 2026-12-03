@@ -721,8 +721,11 @@ def rim_discount(order_id, percent):
         if directions.TIRE not in directions.parse(order.directions):
             raise ApiError('Скидка на диски — у шиномонтажа')
         percent = _int(percent, 'Скидка')
-        if not 0 <= percent <= 100:
-            raise ApiError('Скидка — от 0 до 100%')
+        from services import discount_limits
+        try:
+            discount_limits.check(percent, *discount_limits.limits(db))
+        except ValueError as e:
+            raise ApiError(str(e))
         OrderService(db).update_rim_discount(order.id, percent)
         db.refresh(order)
         return _order_json(db, order)

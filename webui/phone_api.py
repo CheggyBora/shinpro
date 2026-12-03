@@ -544,11 +544,11 @@ def run(op, args, employee_id):
                 what = ('Календарь в телефоне вам не включён' if not access else
                         'Задачи в календаре вам не включены' if need == phone_calendar.TASKS else
                         'Записывать машины в календарь вам не включено')
-                raise ApiError(what + '. Меняют в программе: «Сотрудники»')
+                raise ApiError(what + '. Меняют в программе: «Настройки» → «Сотрудники»')
             args = dict(args or {}, _access=access, _who=person.title)
             action = calendar
         elif person is None or person.is_active is False or not person.can_orders:
-            raise ApiError('Наряды с телефона вам не включены. Включают в программе: «Сотрудники»')
+            raise ApiError('Наряды с телефона вам не включены. Включают в программе: «Настройки» → «Сотрудники»')
     finally:
         db.close()
     began = datetime.now()

@@ -139,4 +139,29 @@ check('со скидкой 20% — 800', order_service.calculate_total(order5.id
       str(order_service.calculate_total(order5.id)))
 
 db.close()
+print('\n=== Предел скидки «от … до …» (03.12.2026) ===')
+from services import discount_limits as dl
+_s = SessionLocal()
+check('не задано — от 0 до 100, в списке обычные', dl.limits(_s) == (0, 100) and dl.choices(_s) == [0, 5, 10, 15, 20])
+dl.save(_s, 'max', '12')
+dl.save(_s, 'min', '5%')
+check('от 5 до 12 — список в границах', dl.limits(_s) == (5, 12) and dl.choices(_s) == [0, 5, 10, 12], str(dl.choices(_s)))
+
+
+def refused(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
+check('13% и 3% нельзя, 0 и 12 можно', refused(lambda: dl.check(13, 5, 12)) and refused(lambda: dl.check(3, 5, 12))
+      and dl.check(0, 5, 12) is None and dl.check(12, 5, 12) is None)
+check('«от» больше «до», буквы и 200 — нельзя', refused(lambda: dl.save(_s, 'min', '20'))
+      and refused(lambda: dl.save(_s, 'max', '3')) and refused(lambda: dl.save(_s, 'max', 'много'))
+      and refused(lambda: dl.save(_s, 'max', '200')))
+check('у услуги свой максимум — работает меньший', dl.for_line(_s, 3) == (3, 3) and dl.for_line(_s, 50) == (5, 12))
+_s.close()
+
 finish()

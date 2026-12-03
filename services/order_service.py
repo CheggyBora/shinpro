@@ -228,7 +228,11 @@ class OrderService:
             # Общая скидка
             if order.general_discount > 0:
                 discount_candidates.append(order.general_discount)
-            
+
+            # Скидка заказчика-юрлица
+            if order.party_discount:
+                discount_candidates.append(order.party_discount)
+
             # Скидка на диски (только для "Правка литого диска")
             if service.name == 'Правка литого диска' and order.rim_discount > 0:
                 discount_candidates.append(order.rim_discount)

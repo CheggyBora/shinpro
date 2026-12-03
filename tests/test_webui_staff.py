@@ -7,12 +7,11 @@
     с пересчётом кассы; не сошлось — нужна причина; итоги по людям;
   · кто на смене: «Начать / Закончить смену» по номеру, без смены — нельзя;
     съёмщик один не стоит; зарплата за смену с разбором по нарядам;
-  · новый сотрудник: номер, имя, категория, администратор с процентом;
-  · правки: имя, категория и ставка (по PIN), ПИН для телефона, партнёры,
-    «мастера видят свой заработок» (по PIN);
+  · новый сотрудник, имя, категория, ставка, ПИН и права телефона — только
+    из «Настроек», с ключом входа по ПИН (владелец 03.12.2026);
   · зарплата за период по сменам, выдача (аванс — отдельным «да»), история
     и отмена выплаты, ведомость в файл;
-  · посты мойки на день; категории мастеров;
+  · посты мойки на день;
   · без ключа — нет доступа; страница и пункт меню.
 """
 import json
@@ -75,8 +74,20 @@ def call(method, path, body=None, key=token):
         return e.code, json.loads(e.read() or b'{}')
 
 
+KEY = call('POST', '/api/settings/login', {'pin': '0000'})[1]['key']
+
+
+def admin(path, body=None):
+    """Правка сотрудника — из «Настроек», с ключом входа по ПИН."""
+    return call('POST', '/api/people' + path, {'key': KEY, **(body or {})})
+
+
+def cards():
+    return call('GET', f'/api/people/cards?key={KEY}')[1]
+
+
 def people():
-    return {p['id']: p for p in call('GET', '/api/people')[1]['employees']}
+    return {p['id']: p for p in cards()['employees']}
 
 
 print('=== Страница и меню ===')
@@ -98,29 +109,36 @@ code, data = call('GET', '/api/people')
 check('смены нет — «Смена не открыта», никого', code == 200 and not data['shift']['open']
       and data['shift']['text'] == 'Смена не открыта' and data['employees'] == [] and data['on_shift'] == [], str(data)[:300])
 check('категории для нового: Мастер, съёмщик, Администратор',
-      [r['title'] for r in data['roles']][:3] == ['Мастер', 'Сезонный мастер', 'Сезонный съёмщик']
-      and any(r['is_admin'] for r in data['roles']), str(data['roles']))
+      [r['title'] for r in cards()['roles']][:3] == ['Мастер', 'Сезонный мастер', 'Сезонный съёмщик']
+      and any(r['is_admin'] for r in cards()['roles']), str(cards()['roles']))
 check('период зарплаты — месяц до сегодня', data['period']['to'] == _NOON.date().isoformat(), str(data['period']))
 
 print('\n=== Новый сотрудник ===')
-roles = {r['title']: r['id'] for r in data['roles']}
-code, res = call('POST', '/api/people', {'id': 'abc', 'name': 'Иван'})
+roles = {r['title']: r['id'] for r in cards()['roles']}
+code, res = call('POST', '/api/people', {'id': 1, 'name': 'Иван'})
+check('из цеха сотрудника не завести — нужен ПИН настроек', code == 400 and res['error'] == 'Введите ПИН администратора', str(res))
+for path in ('1/rate', '1/role', '1/name', '1/phone-pin', '1/orders', '1/partners', '1/calendar', '1/remove', 'salary-visible'):
+    code, res = call('POST', '/api/people/' + path, {'key': 'wrong'})
+    check(f'из цеха нельзя: {path}', code == 400 and res['error'] == 'Введите ПИН администратора', str(res))
+code, res = admin('', {'id': 'abc', 'name': 'Иван'})
 check('номер буквами — «числом»', code == 400 and 'числом' in res['error'], str(res))
-code, res = call('POST', '/api/people', {'id': 1, 'name': 'Иван', 'role_id': roles['Мастер']})
+code, res = admin('', {'id': 1, 'name': 'Иван', 'role_id': roles['Мастер']})
 check('мастер заведён', code == 200 and res['message'] == 'Сотрудник 1 зарегистрирован', str(res))
-code, res = call('POST', '/api/people', {'id': 1, 'name': 'Ещё'})
+code, res = admin('', {'id': 1, 'name': 'Ещё'})
 check('тот же номер — «уже существует»', code == 400 and 'уже существует' in res['error'], str(res))
-code, res = call('POST', '/api/people', {'id': 2, 'name': 'Пётр', 'role_id': roles['Сезонный съёмщик']})
+code, res = admin('', {'id': 2, 'name': 'Пётр', 'role_id': roles['Сезонный съёмщик']})
 check('съёмщик заведён', code == 200, str(res))
-code, res = call('POST', '/api/people', {'id': 3, 'name': 'Анна', 'admin': True, 'admin_percent': ''})
+code, res = admin('', {'id': 3, 'name': 'Анна', 'admin': True, 'admin_percent': ''})
 check('администратор без процента — «Укажите процент»', code == 400 and 'процент' in res['error'], str(res))
-code, res = call('POST', '/api/people', {'id': 3, 'name': 'Анна', 'admin': True, 'admin_percent': '150'})
+code, res = admin('', {'id': 3, 'name': 'Анна', 'admin': True, 'admin_percent': '150'})
 check('процент больше 100 — нельзя', code == 400 and '100' in res['error'], str(res))
-code, res = call('POST', '/api/people', {'id': 3, 'name': 'Анна', 'admin': True, 'admin_percent': '5,5'})
+code, res = admin('', {'id': 3, 'name': 'Анна', 'admin': True, 'admin_percent': '5,5'})
 check('администратор с 5,5% от выручки', code == 200 and '5.5% от выручки' in res['message'], str(res))
 rows = people()
-check('в списке: имя, категория, ставка, телефон, дата',
-      rows[1]['role'] == 'Мастер' and rows[1]['percent'] == '40.0' and rows[1]['phone'] == '—'
+shop = call('GET', '/api/people')[1]['employees'][0]
+check('в цеху — только имя и категория', set(shop) == {'id', 'name', 'title', 'place', 'role'}, str(shop))
+check('в карточке: имя, категория, ставка, ПИН, дата',
+      rows[1]['role'] == 'Мастер' and rows[1]['percent'] == '40.0' and not rows[1]['pin']
       and rows[2]['role'] == 'Сезонный съёмщик' and rows[3]['role'] == 'Администратор'
       and 'админ 5.5 со всего' in rows[3]['percent'] and rows[1]['created'] == _NOON.strftime('%d.%m.%Y'), str(rows))
 check('о правках узнаёт основное окно', 'staff' in changes, str(changes))
@@ -194,58 +212,37 @@ SettingsService(_db_snd).set('salary_sound', '1')
 _db_snd.close()
 
 print('\n=== Правки сотрудника ===')
-code, res = call('POST', '/api/people/1/name', {'name': '  Иван Петров '})
+code, res = admin('/1/name', {'name': '  Иван Петров '})
 check('имя поправлено', code == 200 and people()[1]['name'] == 'Иван Петров', str(res))
-code, res = call('POST', '/api/people/99/name', {'name': 'X'})
+code, res = admin('/99/name', {'name': 'X'})
 check('имя чужому — «не найден»', code == 400 and 'не найден' in res['error'], str(res))
 
-code, form = call('GET', '/api/people/2/role')
-check('окно категории: текущая и пояснения', form['current'] == roles['Сезонный съёмщик']
-      and any('один на смене не стоит' in r['note'] for r in form['roles'])
-      and any(r['note'] == 'начисляется со всех услуг' for r in form['roles']), str(form))
-code, res = call('POST', '/api/people/2/role', {'role_id': roles['Мастер'], 'pin': '1111'})
-check('категория с неверным PIN — нельзя', code == 400 and res['error'] == 'Неверный PIN-код', str(res))
-code, res = call('POST', '/api/people/2/role', {'role_id': roles['Мастер'], 'pin': ''})
-check('категория без PIN — «Введите PIN»', code == 400 and 'PIN' in res['error'], str(res))
-code, res = call('POST', '/api/people/2/role', {'role_id': roles['Мастер'], 'pin': '0000'})
-check('категория сменена по PIN', code == 200 and people()[2]['role'] == 'Мастер', str(res))
+code, res = admin('/2/role', {'role_id': roles['Мастер']})
+check('категория сменена', code == 200 and people()[2]['role'] == 'Мастер', str(res))
 
-code, form = call('GET', '/api/people/3/rate')
-check('ставки администратора: шиномонтаж и админ', [c['key'] for c in form['choices']] == ['tire', 'admin']
-      and form['choices'][1]['value'] == '5.5', str(form))
-code, res = call('POST', '/api/people/1/rate', {'direction': 'tire', 'percent': '45', 'pin': '9999'})
-check('ставка с неверным PIN — нельзя', code == 400 and res['error'] == 'Неверный PIN-код', str(res))
-code, res = call('POST', '/api/people/1/rate', {'direction': 'tire', 'percent': '120', 'pin': '0000'})
+rates = people()[3]['rates']
+check('ставки администратора: шиномонтаж и админ', [c['key'] for c in rates] == ['tire', 'admin']
+      and rates[1]['value'] == '5.5', str(rates))
+code, res = admin('/1/rate', {'direction': 'tire', 'percent': '120'})
 check('ставка 120% — нельзя', code == 400 and '100' in res['error'], str(res))
-code, res = call('POST', '/api/people/1/rate', {'direction': 'admin', 'percent': '10', 'pin': '0000'})
+code, res = admin('/1/rate', {'direction': 'admin', 'percent': '10'})
 check('ставка админа у мастера — не бывает', code == 400 and 'ставку' in res['error'], str(res))
-code, res = call('POST', '/api/people/1/rate', {'direction': 'tire', 'percent': '45,5', 'pin': '0000'})
-check('ставка 45,5% по PIN', code == 200 and people()[1]['percent'] == '45.5', str(res))
+code, res = admin('/1/rate', {'direction': 'tire', 'percent': '45,5'})
+check('ставка 45,5%', code == 200 and people()[1]['percent'] == '45.5', str(res))
 
-code, res = call('POST', '/api/people/1/phone-pin', {'phone_pin': '1111', 'pin': '0000'})
+code, res = admin('/1/phone-pin', {'phone_pin': '1111'})
 check('простой ПИН телефона — нельзя', code == 400 and 'простой' in res['error'], str(res))
-code, res = call('POST', '/api/people/1/phone-pin', {'phone_pin': '12', 'pin': '0000'})
+code, res = admin('/1/phone-pin', {'phone_pin': '12'})
 check('ПИН не из 4 цифр — нельзя', code == 400 and '4 цифры' in res['error'], str(res))
-code, res = call('POST', '/api/people/1/phone-pin', {'phone_pin': '4826', 'pin': '1'})
-check('ПИН телефона с неверным админским — нельзя', code == 400 and res['error'] == 'Неверный PIN-код', str(res))
-code, res = call('POST', '/api/people/1/phone-pin', {'phone_pin': '4826', 'pin': '0000'})
-check('ПИН телефона задан', code == 200 and res['message'].startswith('ПИН задан') and people()[1]['phone'] == 'ПИН есть', str(res))
-code, res = call('POST', '/api/people/1/phone-pin', {'phone_pin': '', 'pin': '0000'})
-check('пусто — ПИН снят', code == 200 and res['message'].startswith('ПИН снят') and people()[1]['phone'] == '—', str(res))
+code, res = admin('/1/phone-pin', {'phone_pin': '4826'})
+check('ПИН телефона задан', code == 200 and res['message'].startswith('ПИН задан') and people()[1]['pin'], str(res))
+code, res = admin('/1/phone-pin', {'phone_pin': ''})
+check('пусто — ПИН снят', code == 200 and res['message'].startswith('ПИН снят') and not people()[1]['pin'], str(res))
 
-code, info = call('GET', '/api/people/1/partners')
-check('партнёры: вопрос «согласовывать?»', info['on'] and 'согласовывать работы с партнёрами' in info['question'], str(info))
-code, res = call('POST', '/api/people/1/partners', {'on': True})
-check('согласует с партнёрами — в списке «· партнёры»', code == 200 and people()[1]['phone'] == '— · партнёры', str(res))
-code, info = call('GET', '/api/people/1/partners')
-check('второй раз — «больше не согласовывает?»', not info['on'] and 'больше не согласовывает' in info['question'], str(info))
-
-code, res = call('POST', '/api/people/salary-visible', {'on': True, 'pin': '1'})
-db.expire_all()
-check('заработок в телефоне: неверный PIN — не включили', code == 400 and res['error'] == 'Неверный PIN-код'
-      and SettingsService(db).get('master_salary_visible', '0') == '0', str(res))
-code, res = call('POST', '/api/people/salary-visible', {'on': True, 'pin': '0000'})
-check('заработок в телефоне включён по PIN', code == 200 and call('GET', '/api/people')[1]['salary_visible'], str(res))
+code, res = admin('/1/partners', {'on': True})
+check('согласует с партнёрами', code == 200 and people()[1]['partners'], str(res))
+code, res = admin('/salary-visible', {'on': True})
+check('заработок в телефоне включён', code == 200 and cards()['salary_visible'], str(res))
 
 print('\n=== Зарплата за период ===')
 today = _NOON.date().isoformat()
@@ -336,61 +333,32 @@ code, data = call('GET', '/api/people')
 check('с мойкой — видна ставка «мойка»', 'мойка 30.0' in people()[3]['percent'], str(people()[3]))
 
 print('\n=== Шиномонтаж, мойка, администратор ===')
-code, data = call('GET', '/api/people')
+data = cards()
 check('куда заводим: направления, оба, администратор',
       [p['key'] for p in data['places']] == ['tire', 'wash', 'both', 'admin'], str(data['places']))
 by_title = {r['title']: r for r in data['roles']}
 check('мойщик и детейлер есть, они — на мойке', by_title['Мойщик']['place'] == 'wash'
       and by_title['Детейлер']['place'] == 'wash' and by_title['Мастер']['place'] == 'tire', str(data['roles']))
 check('заведённые раньше работают там же', people()[1]['place'] in ('tire', 'both'), str(people()[1]))
-code, res = call('POST', '/api/people', {'id': 41, 'name': 'Мария', 'place': 'wash', 'role_id': by_title['Мойщик']['id']})
-code, res = call('POST', '/api/people', {'id': 42, 'name': 'Олег', 'place': 'tire', 'role_id': by_title['Мастер']['id']})
+code, res = admin('', {'id': 41, 'name': 'Мария', 'place': 'wash', 'role_id': by_title['Мойщик']['id']})
+code, res = admin('', {'id': 42, 'name': 'Олег', 'place': 'tire', 'role_id': by_title['Мастер']['id']})
 check('у мойщика — только ставка мойки', people()[41]['percent'] == 'мойка 30.0' and people()[41]['place'] == 'wash', str(people()[41]))
 check('у мастера — только шиномонтажа', people()[42]['percent'] == '40.0' and people()[42]['place'] == 'tire', str(people()[42]))
-code, res = call('GET', '/api/people/41/rate')
-check('в окне ставки — одна', [c['key'] for c in res['choices']] == ['wash'], str(res))
-code, res = call('POST', '/api/people', {'id': 43, 'name': 'Ольга', 'place': 'admin', 'admin_percent': '5'})
+check('ставка одна', [c['key'] for c in people()[41]['rates']] == ['wash'], str(people()[41]))
+code, res = admin('', {'id': 43, 'name': 'Ольга', 'place': 'admin', 'admin_percent': '5'})
 check('администратор — отдельно', people()[43]['place'] == 'admin' and people()[43]['role'] == 'Администратор', str(res))
 for who, here in ((41, {'tire': False, 'wash': True}), (42, {'tire': True, 'wash': False}), (43, {'tire': True, 'wash': True})):
     for d, want in here.items():
         code, res = call('GET', f'/api/staff?direction={d}')
         check(f'№{who} на «{d}»: {want}', next(p for p in res['people'] if p['id'] == who)['here'] is want)
-code, res = call('POST', '/api/people/42/role', {'role_id': by_title['Мастер']['id'], 'place': 'both', 'pin': '0000'})
+code, res = admin('/42/role', {'role_id': by_title['Мастер']['id'], 'place': 'both'})
 check('мастер работает и там, и там — обе ставки', people()[42]['percent'] == '40.0 / мойка 30.0', str(people()[42]))
-code, res = call('POST', '/api/people/42/role', {'role_id': by_title['Детейлер']['id'], 'pin': '0000'})
+code, res = admin('/42/role', {'role_id': by_title['Детейлер']['id']})
 check('сменили категорию — сменилось и место', people()[42]['place'] == 'wash', str(people()[42]))
 db.expire_all()
 for n in (41, 42, 43):
     db.delete(db.get(Employee, n))
 db.commit()
-
-print('\n=== Категории мастеров ===')
-code, d = call('GET', '/api/people/roles')
-check('список категорий', code == 200 and len(d['roles']) >= 4, str(d))
-code, res = call('POST', '/api/people/roles', {'title': ''})
-check('без названия — нельзя', code == 400 and 'название' in res['error'], str(res))
-code, res = call('POST', '/api/people/roles', {'title': 'Ученик'})
-check('категория «Ученик» добавлена', code == 200, str(res))
-PUPIL = res['id']
-code, res = call('POST', '/api/people/roles', {'title': 'Ученик'})
-check('вторая такая же — «уже есть»', code == 400 and 'уже есть' in res['error'], str(res))
-code, card = call('GET', f'/api/people/roles/{PUPIL}')
-names = [n['name'] for g in card['groups'] for n in g['names']]
-check('карточка: услуги шиномонтажа галочками', card['can_work_alone'] and not card['is_admin']
-      and names == ['Правка диска', 'Шиномонтаж'], str(card))
-code, res = call('PATCH', f'/api/people/roles/{PUPIL}', {'excluded': ['Правка диска', 'Казино'],
-                                                         'can_work_alone': False, 'title': 'Ученик мастера'})
-db.expire_all()
-role = EmployeeRoleService(db).get(PUPIL)
-check('сохранено сразу: не начислять «Правку», один не стоит, переименована',
-      code == 200 and role.excluded == {'Правка диска'} and role.can_work_alone is False and role.title == 'Ученик мастера', str(res))
-code, res = call('POST', '/api/people/2/role', {'role_id': PUPIL, 'pin': '0000'})
-code, card = call('GET', f'/api/people/roles/{PUPIL}')
-check('в категории один сотрудник — спросим при удалении', card['employees'] == 1, str(card))
-code, res = call('DELETE', f'/api/people/roles/{PUPIL}')
-check('категория удалена, сотрудник — обычный мастер', code == 200 and people()[2]['role'] == 'Мастер', str(res))
-code, res = call('GET', '/api/people/roles/9999')
-check('чужая категория — «не найдена»', code == 400 and 'не найдена' in res['error'], str(res))
 
 print('\n=== Закрыть смену: пересчёт кассы обязателен ===')
 code2, res = call('POST', '/api/people/work/end', {'id': 2})
@@ -426,14 +394,12 @@ check('без постов — в статусе только мойка', 'ши
 print('\n=== Убрать сотрудника и вернуть (29.11.2026) ===')
 code, data = call('GET', '/api/people')
 target = next(p['id'] for p in data['employees'] if p['id'] not in {s['id'] for s in data['on_shift']})
-code, res = call('POST', f'/api/people/{target}/remove', {'pin': '1111'})
-check('убрать с неверным PIN — нельзя', code == 400 and 'PIN' in res['error'], str(res))
-code, res = call('POST', f'/api/people/{target}/remove', {'pin': '0000'})
-check('убрали по PIN', code == 200 and 'убран' in res['message'], str(res))
+code, res = admin(f'/{target}/remove')
+check('убрали', code == 200 and 'убран' in res['message'], str(res))
 code, data = call('GET', '/api/people')
 check('пропал из списка, «Убранные (1)»', target not in {p['id'] for p in data['employees']}
-      and data['removed'] == 1, str(data['removed']))
-code, res = call('POST', '/api/people', {'id': target, 'name': 'Новый'})
+      and cards()['removed'] == 1)
+code, res = admin('', {'id': target, 'name': 'Новый'})
 check('его номер новому не даётся — подсказка вернуть', code == 400 and 'Убранные' in res['error'], str(res))
 db.expire_all()
 from services import EmployeeService as _ES
@@ -444,21 +410,21 @@ except ValueError as e:
     started = 'убран' not in str(e)
 db.rollback()
 check('убранный не встаёт на смену', not started)
-code, removed = call('GET', '/api/people/removed')
+code, removed = call('GET', f'/api/people/removed?key={KEY}')
 check('в «Убранных» он есть', any(p['id'] == target for p in removed['people']), str(removed))
-code, res = call('POST', f'/api/people/{target}/restore', {'pin': '0000'})
+code, res = admin(f'/{target}/restore')
 code, data = call('GET', '/api/people')
 check('вернули — снова в списке', code == 200 and target in {p['id'] for p in data['employees']}
-      and data['removed'] == 0, str(res))
+      and cards()['removed'] == 0, str(res))
 if data['on_shift']:
     busy = data['on_shift'][0]['id']
-    code, res = call('POST', f'/api/people/{busy}/remove', {'pin': '0000'})
+    code, res = admin(f'/{busy}/remove')
     check('того, кто на смене, убрать нельзя', code == 400 and 'на смене' in res['error'], str(res))
 
 print('\n=== Защита ключом ===')
 code, res = call('GET', '/api/people', key='wrong')
 check('без ключа — нет доступа', code == 403, str(res))
-code, res = call('POST', '/api/people', {'id': 50}, key='')
+code, res = call('POST', '/api/people', {'id': 50, 'key': KEY}, key='')
 db.expire_all()
 check('без ключа сотрудника не завести', code == 403 and db.get(Employee, 50) is None, str(res))
 code, res = call('POST', '/api/people/shift/close', {'counted': '7900'}, key='x')

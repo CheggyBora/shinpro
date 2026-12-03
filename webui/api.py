@@ -442,6 +442,8 @@ def _order_json(db, order):
     wheels = WheelSettings(db)
     rows = []
     from services.partner_service import PartnerService, STATUS_TITLES
+    from services import discount_limits
+    low_discount, high_discount = discount_limits.limits(db)
     partners = PartnerService(db)
     for item in items:
         direction = getattr(item, 'direction', None) or 'tire'
@@ -453,7 +455,8 @@ def _order_json(db, order):
                      'direction': direction, 'block': block,
                      'quantity': item.quantity, 'price': _money(item.price),
                      'discount': item.discount_percent or 0, 'discount_manual': bool(item.discount_manual),
-                     'max_discount': service.max_discount_for(item),
+                     'min_discount': min(low_discount, service.max_discount_for(item)),
+                     'max_discount': min(high_discount, service.max_discount_for(item)),
                      'total': _money(service.item_total(item)),
                      'minutes': (line_timing.line_minutes(item, order.wash_class)
                                  if line_timing.is_line(item) and line_timing.total() > 0 else None),
@@ -514,6 +517,7 @@ def _order_json(db, order):
             'blocks': blocks, 'items': rows, 'total': _money(total), 'full': _money(full),
             'general_discount': order.general_discount or 0,
             'rim_discount': order.rim_discount or 0,
+            'discounts': discount_limits.choices(db), 'rim_discounts': discount_limits.choices(db, (10, 20)),
             # Скидка на диски — про правку дисков, это шиномонтаж: у мойки её нет
             'show_rim': directions.TIRE in dirs,
             'salary_note': (f'Расходники: {consumables:.0f} ₽ · База для ЗП: '
@@ -851,16 +855,16 @@ def update_item(order_id, item_id, quantity=None, minutes=None, price=None, disc
         if discount is not None:
             # Скидка на строку (как edit_discount): от 0 до максимума услуги;
             # заданную руками общая скидка больше не перезаписывает
-            limit = service.max_discount_for(item)
-            if limit <= 0:
+            from services import discount_limits
+            low, limit = discount_limits.for_line(db, service.max_discount_for(item))
+            if service.max_discount_for(item) <= 0:
                 raise ApiError(f'Для услуги «{item.service.name}» скидка не предусмотрена')
             try:
                 value = int(discount)
             except (TypeError, ValueError):
                 raise ApiError('Скидка — целым числом')
-            if not 0 <= value <= limit:
-                raise ApiError(f'Скидка — от 0 до {limit}%')
             try:
+                discount_limits.check(value, low, limit)
                 service.set_item_discount(item.id, value)
             except ValueError as e:
                 raise ApiError(str(e))
@@ -902,8 +906,11 @@ def set_discount(order_id, percent):
             percent = int(percent)
         except (TypeError, ValueError):
             raise ApiError('Скидка — числом')
-        if not 0 <= percent <= 100:
-            raise ApiError('Скидка — от 0 до 100%')
+        from services import discount_limits
+        try:
+            discount_limits.check(percent, *discount_limits.limits(db))
+        except ValueError as e:
+            raise ApiError(str(e))
         OrderService(db).update_general_discount(order.id, percent)
         db.refresh(order)
         return _order_json(db, order)

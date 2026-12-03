@@ -156,6 +156,14 @@ code, order = call('POST', f'/api/order/{OID}/rim', {'percent': 10})
 rim = next(i for i in order['items'] if i['id'] == rim['id'])
 check('скидка на диски 10% — только правке', rim['discount'] == 10 and order['show_rim']
       and next(i for i in order['items'] if i['id'] == line['id'])['discount'] < 10, f"{rim} {order['show_rim']} {line}")
+from services import discount_limits
+discount_limits.save(db, 'max', '12')
+code, res = call('PATCH', f"/api/order/{OID}/items/{rim['id']}", {'discount': 15})
+check('больше предела точки — нельзя на строку', code == 400 and 'до 12%' in res['error'], str(res))
+for what in ('discount', 'rim'):
+    code, res = call('POST', f'/api/order/{OID}/{what}', {'percent': 15})
+    check(f'больше предела точки — нельзя: {what}', code == 400 and 'до 12%' in res['error'], str(res))
+discount_limits.save(db, 'max', '100')
 code, order = call('PATCH', f"/api/order/{OID}/items/{rim['id']}", {'discount': 15})
 rim = next(i for i in order['items'] if i['id'] == rim['id'])
 check('скидка на строку руками — со звёздочкой', rim['discount'] == 15 and rim['discount_manual'], str(rim))

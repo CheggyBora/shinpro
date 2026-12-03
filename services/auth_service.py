@@ -51,6 +51,11 @@ def _check_hash(pin, stored):
         return False
 
 
+# Вошли в «Настройки» — ПИН уже сверен, второй раз не спрашиваем: вместо цифр
+# передают это. Из запроса такое не придёт, там только текст
+CHECKED = object()
+
+
 class AuthService:
     def __init__(self, db):
         self.db = db
@@ -91,6 +96,8 @@ class AuthService:
 
     def verify_pin(self, pin):
         """Верен ли введённый PIN."""
+        if pin is CHECKED:
+            return True
         if pin is None:
             return False
 
