@@ -7,31 +7,20 @@
 const VIEWS = ['month', 'week', 'day'];
 const cl = {view: VIEWS.includes(PARAMS.get('view')) ? PARAMS.get('view') : 'month', day: PARAMS.get('day') || null,
   data: null, slot: null, enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire',
-  saved: null, openedAt: 0, resize: null};
+  openedAt: 0, resize: null};
 
 const fmtDay = (iso) => iso.split('-').reverse().join('.');
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const catStyle = (it) => (it.color ? `--c:${it.color};--b:${it.background}` : null);
 
-// --- Окна: размер, «назад» к окну задачи ------------------------------------
-function win(title, body, size) {
+// --- Окна: размер ------------------------------------
+function win(title, body, size, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('cl-mid', size === 'mid');
   box.classList.toggle('cl-wide', size === 'wide');
   cl.openedAt = Date.now();
-  openModal(title, body);
-}
-// Запомнить открытое окно (поля остаются как есть) — и вернуться к нему
-function keepModal() {
-  const box = $('modal').querySelector('.modal');
-  cl.saved = {title: $('modalTitle').textContent, nodes: [...$('modalBody').childNodes],
-    size: box.classList.contains('cl-wide') ? 'wide' : box.classList.contains('cl-mid') ? 'mid' : null};
-}
-function backModal() {
-  const s = cl.saved;
-  cl.saved = null;
-  if (s) win(s.title, s.nodes, s.size); else closeModal();
+  openModal(title, body, back);
 }
 // Второй щелчок двойного щелчка не должен тут же закрыть только что открытое окно
 $('modal').addEventListener('click', (e) => {
@@ -92,7 +81,7 @@ function openItem(it) {
   taskForm(it.id);
 }
 // Работа у партнёра — своя карточка (раздел «Касса»), как в старом окне
-function openJob(id) { nav(`/cash#token=${encodeURIComponent(TOKEN)}&open=card-${id}`); }
+function openJob(id) { framePopup('/cash', `open=card-${id}`, load); }
 
 function rowEl(it) {
   const tags = [];
@@ -320,7 +309,11 @@ function field(attrs) { return h('input', {class: 'field', autocomplete: 'off', 
 async function taskForm(id, defaults) {
   const form = await act(() => api('GET', id ? `/api/calendar/task/${id}` : '/api/calendar/form'));
   if (!form) return;
-  if (form.partner) { openJob(form.id); return; }
+  if (form.partner) {
+    if (!EMBED) { openJob(form.id); return; }
+    nav(`/cash#token=${encodeURIComponent(TOKEN)}&open=card-${form.id}`);
+    await new Promise(() => {});
+  }
   const t = form.task || null;
   defaults = defaults || {};
   const f = {kind: t ? t.kind : defaults.kind || 'task', direction: t ? t.direction : (form.wash ? defaults.direction || null : 'tire'),
@@ -369,7 +362,6 @@ async function taskForm(id, defaults) {
   });
   const carBtn = h('button', {type: 'button', class: 'btn', onclick: () => {
     if (!plate.input.value.trim()) { toast('Впишите номер машины'); return; }
-    keepModal();
     carInfo(plate.input.value, true);
   }}, 'Открыть машину');
   const carRow = h('div', {class: 'cl-carrow'}, plate.box, carBtn, ownerText);
@@ -484,7 +476,6 @@ async function taskForm(id, defaults) {
     h('span', {class: 'grow'}),
     h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Отмена'), save);
 
-  cl.saved = null;
   win(t ? 'Задача' : 'Новая задача', [kindSeg, grid, hint, ...extra, foot], 'mid');
   drawCats();
   drawParties();
@@ -499,12 +490,9 @@ async function moveTask(id, how) {
 }
 
 async function deleteTask(t, kind) {
-  keepModal();
   const what = kind === 'note' ? 'комментарий' : 'задачу';
   const text = kind === 'note' ? (t.comment || t.title) : t.title;
-  $('modal').querySelector('.modal').classList.remove('cl-mid', 'cl-wide');
-  if (!await confirmModal(`Удалить ${what}`, `Удалить «${text.split('\n')[0]}»?`, 'Удалить', true)) { backModal(); return; }
-  cl.saved = null;
+  if (!await confirmModal(`Удалить ${what}`, `Удалить «${text.split('\n')[0]}»?`, 'Удалить', true)) return;
   const res = await act(() => api('POST', `/api/calendar/task/${t.id}/delete`, {}));
   if (res) { toast(res.message); load(); }
 }
@@ -544,8 +532,7 @@ function platePicker(initial, onPick) {
 // --- Всё по машине (ui/car_info.py) ----------------------------------------------
 async function carInfo(plate, fromForm) {
   const d = await act(() => api('GET', `/api/calendar/car?plate=${encodeURIComponent(plate)}`));
-  if (!d) { if (fromForm) backModal(); return; }
-  if (!fromForm) cl.saved = null;
+  if (!d) return;
   const lines = (rows, empty) => (rows.length ? rows.map((r) => h('div', {class: 'cl-line' + (r.muted ? ' muted' : '')},
     h('span', {class: 'cl-lleft'}, r.left),
     r.thumb ? h('img', {class: 'cl-thumb', src: r.thumb, alt: 'Снимок машины', title: 'Открыть крупно',
@@ -563,10 +550,10 @@ async function carInfo(plate, fromForm) {
     h('div', {class: 'cl-foot'},
       h('button', {type: 'button', class: 'btn accent', onclick: () => newOrder(d.plate)}, 'Создать наряд'),
       d.client_id ? h('button', {type: 'button', class: 'btn', onclick: () => {
-        nav(`/clients#token=${encodeURIComponent(TOKEN)}&client=${d.client_id}`);
+        framePopup('/clients', `client=${d.client_id}&mode=${cl.mode}`, () => carInfo(d.plate, fromForm));
       }}, 'Карточка клиента') : null,
       h('span', {class: 'grow'}),
-      h('button', {type: 'button', class: 'btn cl-close', onclick: () => backModal()}, cl.saved ? 'Назад к задаче' : 'Закрыть'))];
+      h('button', {type: 'button', class: 'btn cl-close', onclick: closeModal}, fromForm ? 'Назад к задаче' : 'Закрыть'))];
   win(`Машина ${d.plate}`, body, 'mid');
   // Enter не должен сразу открыть наряд — фокус ни на чём
   if (document.activeElement) document.activeElement.blur();
@@ -575,13 +562,9 @@ async function carInfo(plate, fromForm) {
 async function bigPhoto(orderId, plate) {
   const res = await act(() => api('GET', `/api/calendar/photo/${orderId}`));
   if (!res) return;
-  // Назад — к тому же окну машины (окно задачи под ним не трогаем)
-  const box = $('modal').querySelector('.modal');
-  const prev = {title: $('modalTitle').textContent, nodes: [...$('modalBody').childNodes],
-    size: box.classList.contains('cl-wide') ? 'wide' : box.classList.contains('cl-mid') ? 'mid' : null};
   win(`Фото ${plate}`, [h('img', {class: 'cl-big', src: res.src, alt: 'Снимок машины'}),
     h('div', {class: 'cl-foot'}, h('span', {class: 'grow'}),
-      h('button', {type: 'button', class: 'btn', onclick: () => win(prev.title, prev.nodes, prev.size)}, 'Назад'))], 'wide');
+      h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Назад'))], 'wide');
 }
 
 // Как open_plate старого экрана: окно создания наряда с данными машины и клиентом
@@ -621,7 +604,7 @@ async function sectionsEditor(selected) {
       h('button', {type: 'button', class: 'btn', onclick: () => { if (need()) run('/api/calendar/sections/color', {key}); }}, 'Другой цвет'),
       h('button', {type: 'button', class: 'btn', onclick: () => { if (need()) run('/api/calendar/sections/hidden', {key}); }}, 'Скрыть / показать'),
       h('span', {class: 'grow'}),
-      h('button', {type: 'button', class: 'btn cl-close', onclick: () => { closeModal(); load(); }}, 'Готово'))], 'wide');
+      h('button', {type: 'button', class: 'btn cl-close', onclick: closeModal}, 'Готово'))], 'wide', load);
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -631,8 +614,8 @@ function askTitle(title, label, value, okText, onOk, onBack, extra) {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
   win(title, [h('label', {class: 'cl-small muted'}, label), input, extra,
     h('div', {class: 'cl-foot'}, h('span', {class: 'grow'}),
-      h('button', {type: 'button', class: 'btn', onclick: onBack}, 'Назад'),
-      h('button', {type: 'button', class: 'btn accent', onclick: ok}, okText))]);
+      h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Назад'),
+      h('button', {type: 'button', class: 'btn accent', onclick: ok}, okText))], null, onBack);
   input.focus();
 }
 
@@ -673,8 +656,8 @@ $('sectionsBtn').addEventListener('click', () => sectionsEditor());
   if (open === 'task' || open === 'note') newEntry(open);
   else if (open === 'choose') choose({due_date: cl.day});
   else if (open === 'sections') sectionsEditor();
-  else if (open && open.startsWith('task-')) taskForm(Number(open.slice(5)));
-  else if (open && open.startsWith('car-')) { embedWatch($('modal')); carInfo(open.slice(4)).then(() => { if (EMBED && $('modal').hidden) embedClosed(); }); }
+  else if (open && open.startsWith('task-')) embedOpen(taskForm(Number(open.slice(5))));
+  else if (open && open.startsWith('car-')) embedOpen(carInfo(open.slice(4)));
   // Задачи приходят и из дашборда — календарь обновляется сам, пока на него смотрят
   setInterval(() => { if ($('modal').hidden && !document.hidden) load().then(drawSlot); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('modal').hidden) load().then(drawSlot); });

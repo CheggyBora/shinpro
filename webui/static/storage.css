@@ -4,7 +4,7 @@
 body{overflow:hidden}
 .page{height:100%;display:flex;flex-direction:column}
 .grow{flex:1}
-.sg-tabs{flex:none;padding:12px 20px 0}
+.sg-tabs{flex:none;display:flex;gap:12px;align-items:center;padding:12px 20px 0}
 .sg-page{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 20px 16px;overflow:auto}
 
 /* ---------- Приём ---------- */

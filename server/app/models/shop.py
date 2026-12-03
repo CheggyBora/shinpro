@@ -407,6 +407,10 @@ class ShopEmployee(Base):
     # Согласует работы с партнёрами: видит переписку в кабинете на
     # телефоне, пишет партнёру, принимает цену (решение владельца 13.11.2026)
     can_partners = Column(Boolean, default=False, nullable=False, server_default='0')
+    # Создаёт и ведёт наряды с телефона (решение владельца 03.12.2026)
+    can_orders = Column(Boolean, default=False, nullable=False, server_default='0')
+    # Календарь в телефоне: 0 — нет, 1 — смотрит, 2 — ещё и записывает
+    calendar_access = Column(Integer, default=0, nullable=False, server_default='0')
 
     @property
     def title(self):

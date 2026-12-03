@@ -185,8 +185,9 @@ GROUPS = [
     ('Общие', None, [
         ('company', 'Название и реквизиты', 'Как называется точка: шапка программы, чек, акт хранения'),
         ('what', 'Что работает', 'Шиномонтаж, мойка, магазин, склад, наряд по фото'),
-        ('shift', 'Смена и касса', 'Закрытие смены, посты, статьи ордеров'),
+        ('shift', 'Смена и касса', 'Закрытие смены, статьи ордеров'),
         ('payments', 'Способы оплаты', 'Наличные, карта, СБП, безнал — комиссия и правила'),
+        ('classes', 'Классы машин', 'Названия классов для шиномонтажа и мойки — раздельные или общие'),
         ('masters', 'Мастера и зарплата', 'Кто делит наряд, от чего считается, категории'),
         ('clients', 'Клиенты и календарь', 'Группы клиентов, разделы задач'),
         ('print', 'Печать и отчёты', 'Наклейки, чек на термопринтере, папка для отчётов'),
@@ -234,20 +235,22 @@ BLOCKS = [
      'шиномонтаж мойка направления переключатель магазин продажа товаров аксессуары', None),
     ('what', 'stock', 'Склад', 'вести склад остатки товаров материалов минус нет на складе продавать', None),
     ('what', 'photo', 'Наряд по фото машины', 'qr номер по фото обложка наряда телефон', None),
+    ('what', 'phone', 'Наряды с телефона', 'телефон сотрудник создаёт наряд частые услуги кнопки на телефоне', None),
     ('shift', 'autoclose', 'Автоматическое закрытие смены', 'закрывать забытую смену время сводка telegram', None),
-    ('shift', 'posts', 'Посты при открытии смены', 'постов открывается по умолчанию', None),
     ('shift', 'cash', 'Статьи кассовых ордеров', 'статьи прихода расхода касса ордер зарплата наличные', None),
     ('payments', 'list', 'Способы оплаты',
      'способ оплаты наличные карта сбп перевод терминал безнал счёт комиссия банк эквайринг номер операции', None),
+    ('classes', 'list', 'Классы машин', 'класс машины тип транспорта легковой джип седан кроссовер минивэн категория с грузовой общие раздельные название добавить убрать', None),
     ('masters', 'tire', 'Мастера шиномонтажа', 'выбирать мастеров на каждый наряд делят смена', 'tire'),
     ('masters', 'sound', 'Звук «Зарплата!»', 'звук голос зарплата за смену аудио выключить', None),
     ('masters', 'salary', 'От чего считается зарплата',
      'выручка минус расходники администратор процент мастера мойщики', None),
-    ('masters', 'roles', 'Категории мастеров', 'категория не начислять услуги администратор один на смене', None),
+    ('masters', 'roles', 'Категории сотрудников', 'категория не начислять услуги администратор один на смене', None),
     ('clients', 'groups', 'Группы клиентов', 'группа код как говорить допы', None),
     ('clients', 'sections', 'Разделы задач', 'календарь раздел задач переименовать скрыть цвет рабочая хранение шины покраска', None),
     ('print', 'print', 'Печать', 'наклейки комплекты шин размер термопринтер чек ширина ленты', None),
     ('print', 'folder', 'Папка для сохранения отчётов', 'папка отчёты выгрузка', None),
+    ('sync', 'update', 'Обновление программы', 'проверить обновления новая версия обновить программу', None),
     ('sync', 'main', 'Приложение для клиентов',
      'обмен сервер адрес ключ обмена подключить по коду проверить связь обменяться восстановить копия базы дашборд', None),
     ('telegram', 'bot', '1. Бот', 'бот telegram проверить связь botfather токен подключить отключить сменить', None),
@@ -259,7 +262,7 @@ BLOCKS = [
     ('verify', 'sms', 'Код в SMS — запасной путь', 'sms.ru ключ имя отправителя код', None),
     ('tire_queue', 'work', 'Время работы и посты',
      'время работы шиномонтаж работает с до часы точки посты работаем с постами без постов выключить', 'tire'),
-    ('tire_queue', 'tirehours', 'Шиномонтаж — посты', 'часы поста работает с до', 'tire_posts'),
+    ('tire_queue', 'tirehours', 'Шиномонтаж — посты', 'часы поста работает с до сколько постов открывается при открытии смены спрашивать каждый день не спрашивать', 'tire_posts'),
     ('tire_queue', 'booking', 'Запись через интернет',
      'принимать запись всегда по сезону осенью весной сезон часы записывать с до постов под запись машин в час '
      'шаг окон колёса в сборе шины россыпью не выяснили минут услуги за комплект', 'tire'),
@@ -273,7 +276,7 @@ BLOCKS = [
      'фото колёс диски снимки повреждения хранение кабинет мастера телефон показывать клиенту личный кабинет',
      'tire'),
     ('wash', 'wash', 'Мойка', 'постов мойки прайс мойки', 'wash'),
-    ('wash', 'washhours', 'Мойка — посты', 'часы постов мойки принимает запись время работы мойки с до', 'wash'),
+    ('wash', 'washhours', 'Мойка — посты', 'постов мойки часы постов мойки принимает запись время работы мойки с до сколько постов при открытии смены спрашивать каждый день не спрашивать', 'wash'),
     ('wash', 'washbooking', 'Запись на мойку', 'запись на мойку личный кабинет шаг окон сколько занимает', 'wash'),
     ('parties_tire', 'main', 'Контрагенты шиномонтажа', 'шины диски контрагент поставщик партнёр услуги партнёра работа у партнёра задача telegram ник инн телефон почта', 'tire'),
     ('parties_wash', 'main', 'Контрагенты мойки', 'мойка химия контрагент поставщик партнёр услуги партнёра работа у партнёра задача telegram ник инн телефон почта', 'wash'),
@@ -323,7 +326,7 @@ NUMERIC = [
     ('order_base_minutes', 'tire_orders', 'Базовое время наряда, мин'),
     ('queue_buffer_percent', 'tire_orders', 'Запас к прогнозу очереди, %'),
     ('order_autosave_minutes', 'tire_orders', 'Автосохранение наряда через, мин (0 — выкл.)'),
-    ('default_posts', 'shift', 'Постов открывается по умолчанию'),
+    ('default_posts', 'tire_queue', 'Постов шиномонтажа'),
     ('storage_months', 'tire_storage', 'Срок хранения, месяцев (0 — без срока)'),
     ('storage_warn_days', 'tire_storage', 'Предупредить за, дней'),
     ('storage_lead_days', 'tire_storage', 'Вызов со склада за, суток'),
@@ -590,6 +593,41 @@ def _plan(db):
     return data
 
 
+def _phone(db):
+    """Наряды с телефона: частые услуги направлений и кому включено."""
+    from models import Employee
+    from webui import phone_api
+    people = db.query(Employee).filter(Employee.can_orders.is_(True), Employee.is_active.isnot(False)).all()
+    return {'often': {d: phone_api.frequent(db, d) for d in directions.enabled(db)},
+            'titles': {d: directions.title(db, d) for d in directions.enabled(db)},
+            'people': [p.title for p in people]}
+
+
+def phone_names(key, direction, query=''):
+    from services import search_service
+    from webui import phone_api
+
+    def work(db):
+        have = phone_api.frequent(db, direction)
+        names = sorted(n for n in phone_api._names(db, direction) if n not in have)
+        return {'names': search_service.filter_rows(names, query or '', lambda n: dict(texts=[n]))}
+    return _run(key, work, changed=False)
+
+
+def phone_change(key, direction, add=None, remove=None, up=None):
+    from webui import phone_api
+
+    def work(db):
+        names = phone_api.frequent(db, direction)
+        if remove:
+            names = [n for n in names if n != remove]
+        if up in names:
+            i = names.index(up)
+            names.insert(max(0, i - 1), names.pop(i))
+        phone_api.set_frequent(db, direction, names + [str(n) for n in add or [] if n])
+    return _run(key, work)
+
+
 def _what(db):
     from services.settings_service import SettingsService
     settings = SettingsService(db)
@@ -600,7 +638,7 @@ def _what(db):
     return {'tire': directions.tire_on(db), 'wash': directions.wash_on(db), 'shop': directions.shop_on(db),
             'stock': settings.get('stock_enabled') == '1', 'stock_negative': directions.stock_negative(db),
             'photo': {d: settings.get(f'arrival_photo_{d}') == '1' for d in ('tire', 'wash')},
-            'locks': locks}
+            'phone': _phone(db), 'locks': locks}
 
 
 def _queue(db):
@@ -682,7 +720,7 @@ def _masters(db):
 
 def _roles(db):
     from services.employee_role_service import EmployeeRoleService
-    return [{'id': r.id, 'title': r.title, 'excluded': len(r.excluded)} for r in EmployeeRoleService(db).roles()]
+    return [{'id': r.id, 'title': r.title, 'excluded': len(r.excluded)} for r in EmployeeRoleService(db).offered()]
 
 
 def _groups(db):
@@ -727,6 +765,52 @@ def _effective(db, telegram, kind):
     if kind == 'shift':
         return {r.chat_id for r in telegram.get_recipients() if r.chat_id and r.enabled}
     return {r.chat_id for r in telegram_outbox.recipients(db, kind)}
+
+
+def _program_version(db):
+    """Какая версия стоит: 202612030048 → «03.12.2026 00:48»; не знаем — пусто."""
+    from services import updater
+    v = str(updater.installed_version(db) or '')
+    return f'{v[6:8]}.{v[4:6]}.{v[:4]} {v[8:10]}:{v[10:12]}' if len(v) == 12 else ''
+
+
+def _classes(db):
+    """Классы машин (решение владельца 03.12.2026): что показать и править."""
+    from services import vehicle_classes as vc
+    cfg = vc.config(db)
+    both = directions.tire_on(db) and directions.wash_on(db)
+    names = ([vc.COMMON] if cfg['mode'] == vc.COMMON else
+             [name for name, on in ((vc.TIRE, directions.tire_on(db)), (vc.WASH, directions.wash_on(db))) if on])
+    titles = {vc.TIRE: 'Шиномонтаж', vc.WASH: directions.title(db, directions.WASH), vc.COMMON: 'Общие классы'}
+    return {'common': cfg['mode'] == vc.COMMON, 'both': both, 'max': vc.MAX_CLASSES,
+            'lists': [{'name': n, 'title': titles[n], 'truck': n != vc.WASH,
+                       'rows': [{'key': r['key'], 'title': r['title'], 'truck': r['truck']}
+                                for r in cfg[n] if not r['hidden']]} for n in names]}
+
+
+def classes_do(key, body):
+    """Правка классов: общие/раздельные, добавить, переименовать, порядок, грузовой, убрать."""
+    from services import vehicle_classes as vc
+    body = body or {}
+    name, cls = body.get('list'), str(body.get('class') or '')
+    actions = {
+        'mode': lambda db: vc.set_mode(db, bool(body.get('common'))),
+        'add': lambda db: vc.add(db, name, body.get('title'), body.get('like')),
+        'rename': lambda db: vc.rename(db, name, cls, body.get('title')),
+        'move': lambda db: vc.move(db, name, cls, 1 if body.get('step') == 1 else -1),
+        'truck': lambda db: vc.set_truck(db, name, cls, bool(body.get('on'))),
+        'remove': lambda db: vc.remove(db, name, cls, str(body.get('to') or ''))}
+    if body.get('do') not in actions:
+        raise ApiError('Непонятный запрос')
+
+    def work(db):
+        try:
+            actions[body['do']](db)
+        except vc.ClassError as e:
+            raise ApiError(str(e))
+        _nudge('классы машин')
+        return {'ok': True}
+    return _run(key, work)
 
 
 def _quick(db):
@@ -798,6 +882,7 @@ def _telegram(db):
 def state(key):
     """Всё, что нужно странице: что включено, поля, списки редакторов."""
     from services import payment_methods as pay_methods
+    from services.shift_service import asks_posts
     from services.settings_service import SettingsService
     from services.cash_service import CashService
     from services.wheel_service import WheelSettings
@@ -821,7 +906,7 @@ def state(key):
             'groups': [{'title': g, 'pages': [{'key': k, 'title': t, 'about': a} for k, t, a in pages if k in visible]}
                        for g, need, pages in GROUPS if need is None or flags.get(need)],
             'moved': MOVED,
-            'visible': visible, 'flags': flags, 'no_posts': _no_posts(db),
+            'visible': visible, 'flags': flags, 'no_posts': _no_posts(db), 'ask_posts': {d: asks_posts(db, d) for d in (directions.TIRE, directions.WASH)},
             'form': _form(db), 'labels': _labels(db),
             'company_fields': [[k, t] for k, t in COMPANY_FIELDS],
             'label_sizes': list(LABEL_SIZES), 'default_export': get_default_exports_dir(),
@@ -841,6 +926,8 @@ def state(key):
             'sections': _sections(db), 'section_where': list(WHERE.values()) if flags['wash'] else None,
             'telegram': _telegram(db),
             'quick': _quick(db),
+            'classes': _classes(db),
+            'program_version': _program_version(db),
             'sync_last': f'Последний обмен: {last:%d.%m.%Y %H:%M}' if last else '',
             'plan': _plan(db),
         }
@@ -869,7 +956,8 @@ def set_switch(key, name, value):
     choices = {'stock_negative': ('warn', 'block'), 'salary_base_tire': ('revenue', 'minus'),
                'salary_base_wash': ('revenue', 'minus'), 'salary_base_admin': ('revenue', 'minus'),
                'shop_salary_base': ('sale', 'margin')}
-    flags = {'wash_booking_enabled', 'task_digest_enabled', 'live_queue_auto_call', 'salary_sound'}
+    flags = {'wash_booking_enabled', 'task_digest_enabled', 'live_queue_auto_call', 'salary_sound', 'shift_ask_posts',
+             'shift_ask_wash_posts'}
     on = value is True or str(value).lower() in ('1', 'true')
 
     def work(db):
@@ -1152,11 +1240,7 @@ def role(key, role_id):
         if row is None:
             raise ApiError('Категория не найдена')
         excluded = row.excluded
-        groups = []
-        if directions.tire_on(db):
-            groups.append(['Шиномонтаж', service.service_names('tire')])
-        if row.is_admin and directions.wash_on(db):
-            groups.append(['Мойка', service.service_names('wash')])
+        groups = [list(g) for g in service.service_groups(row)]
         note = '' if groups else 'Мойщикам — только процент мойки, исключать нечего.'
         if len(groups) == 1:
             groups[0][0] = None
@@ -1169,6 +1253,8 @@ def role(key, role_id):
         gone = sorted(excluded - set(service.service_names()))
         return {'id': row.id, 'title': row.title, 'alone': row.can_work_alone is not False,
                 'admin': bool(row.is_admin), 'groups': [{'title': t, 'names': n} for t, n in groups],
+                'places': [[d, directions.title(db, d)] for d in directions.enabled(db)] + [['both', 'И там, и там']]
+                if len(directions.enabled(db)) > 1 and not row.is_admin else [], 'place': row.place or 'both',
                 'excluded': sorted(excluded & shown), 'note': note, 'admin_note': admin_note,
                 'gone': gone, 'employees': service.count_employees(row.id)}
     return _run(key, work, changed=False)
@@ -1201,11 +1287,7 @@ def role_excluded(key, role_id, names):
         row = service.get(role_id)
         if row is None:
             raise ApiError('Категория не найдена')
-        shown = set()
-        if directions.tire_on(db):
-            shown |= set(service.service_names('tire'))
-        if row.is_admin and directions.wash_on(db):
-            shown |= set(service.service_names('wash'))
+        shown = {n for _t, group in service.service_groups(row) for n in group}
         keep = row.excluded - shown
         service.set_excluded(role_id, {str(n) for n in (names or []) if n in shown} | keep)
     return _run(key, work)
@@ -1214,13 +1296,15 @@ def role_excluded(key, role_id, names):
 def role_flag(key, role_id, name, value):
     from services.employee_role_service import EmployeeRoleService
     role_id = _int(role_id, 'Категория')
-    if name not in ('alone', 'admin'):
+    if name not in ('alone', 'admin', 'place'):
         raise ApiError('Такой настройки нет')
 
     def work(db):
         service = EmployeeRoleService(db)
         if name == 'alone':
             service.set_can_work_alone(role_id, bool(value))
+        elif name == 'place':
+            service.set_place(role_id, value)
         else:
             service.set_admin(role_id, bool(value))
     return _run(key, work)
@@ -1439,6 +1523,21 @@ def party_save(key, uid, values, direction='tire'):
             db.commit()
         return {'uid': saved.uid, 'message': f'«{saved.name}» сохранён'}
     return _run(key, work)
+
+
+def party_discount(pin, uid, discount):
+    """Скидка заказчика прямо из наряда: ПИН — тот же, что у «Настроек»."""
+    from services.calendar_service import CalendarService
+    key = login(pin)['key']
+
+    def work(db):
+        row = CalendarService(db).save_counterparty(_party(db, uid), name=_party(db, uid).name,
+                                                    is_customer=True, discount_percent=discount)
+        return {'message': f'{row.name}: скидка {row.discount_percent or 0}%'}
+    try:
+        return _run(key, work)
+    finally:
+        logout(key)
 
 
 def party_delete(key, uid):
@@ -1891,14 +1990,15 @@ def tg_test(key):
 def _save_sync(db, body):
     from services.sync_service import SyncService
     sync = SyncService(db)
-    sync.save_settings(str(body.get('url') or ''), str(body.get('key') or ''), bool(body.get('enabled')))
+    # Ключ сервера — sync_key: «key» — это ключ входа в настройки (ПИН), их путать нельзя
+    sync.save_settings(str(body.get('url') or ''), str(body.get('sync_key') or ''), bool(body.get('enabled')))
     return sync
 
 
 def sync_test(key, body):
     from services.sync_service import SyncError
     body = body if isinstance(body, dict) else {}
-    if not str(body.get('url') or '').strip() or not str(body.get('key') or '').strip():
+    if not str(body.get('url') or '').strip() or not str(body.get('sync_key') or '').strip():
         _check(key)
         return {'ok': False, 'message': 'Заполните адрес и ключ'}
 
@@ -2097,6 +2197,7 @@ S = ('api', 'settings')
 
 ROUTES = [
     ('POST', S + ('login',), lambda p, b, q: login(b.get('pin'))),
+    ('POST', S + ('party', 'discount'), lambda p, b, q: party_discount(b.get('pin'), b.get('uid'), b.get('discount'))),
     ('POST', S + ('logout',), lambda p, b, q: logout(b.get('key'))),
     ('GET', S + ('state',), lambda p, b, q: state(q.get('key'))),
     ('GET', S + ('search',), lambda p, b, q: search(q.get('key'), q.get('q', ''))),
@@ -2125,6 +2226,9 @@ ROUTES = [
     ('GET', S + ('layout',), lambda p, b, q: layout(q.get('key'))),
     ('POST', S + ('layout',), lambda p, b, q: layout_save(b.get('key'), b.get('columns'))),
     ('POST', S + ('layout', 'reset'), lambda p, b, q: layout_reset(b.get('key'))),
+    ('GET', S + ('phone', 'names'), lambda p, b, q: phone_names(q.get('key'), q.get('direction'), q.get('q', ''))),
+    ('POST', S + ('phone',), lambda p, b, q: phone_change(b.get('key'), b.get('direction'), b.get('add'),
+                                                          b.get('remove'), b.get('up'))),
     ('GET', S + ('wheels', 'names'), lambda p, b, q: wheel_names(q.get('key'), q.get('q', ''))),
     ('POST', S + ('wheels',), lambda p, b, q: wheel_change(b.get('key'), b.get('add'), b.get('remove'))),
     ('GET', S + ('wheels', 'scheme'), lambda p, b, q: wheel_scheme(q.get('key'))),
@@ -2175,6 +2279,7 @@ ROUTES = [
     ('POST', S + ('tg', 'sample'), lambda p, b, q: tg_sample(b.get('key'))),
     ('POST', S + ('tg', 'connect'), lambda p, b, q: tg_connect(b.get('key'), b)),
     ('POST', S + ('quick',), lambda p, b, q: quick_save(b.get('key'), b)),
+    ('POST', S + ('classes',), lambda p, b, q: classes_do(b.get('key'), b)),
     ('POST', S + ('tg', 'disconnect'), lambda p, b, q: tg_disconnect(b.get('key'))),
     # Связь с сервером
     ('POST', S + ('sync', 'test'), lambda p, b, q: sync_test(b.get('key'), b)),

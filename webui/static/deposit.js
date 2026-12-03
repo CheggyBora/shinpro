@@ -5,10 +5,10 @@
 
 const depEnc = encodeURIComponent;
 
-function depWin(title, body, wide) {
+function depWin(title, body, wide, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('dep-wide', !!wide);
-  openModal(title, body);
+  openModal(title, body, back);
 }
 
 function depMethodSeg(state) {
@@ -35,7 +35,7 @@ function depositTopup(party, done) {
     e.preventDefault();
     const res = await act(() => api('POST', '/api/deposit/topup', {uid: party.uid, amount: amount.value, method: state.method, note: note.value}));
     if (!res) return;
-    closeModal();
+    backToParent();   // обратно — к карточке заказчика
     toast(res.message);
     if (done) done();
   }}, h('label', {}, 'Сумма, ₽'), amount, h('label', {}, 'Как внесли'), depMethodSeg(state), hint,
@@ -51,13 +51,10 @@ function depositWithdraw(party, done) {
   const note = h('input', {class: 'field', maxlength: 200, placeholder: 'Почему возвращаем', 'aria-label': 'Комментарий'});
   depWin(`Вернуть с депозита · ${party.name}`, h('form', {class: 'dep-form', autocomplete: 'off', onsubmit: async (e) => {
     e.preventDefault();
-    if (!await confirmModal('Вернуть с депозита', `Вернуть ${qn(party.name)} ${amount.value} ₽ ${state.method === 'cash' ? 'наличными из кассы' : 'безналом'}?`, 'Вернуть', true)) {
-      depositWithdraw(party, done);
-      return;
-    }
+    if (!await confirmModal('Вернуть с депозита', `Вернуть ${qn(party.name)} ${amount.value} ₽ ${state.method === 'cash' ? 'наличными из кассы' : 'безналом'}?`, 'Вернуть', true)) return;
     const res = await act(() => api('POST', '/api/deposit/withdraw', {uid: party.uid, amount: amount.value, method: state.method, note: note.value}));
     if (!res) return;
-    closeModal();
+    backToParent();   // обратно — к карточке заказчика
     toast(res.message);
     if (done) done();
   }}, h('p', {class: 'muted'}, `На депозите ${party.balance_text}`),
@@ -80,7 +77,7 @@ function depositAct(party) {
   depWin(`Акт сверки · ${party.name}`, h('form', {class: 'dep-form', onsubmit: (e) => {
     e.preventDefault();
     const url = `/deposit_act#token=${depEnc(TOKEN)}&uid=${depEnc(party.uid)}&from=${from.value}&to=${to.value}&theme=${document.documentElement.dataset.theme || ''}`;
-    closeModal();
+    backToParent();
     window.open(url, '_blank');
   }}, h('label', {}, 'С'), from, h('label', {}, 'По'), to,
   h('p', {class: 'muted small'}, 'Откроется акт: пополнения, списания по нарядам, остаток. Там — «Печать / PDF».'),
@@ -121,7 +118,7 @@ async function depositsList() {
   const open = (r) => depWin(`Депозит · ${r.name}`, [
     h('p', {class: 'muted small'}, [r.direction_title, r.discount ? `скидка ${r.discount}%` : null].filter(Boolean).join(' · ')),
     depositBlock(r.uid),
-    h('div', {class: 'acts2'}, h('button', {type: 'button', class: 'btn lg', onclick: depositsList}, '← Все депозиты'))], true);
+    h('div', {class: 'acts2'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, '← Все депозиты'))], true, depositsList);
   depWin('Депозиты заказчиков', [
     data.rows.length ? h('div', {class: 'dep-hist'}, h('table', {class: 'table'},
       h('thead', {}, h('tr', {}, h('th', {}, 'Заказчик'), h('th', {}, 'Направление'), h('th', {class: 'num'}, 'Скидка'), h('th', {class: 'num'}, 'Депозит'))),

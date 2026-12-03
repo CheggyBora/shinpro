@@ -133,7 +133,8 @@ def known(db, shop, plate):
     about = []
     if car is not None:
         if car.vehicle_type:
-            about.append(VEHICLE_TITLES.get(car.vehicle_type, car.vehicle_type))
+            own = shop_settings.class_titles(db, shop, 'tire').get(car.vehicle_type)
+            about.append(own.lower() if own else VEHICLE_TITLES.get(car.vehicle_type, ''))
         if car.wheel_diameter:
             diameter = str(car.wheel_diameter)
             about.append(diameter if diameter.upper().startswith('R')
@@ -141,7 +142,7 @@ def known(db, shop, plate):
 
     return {
         'client_name': client.name if client is not None else None,
-        'car': ' · '.join(about) or None,
+        'car': ' · '.join(x for x in about if x) or None,
         'last_visit': last.date().isoformat() if last else None,
     }
 
@@ -213,6 +214,30 @@ def create(db, shop, photo_id, plate, directions):
     db.commit()
     db.refresh(arrival)
     return arrival
+
+
+def for_desk(db, shop, photo_id, plate):
+    """
+    Снимок к наряду, который сотрудник создаёт сам с телефона
+    (03.12.2026): машина сразу «разобрана» — окно у приёмщика не
+    всплывает, а цех заберёт снимок на обложку. Нет снимка — None.
+    """
+    photo = db.query(OrderPhoto).filter(
+        OrderPhoto.id == int(photo_id), OrderPhoto.shop_id == shop.id,
+        OrderPhoto.kind == COVER, OrderPhoto.order_local_id.is_(None)).first()
+    if photo is None:
+        return None
+    plate = normalize_plate(plate) or ''
+    photo.license_plate = plate
+    row = db.query(Arrival).filter(Arrival.photo_id == photo.id).first()
+    if row is None:
+        row = Arrival(shop_id=shop.id, photo_id=photo.id, directions=TIRE,
+                      created_at=shop_now())
+        db.add(row)
+    row.plate = plate
+    row.done_at = row.done_at or shop_now()
+    db.commit()
+    return row.id
 
 
 def pending(db, shop):

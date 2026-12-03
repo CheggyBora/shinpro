@@ -44,8 +44,9 @@ $('prevDay').addEventListener('click', () => load(addDays(tl.day, -1)));
 $('nextDay').addEventListener('click', () => load(addDays(tl.day, 1)));
 $('todayBtn').addEventListener('click', () => load(null));
 $('day').addEventListener('change', (e) => { if (e.target.value) load(e.target.value); });
-$('themeBtn').addEventListener('click', toggleTheme);
-applyTheme(startTheme());
+// Заболел, ремонт — пост закрывают прямо отсюда (03.12.2026)
+$('postsBtn').addEventListener('click', () => postsWindow(() => load(tl.day)));
+setupModal();
 
 (function start() {
   if (!TOKEN) { toast('Откройте график из программы', true); return; }

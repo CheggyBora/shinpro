@@ -25,7 +25,6 @@ from webui.api import ApiError, _db, _order, _open_order, _order_json, _need_shi
 SHIFT_CLOSED = ('Смена закрыта. Откройте смену: без неё наряды не создаются, '
                 'не меняются и не пробиваются.')
 DIAMETERS = [f'R{n}' for n in range(13, 25)]
-VEHICLES = [('car', 'Легковой'), ('suv', 'Джип/Кроссовер/Пикап'), ('truck', 'Категория С (коммерческий)')]
 WHEELS = [('', 'Не выяснено'), ('assembled', 'В сборе (на дисках)'), ('tires', 'Без дисков (только шины)')]
 STRIP_LIMIT = 6
 
@@ -91,7 +90,9 @@ def top(mode=None):
         except Exception as e:
             db.rollback()
             log.warning(f'Лента задач не прочиталась: {e}')
-        return {'qr': qr, 'board': bool(lanes(db)), 'tasks': tasks, 'more': more}
+        from services import vehicle_classes
+        return {'qr': qr, 'board': bool(lanes(db)), 'tasks': tasks, 'more': more,
+                'wash_classes': vehicle_classes.options(db, directions.WASH)}
     finally:
         db.close()
 
@@ -218,6 +219,43 @@ def _need_clients():
         db.close()
 
 
+def post_choices(db, direction, booked=None):
+    """Посты: свободен, до скольки занят, когда там запись."""
+    from services.live_queue_service import LiveQueueService
+    from services.wash_timing import timing_for
+    from webui.api import _when
+    timing = timing_for(db, direction)
+    queue = LiveQueueService(db)
+    if direction == directions.TIRE and not queue.enabled():
+        return [], None
+    if not timing.total():
+        return [], None
+    now = as_naive(get_moscow_time())
+    rows = []
+    for n in timing.working(now.date()):
+        waiting = timing.queue(n, now)
+        if waiting:
+            rows.append({'post': n, 'free': False, 'text': 'до ' + _when(timing.free_at(n, now), now.date())})
+            continue
+        text = 'свободен'
+        if direction == directions.TIRE:
+            ahead = [r for r in queue.reserved(n, now) if booked is None or r[2].id != booked.id]
+            if ahead:
+                text = f'до записи {ahead[0][0]:%H:%M}'
+        rows.append({'post': n, 'free': True, 'text': text})
+    best = None
+    if direction == directions.TIRE:
+        own = queue.booking_post(booked) if booked is not None and (booked.direction or 'tire') == direction else None
+        free = [r['post'] for r in rows if r['free']]
+        best = own if own in free else queue.first_free_post()
+    if best is None:
+        best = next((r['post'] for r in rows if r['free']), None)
+    if best is None and rows:
+        # Все заняты — тот, что освободится раньше
+        best = min((r['post'] for r in rows), key=lambda n: timing.free_at(n, now))
+    return rows, best
+
+
 def create_form(plate, arrival_id=None):
     """Окно «Детали наряда»: что спросить и что уже известно о машине."""
     from services.order_service import OrderService
@@ -249,21 +287,33 @@ def create_form(plate, arrival_id=None):
         arrival = _PENDING.get(int(arrival_id)) if str(arrival_id or '').isdigit() else None
         people = []
         if directions.tire_assign(db) and directions.TIRE in enabled:
-            found, on_shift = _people(db)
+            found, on_shift = _people(db, directions.TIRE)
             people = [{'id': p.id, 'name': p.title} for p in found[:8]]
         wheels = {True: 'assembled', False: 'tires'}.get(car.wheels_assembled if car is not None else None, '')
         chosen = [d for d in (arrival or {}).get('directions') or [] if d in enabled]
         from services import tariff
         from services import car_catalog
         clients_on = tariff.allowed(db, 'clients')
-        return {'plate': license, 'clients': clients_on,
+        from services import vehicle_classes
+        common = vehicle_classes.is_common(db)
+        vehicle = vehicle_classes.pair(db, (prefill or {}).get('vehicle_type') or 'car', None,
+                                       car.wash_class if car is not None else None)[0]
+        # Куда ставим (03.12.2026): посты обоих направлений, свободный — уже выбран
+        posts = {}
+        for d in enabled:
+            rows, best = post_choices(db, d) if d in (directions.TIRE, directions.WASH) else ([], None)
+            if rows:
+                posts[d] = {'rows': rows, 'best': best}
+        return {'plate': license, 'clients': clients_on, 'posts': posts,
                 'directions': [{'key': d, 'title': directions.TITLES[d]} for d in enabled],
                 'chosen': chosen, 'people': people,
-                'wash_classes': [[k, directions.WASH_CLASS_TITLES[k]] for k in directions.WASH_CLASSES]
-                if directions.WASH in enabled else [],
-                'wash_class': car.wash_class if car is not None and car.wash_class else '',
+                # Общие классы (03.12.2026): спрашиваем один раз — на оба направления
+                'common_class': common,
+                'wash_classes': vehicle_classes.options(db, directions.WASH)
+                if directions.WASH in enabled and not common else [],
+                'wash_class': vehicle_classes.wash_class(db, car.wash_class if car is not None else None) or '',
                 'diameters': DIAMETERS, 'diameter': (prefill or {}).get('diameter') or '',
-                'vehicles': VEHICLES, 'vehicle_type': (prefill or {}).get('vehicle_type') or 'car',
+                'vehicles': vehicle_classes.options(db), 'vehicle_type': vehicle,
                 'wheels_options': WHEELS, 'wheels': wheels,
                 'brand': (car.brand or '') if car is not None else '',
                 'model': (car.model or '') if car is not None else '',
@@ -400,7 +450,11 @@ def create(body):
             chosen = list(enabled)
         if not chosen:
             raise ApiError('Отметьте, на что приехал: шиномонтаж или мойка')
-        wash_class = body.get('wash_class') if body.get('wash_class') in directions.WASH_CLASSES else None
+        from services import vehicle_classes
+        vehicle_type = body.get('vehicle_type') if body.get('vehicle_type') in vehicle_classes.keys(db) else 'car'
+        wash_class = body.get('wash_class') if body.get('wash_class') in vehicle_classes.keys(db, directions.WASH) else None
+        if vehicle_classes.is_common(db) and wash_class is None and vehicle_type == body.get('vehicle_type'):
+            wash_class = vehicle_type
         if directions.WASH in chosen and not wash_class:
             raise ApiError('Для мойки выберите класс машины')
         diameter = body.get('diameter') if body.get('diameter') in DIAMETERS else ''
@@ -408,12 +462,11 @@ def create(body):
             raise ApiError('Заполните диаметр колеса')
         performers = []
         if directions.tire_assign(db) and directions.TIRE in enabled:
-            found, _on_shift = _people(db)
+            found, _on_shift = _people(db, directions.TIRE)
             allowed = {p.id for p in found[:8]}
             performers = [int(p) for p in body.get('performers') or [] if str(p).isdigit() and int(p) in allowed]
             if allowed and directions.TIRE in chosen and not performers:
                 raise ApiError('Отметьте, кто будет делать шиномонтаж')
-        vehicle_type = body.get('vehicle_type') if body.get('vehicle_type') in dict(VEHICLES) else 'car'
         # Марку добавили — она обязательна, модель нет (02.12.2026)
         if 'car_brand' in body and not str(body.get('car_brand') or '').strip():
             raise ApiError('Впишите марку машины или уберите «Марку и модель»')
@@ -446,7 +499,8 @@ def create(body):
             # его свободным и позвала бы туда очередь
             queue = LiveQueueService(db)
             if queue.enabled() and directions.TIRE in chosen:
-                order.post_number = queue.first_free_post()
+                if 'start' not in body:
+                    order.post_number = queue.first_free_post()
                 if wheels is not None:
                     order.package_minutes = queue.package_minutes(wheels)
                 db.commit()
@@ -460,7 +514,20 @@ def create(body):
             from services.arrival_service import ArrivalService
             ArrivalService(db).attach(order, arrival.get('photo'))
             _arrival_done(arrival['id'], order.id)
-        return {'id': order.id, 'direction': chosen[0]}
+        # С чего начинаем и на каком посту (03.12.2026). Приехал и на то и на
+        # другое — второй пост займём, когда машину переведут
+        begin = body.get('start') if body.get('start') in chosen else chosen[0]
+        result = {'id': order.id, 'direction': begin}
+        if 'start' in body and begin != directions.WASH and order.wash_post_number:
+            order.wash_post_number = None
+            db.commit()
+        if body.get('start') in chosen and str(body.get('post') or '').isdigit():
+            from webui import api
+            try:
+                api.set_post(order.id, begin, body['post'])
+            except ApiError as e:
+                result['message'] = f'Наряд создан. {e}'
+        return result
     finally:
         db.close()
 

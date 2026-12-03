@@ -38,33 +38,34 @@
           <input class="field st-num" id="workId" inputmode="numeric" maxlength="6" list="peopleList">
           <button class="btn" type="submit" id="startBtn">Начать смену</button>
           <button class="btn" type="button" id="endBtn">Закончить смену</button>
-          <button class="btn" type="button" id="washBtn" hidden>Посты мойки…</button>
         </form>
         <div class="st-chips" id="onShift"></div>
       </section>
 
       <!-- Новый сотрудник -->
       <section class="card st-card">
-        <div class="st-head"><h2>Новый сотрудник</h2></div>
+        <div class="st-head">
+          <h2>Новый сотрудник</h2>
+          <div class="seg st-places" id="newPlaces" role="group" aria-label="Куда заводим сотрудника"></div>
+          <button class="btn st-push" type="button" id="rolesBtn">Категории…</button>
+        </div>
         <form class="st-new" id="newForm" autocomplete="off">
           <div class="row st-new-row">
             <label for="newId">Номер</label>
             <input class="field st-num" id="newId" inputmode="numeric" maxlength="6">
             <label for="newName">Имя</label>
             <input class="field grow st-name" id="newName" maxlength="100">
-            <label for="newRole">Категория</label>
-            <select class="field st-role" id="newRole"></select>
-            <button class="btn" type="button" id="rolesBtn">Категории…</button>
-          </div>
-          <div class="row st-new-row">
-            <label class="st-check"><input type="checkbox" id="newAdmin"> Администратор</label>
-            <span class="row st-admin" id="adminBox" hidden>
+            <span class="row" id="roleBox">
+              <label for="newRole">Категория</label>
+              <select class="field st-role" id="newRole"></select>
+            </span>
+            <span class="row" id="adminBox" hidden>
               <label for="newPercent">% от выручки</label>
               <input class="field st-pct" id="newPercent" inputmode="decimal" maxlength="6">
-              <span class="st-hint" id="adminHint"></span>
             </span>
-            <button class="btn st-push" type="submit">Зарегистрировать</button>
+            <button class="btn" type="submit">Зарегистрировать</button>
           </div>
+          <span class="st-hint" id="adminHint" hidden></span>
         </form>
       </section>
 
@@ -76,6 +77,8 @@
             <button class="btn" type="button" data-do="pin">ПИН для телефона</button>
             <button class="btn" type="button" data-do="name">Имя</button>
             <button class="btn" type="button" data-do="role">Категория</button>
+            <button class="btn" type="button" data-do="orders">Наряды с телефона</button>
+            <button class="btn" type="button" data-do="calendar">Календарь в телефоне</button>
             <button class="btn" type="button" data-do="partners">Партнёры</button>
             <button class="btn" type="button" data-do="rate">Изменить ставку</button>
             <button class="btn" type="button" data-do="remove">Убрать</button>

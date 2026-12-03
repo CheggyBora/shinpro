@@ -76,6 +76,12 @@ def _shop_by_link(db, token):
 MASTER_COOKIE = 'tire_master'
 MASTER_COOKIE_DAYS = 365
 
+# Человек работает в двух местах (03.12.2026): адрес страницы у всех точек
+# один, и второй QR стирал бы первый. Помним все подключения телефона и
+# даём переключаться: пропуска через точку — их алфавит её не содержит
+PLACES_COOKIE = 'tire_master_places'
+PLACES_MAX = 8
+
 
 def _token_of(request: Request):
     """Пропуск из куки, а для старых страниц — из заголовка."""
@@ -93,16 +99,39 @@ def _is_https(request: Request):
 
 
 def _keep(response: Response, token: str, request: Request):
-    """Поставить или продлить куку с пропуском."""
-    response.set_cookie(
-        MASTER_COOKIE, token,
-        max_age=MASTER_COOKIE_DAYS * 24 * 3600,
-        httponly=True,        # страница его не читает — и чужой скрипт тоже
-        # На боевом — только по https, чтобы пропуск не ушёл открытым
-        # текстом. На тестовом без https тоже должно работать
-        secure=_is_https(request),
-        samesite='lax',
-        path='/m')
+    """Поставить или продлить куки: пропуск и остальные места телефона."""
+    tokens = list(dict.fromkeys([token] + _tokens(request)))[:PLACES_MAX]
+    for name, value in ((MASTER_COOKIE, token), (PLACES_COOKIE, '.'.join(tokens))):
+        response.set_cookie(
+            name, value,
+            max_age=MASTER_COOKIE_DAYS * 24 * 3600,
+            httponly=True,        # страница его не читает — и чужой скрипт тоже
+            # На боевом — только по https, чтобы пропуск не ушёл открытым
+            # текстом. На тестовом без https тоже должно работать
+            secure=_is_https(request),
+            samesite='lax',
+            path='/m')
+
+
+def _tokens(request: Request):
+    """Все пропуска телефона, нынешний — первым."""
+    rest = (request.cookies.get(PLACES_COOKIE) or '').split('.')
+    return [t for t in dict.fromkeys([_token_of(request)] + rest) if t][:PLACES_MAX + 1]
+
+
+def places(request: Request, db: Session):
+    """
+    Точки, к которым подключён телефон: [(телефон, точка)], нынешняя первой.
+    Одну точку отсканировали дважды — в списке она одна.
+    """
+    rows = {d.token: d for d in db.query(MasterDevice).filter(
+        MasterDevice.token.in_(_tokens(request)), MasterDevice.is_active.is_(True))}
+    found = {}
+    for token in _tokens(request):
+        device = rows.get(token)
+        if device is not None and device.shop_id not in found:
+            found[device.shop_id] = device
+    return [(device, db.get(Shop, shop_id)) for shop_id, device in found.items()]
 
 
 def _device(request: Request, db: Session, response: Response = None,

@@ -6,8 +6,10 @@
 ApiError с понятным текстом; проверки — те же, что в старом экране:
 открытая смена, мастера, цена партнёра и т. д. (их делают сами services).
 """
+import os
 import re
 from datetime import timedelta
+from functools import lru_cache
 
 from config import SessionLocal
 from models import WorkOrder, WorkOrderItem, Service, Employee
@@ -170,7 +172,6 @@ def order(order_id):
         db.close()
 
 
-VEHICLE_SHORT = {'car': 'Легковой', 'suv': 'Джип/Кроссовер', 'truck': 'Категория С'}
 PARTNER = 'partner'   # блок «Работы у партнёров» (как ui/order_screen/blocks.py)
 
 
@@ -293,11 +294,22 @@ def _paid_masters(db, order):
     return ('Начислено: ' + ', '.join(_name(db, i) for i in ids)) if ids else ''
 
 
+@lru_cache(maxsize=256)
+def _thumb_of(path, stamp, width, height):
+    from webui.calendar_api import _thumb
+    return _thumb(path, width, height)
+
+
 def _cover_thumb(db, order, width, height):
     from services.arrival_service import cover_file
-    from webui.calendar_api import _thumb
     path = cover_file(order, db)
-    return _thumb(path, width, height) if path else None
+    if not path:
+        return None
+    try:
+        # Наряд перерисовывается после каждой правки — снимок сжимаем один раз
+        return _thumb_of(path, os.path.getmtime(path), width, height)
+    except OSError:
+        return None
 
 
 def _post_warning(db, order, paid):
@@ -349,6 +361,7 @@ def _order_json(db, order):
 
     tire_assign = directions.tire_assign(db)
     queue_on = LiveQueueService(db).enabled()
+    from services import vehicle_classes
     washers = service.wash_masters(order)
     blocks = []
     for direction in dirs:
@@ -357,9 +370,9 @@ def _order_json(db, order):
         wash = direction == directions.WASH
         workers = [{'id': i, 'name': _short(db, i)} for i in ids_of(getattr(order, timing.WORKERS))]
         block = {'direction': direction, 'title': directions.title(db, direction),
-                 'note': (directions.class_title(order.wash_class) if wash
+                 'note': (vehicle_classes.title(db, order.wash_class, directions.WASH) if wash
                           else ' · '.join(x for x in (
-                              VEHICLE_SHORT.get(order.vehicle_type, order.vehicle_type or ''),
+                              vehicle_classes.title(db, order.vehicle_type or 'car'),
                               order.wheel_diameter) if x)),
                  'timed': timed, 'post': timing._post(order) if timed else None,
                  # Пост шиномонтажа — когда он по постам или машина уже на посту
@@ -406,7 +419,8 @@ def _order_json(db, order):
             other = directions.WASH if direction == directions.TIRE else directions.TIRE
             info['move_to'] = (other if order.status != 'paid' and state in ('preparing', 'work', 'late')
                                and other in directions.enabled(db)
-                               and timing_for(db, other).total() > 0 else None)
+                               and timing_for(db, other).total() > 0
+                               and (other not in dirs or timing_for(db, other)._done(order) is None) else None)
             block['timing'] = info
         blocks.append(block)
     # Товары магазина и работы партнёров — своими блоками, когда они есть
@@ -477,10 +491,13 @@ def _order_json(db, order):
             'car_brand': (order.car.brand or '') if order.car else '', 'car_model': (order.car.model or '') if order.car else '',
             'created': as_naive(order.created_at).strftime('%H:%M') if order.created_at else '',
             'stamp': stamp, 'status': order.status, 'paid': paid, 'sale': sale,
-            'vehicle_type': order.vehicle_type or 'car',
+            'truck': vehicle_classes.is_truck(db, order.vehicle_type),
+            # Общие классы: класс уже выбран — «+ Мойка» его не спрашивает
+            'known_class': (vehicle_classes.wash_class(db, order.wash_class or order.vehicle_type)
+                            if vehicle_classes.is_common(db) else None),
             'warranty': ((f'гарантия · по наряду №{order.warranty_of_id}' if order.warranty_of_id else 'гарантия')
                          if getattr(order, 'is_warranty', False) else None),
-            'cover': _cover_thumb(db, order, 120, 90),
+            'cover': _cover_thumb(db, order, 300, 224),
             'client': ({'id': client.id, 'name': client.name or '',
                         'phone': format_phone(client.phone) if client.phone else '',
                         'auto_discount': bool(order.auto_discount), 'group': group}
@@ -509,16 +526,16 @@ def _order_json(db, order):
 def _customer(db, order, paid):
     """
     Заказчик-юрлицо наряда (решение владельца 29.11.2026): депозит и его
-    скидка. can — заказчики вообще есть, строку «Заказчик ▾» показывать.
+    скидка. can — можно выбрать или завести нового («Заказчик ▾»).
     """
+    from services import tariff
     from services.deposit_service import DepositService, money
     service = DepositService(db)
     try:
         current = service.party(order.counterparty_uid) if order.counterparty_uid else None
     except Exception:
         current = None
-    have = set(directions.parse(order.directions)) | {'shop'}
-    can = not paid and bool(service.customers(have))
+    can = not paid and tariff.allowed(db, 'customers')
     if current is None:
         return {'can': can, 'uid': None} if can else None
     balance = service.balance(current.uid)
@@ -530,6 +547,7 @@ def _customer(db, order, paid):
 def open_orders():
     """Вкладки сверху: открытые (неоплаченные) наряды за последние дни."""
     from services.order_service import OrderService
+    from services.shop_service import ShopService
     db = _db()
     try:
         rows = OrderService(db).unpaid_orders()
@@ -537,7 +555,54 @@ def open_orders():
         # глазами, а не по номеру (как в ui/orders_tab.py)
         return {'orders': [{'id': o.id, 'plate': o.car.license_plate if o.car else '—',
                             'directions': directions.parse(o.directions),
+                            'sale': ShopService.is_sale(o),
                             'thumb': _cover_thumb(db, o, 48, 36)} for o in rows]}
+    finally:
+        db.close()
+
+
+def _card_state(db, order, dirs, now):
+    """Что с машиной одной строкой: (вид, текст). Вид: work, late, wait, pay."""
+    from services.wash_timing import minutes_text, timing_for
+    rows = []
+    for direction in dirs:
+        timing = timing_for(db, direction)
+        if timing.total() > 0:
+            post = timing._post(order)
+            rows.append((timing, timing.state(order, now),
+                         f'{"Мойка" if direction == directions.WASH else "Пост"} {post}' if post else ''))
+    for timing, state, place in rows:
+        if state in ('work', 'late'):
+            late = timing.late_minutes(order, now)
+            due = timing.due(order)
+            left = max(0, (due - now).total_seconds() / 60) if due else 0
+            text = f'опаздывает {late} мин' if late else f'ещё {minutes_text(left)}'
+            return ('late' if late else 'work'), ' · '.join(x for x in (place, text) if x)
+    for _timing, state, place in rows:
+        if state == 'preparing':
+            return 'wait', f'{place} · не начат' if place else 'Ждёт пост'
+    return ('pay', 'К оплате') if rows else ('work', 'Открыт')
+
+
+def order_cards():
+    """«Все наряды» (решение владельца 03.12.2026): открытые машины карточками."""
+    from services.order_service import OrderService
+    from services.shop_service import ShopService
+    db = _db()
+    try:
+        service = OrderService(db)
+        now = as_naive(get_moscow_time())
+        cards = []
+        for order in service.unpaid_orders():
+            if ShopService.is_sale(order):
+                continue
+            dirs = [d for d in directions.parse(order.directions) if d in (directions.TIRE, directions.WASH)]
+            kind, text = _card_state(db, order, dirs, now)
+            cards.append({'id': order.id, 'plate': order.car.license_plate if order.car else '—',
+                          'kind': kind, 'text': text, 'photo': _cover_thumb(db, order, 440, 280),
+                          'client': (order.client.name or '') if order.client is not None else '',
+                          'total': _money(service.calculate_total(order.id))})
+        return {'cards': cards}
     finally:
         db.close()
 
@@ -556,7 +621,8 @@ def service_buttons(direction, order_id=None, query=''):
         order = None
         if order_id:
             order = db.query(WorkOrder).filter(WorkOrder.id == int(order_id)).first()
-        vehicle = order.vehicle_type if order is not None else 'car'
+        from services import vehicle_classes
+        vehicle = order.vehicle_type if order is not None else vehicle_classes.tire_class(db, 'car')
         rows = db.query(Service).filter(
             Service.is_active.isnot(False), Service.direction == direction,
             Service.is_partner.isnot(True), Service.is_custom.isnot(True),
@@ -862,6 +928,8 @@ def save(order_id):
                 notes.append(f'{timing.TITLE}: отсчёт пошёл, до {_when(timing.due(order), today)}')
             elif timing._start(order) is None:
                 missing = timing.missing(order)
+                if not timing._post(order) and _elsewhere(db, order, timing.DIRECTION):
+                    continue          # второе направление ждёт перевода
                 if missing:
                     notes.append(f'{timing.TITLE}: выберите — ' + ', '.join(missing))
                 elif timing.ahead(order):
@@ -874,6 +942,13 @@ def save(order_id):
         db.close()
 
 
+def _unfinished(db, order):
+    """Направление наряда, где есть услуги, а «Готово» ещё нет: «Мойка»."""
+    from services.wash_timing import lanes
+    return next((t.TITLE for t in lanes(db) if t.DIRECTION in directions.parse(order.directions)
+                 and t._done(order) is None and (t._start(order) is not None or t.lines(order))), None)
+
+
 def done(order_id, direction, tell=True):
     from services.wash_timing import timing_for
     db = _db()
@@ -884,6 +959,11 @@ def done(order_id, direction, tell=True):
         except ValueError as e:
             raise ApiError(str(e))
         message = 'Готово'
+        left = _unfinished(db, order)
+        if left:
+            # Приехал и на шиномонтаж, и на мойку: забирать ещё рано
+            message += f'. Осталось: {left.lower()} — клиенту скажем в конце'
+            tell = False
         if tell and order.client is not None and order.client.phone:
             try:
                 from services.sync_service import SyncService
@@ -972,11 +1052,17 @@ def set_post(order_id, direction, post):
         db.close()
 
 
-def _people(db):
-    """Кого можно выбрать: сначала те, кто на смене, потом остальные (как wash_people в ui/order_screen/directions.py)."""
+def _people(db, direction=None, keep=()):
+    """
+    Кого можно выбрать: сначала те, кто на смене, потом остальные. direction —
+    только кто на нём работает и кто уже выбран (keep); нет таких — все.
+    """
+    from services.employee_role_service import works_in
     from models import WorkShift
     on_shift = {s.employee_id for s in db.query(WorkShift).filter(WorkShift.end_time.is_(None)).all()}
     people = db.query(Employee).filter(Employee.is_active.isnot(False)).order_by(Employee.id).all()
+    if any(works_in(e, direction) for e in people):
+        people = [e for e in people if works_in(e, direction) or e.id in keep]
     return sorted(people, key=lambda e: (e.id not in on_shift, e.id)), on_shift
 
 
@@ -985,7 +1071,8 @@ def staff(direction=None):
     db = _db()
     try:
         people, on_shift = _people(db)
-        return {'people': [{'id': e.id, 'name': e.name or f'№{e.id}', 'on_shift': e.id in on_shift}
+        here = {e.id for e in _people(db, direction)[0]}
+        return {'people': [{'id': e.id, 'name': e.name or f'№{e.id}', 'on_shift': e.id in on_shift, 'here': e.id in here}
                            for e in people]}
     finally:
         db.close()
@@ -1008,6 +1095,13 @@ def set_workers(order_id, direction, ids):
         db.close()
 
 
+def _elsewhere(db, order, direction):
+    """Машина сейчас на посту другого направления."""
+    from services.wash_timing import lanes
+    return any(t._post(order) and t._done(order) is None for t in lanes(db)
+               if t.DIRECTION != direction and t.DIRECTION in directions.parse(order.directions))
+
+
 def add_direction(order_id, direction, wash_class=None, diameter=None):
     from services.order_service import OrderService
     db = _db()
@@ -1017,17 +1111,22 @@ def add_direction(order_id, direction, wash_class=None, diameter=None):
             OrderService(db).add_direction(order.id, direction, wash_class, diameter)
         except ValueError as e:
             raise ApiError(str(e))
+        # Машина ещё на другом посту — этот займёт, когда переведут (03.12.2026)
+        from services.wash_timing import timing_for
+        if _elsewhere(db, order, direction):
+            setattr(order, timing_for(db, direction).POST, None)
+            db.commit()
         db.refresh(order)
         return _order_json(db, order)
     finally:
         db.close()
 
 
-def move(order_id, source, target, wash_class=None, diameter=None):
+def move(order_id, source, target, wash_class=None, diameter=None, post=None):
     """
     Машина едет с шиномонтажа на мойку или обратно: часть, которую делали,
     — «Готово», другое направление добавляется (если его не было) и встаёт
-    на свой пост. Клиенту не пишем — машина ещё не готова.
+    на свой пост. Клиенту — «перевели», а не «готова».
     """
     from services.order_service import OrderService
     from services.wash_timing import timing_for
@@ -1035,7 +1134,11 @@ def move(order_id, source, target, wash_class=None, diameter=None):
     try:
         order = _open_order(db, order_id)
         timing = timing_for(db, source)
-        if timing._start(order) is not None and timing._done(order) is None:
+        if timing._start(order) is None:
+            # Ещё не начинали — пост просто освобождается
+            setattr(order, timing.POST, None)
+            db.commit()
+        elif timing._done(order) is None:
             timing.done(order)
         if target not in directions.parse(order.directions):
             try:
@@ -1043,7 +1146,21 @@ def move(order_id, source, target, wash_class=None, diameter=None):
             except ValueError as e:
                 raise ApiError(str(e))
         db.refresh(order)
-        return _order_json(db, order)
+        message = ''
+        if str(post or '').isdigit():
+            try:
+                set_post(order.id, target, post)
+            except ApiError as e:
+                message = str(e)
+            db.refresh(order)
+        from services import client_status
+        client_status.say(db, order, client_status.MOVE, target)
+        # Приехала на новый пост, люди и услуги выбраны — отсчёт пошёл
+        timing_for(db, target).start_if_ready(order)
+        db.refresh(order)
+        result = _order_json(db, order)
+        result['message'] = message
+        return result
     finally:
         db.close()
 

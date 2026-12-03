@@ -34,6 +34,9 @@ class EmployeeRole(Base):
     # и мойки. От чего — Настройки → «От чего считается зарплата»
     is_admin = Column(Boolean, default=False, nullable=False)
 
+    # Где работает категория: 'tire', 'wash', пусто — и там, и там (03.12.2026)
+    place = Column(String(8), nullable=True)
+
     @property
     def excluded(self):
         """Названия услуг, с которых не начисляется, — множеством."""

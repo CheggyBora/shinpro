@@ -20,15 +20,23 @@ function box(title, body, size) {
   // Фокус на поле — да; на кнопке — нет: обводка выглядит как «выделенная»
   if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
 }
-function ask(title, text, okText) {
-  document.querySelector('#modal .modal').classList.remove('sg-mid', 'sg-wide');
-  return confirmModal(title, text, okText);
-}
+const ask = confirmModal;
+// Поверх любого окна: закрыли — вернулись к нему
 function info(title, text) {
-  box(title, [h('p', {class: 'sg-note'}, text),
-    h('div', {class: 'sg-mfoot'}, h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Понятно'))]);
+  openModal(title, [h('p', {class: 'sg-note'}, text),
+    h('div', {class: 'sg-mfoot'}, h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Понятно'))], null, true);
 }
 const kv = (rows) => h('dl', {class: 'kv sg-kv'}, rows.filter(Boolean).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+
+// Пришли из наряда: сверху — кнопка назад, а приняли или выдали и закрыли окно — сами туда же
+const fromOrder = Number(PARAMS.get('order') || PARAMS.get('release')) || null;
+const backToOrder = () => { location.href = `/orders#token=${encodeURIComponent(TOKEN)}&order=${fromOrder}`; };
+function drawBack() {
+  $('backBtn').hidden = !fromOrder;
+  if (fromOrder) $('backBtn').textContent = `← Наряд №${fromOrder}`;
+}
+$('backBtn').addEventListener('click', backToOrder);
+const thenOrder = () => { if (fromOrder) onGone(backToOrder); };
 
 // --- Шапка и подвкладки ----------------------------------------------------------
 function drawHeader() {
@@ -64,7 +72,8 @@ async function loadForm(orderId) {
   const f = await act(() => api('GET', '/api/storage/form' + (orderId ? `?order=${orderId}` : '')));
   if (!f) return null;
   sg.form = f;
-  options($('fVehicle'), f.vehicle_types, 'car');
+  sg.vehicle = f.vehicle_types[0][0];
+  options($('fVehicle'), f.vehicle_types, sg.vehicle);
   options($('fType'), f.storage_types, 'Шины');
   options($('fWheel'), f.wheel_types, 'Литые');
   clearForm();
@@ -79,7 +88,7 @@ function clearForm() {
   $('fQty2').value = '2';
   $('fStaggered').checked = false;
   $('fType').value = 'Шины';
-  $('fVehicle').value = 'car';
+  $('fVehicle').value = sg.vehicle;
   sg.clientId = null;
   sg.orderId = null;
   sg.touched = new Set();
@@ -151,7 +160,7 @@ function forget() {
     if (sg.touched.has(id)) continue;
     const el = $(id);
     if (el.type === 'checkbox') el.checked = false;
-    else if (el.tagName === 'SELECT') el.value = id === 'fType' ? 'Шины' : (id === 'fVehicle' ? 'car' : 'Литые');
+    else if (el.tagName === 'SELECT') el.value = id === 'fType' ? 'Шины' : (id === 'fVehicle' ? sg.vehicle : 'Литые');
     else el.value = id === 'fQty1' ? '4' : (id === 'fQty2' ? '2' : '');
   }
   if (sg.auto.has('fName') && !sg.touched.has('fName')) sg.clientId = null;
@@ -216,7 +225,7 @@ function prefill(p) {
   $('fLicense').value = p.license || '';
   $('fName').value = p.name || '';
   $('fPhone').value = p.phone || '';
-  $('fVehicle').value = p.vehicle || 'car';
+  $('fVehicle').value = p.vehicle || sg.vehicle;
   if (p.storage_type) $('fType').value = p.storage_type;
   if (p.wheel_type) $('fWheel').value = p.wheel_type;
   if (p.sizes && p.sizes.length) setSizes(p.sizes);
@@ -303,7 +312,8 @@ async function docsWindow(id, done) {
     h('p', {class: 'sg-note'}, 'На печать: чек оплаты (1 экз.) и акт приёма (2 экз.).'),
     h('div', {class: 'sg-stack'}, printBtn,
       d.label_enabled ? h('button', {type: 'button', class: 'btn lg wide', onclick: () => printLabel(id)}, 'Печать наклейки') : null,
-      h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))], 'mid');
+      h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, fromOrder ? 'Вернуться в наряд' : 'Закрыть'))], 'mid');
+  if (done) thenOrder();
 }
 
 async function printLabel(id) {
@@ -373,7 +383,7 @@ $('photoBtn').addEventListener('click', async () => {
   const big = (r) => box(`${data.plate} · ${r.wheel}`, [
     h('img', {class: 'sg-shot-big', src: r.src, alt: r.wheel}),
     h('p', {class: 'sg-note'}, [r.mark, r.comment, `снял ${r.who}, ${r.when}`].filter(Boolean).join(' · ')),
-    h('button', {type: 'button', class: 'btn lg wide', onclick: () => photosWindow()}, 'Назад')], 'wide');
+    h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Назад')], 'wide');
   const photosWindow = () => box(`Фото при сдаче · №${data.id} · ${data.plate}`, [
     h('p', {class: 'sg-note'}, data.state),
     data.rows.length ? h('div', {class: 'sg-shots'}, data.rows.map((r) =>
@@ -440,7 +450,8 @@ function releasedWindow(id, res) {
   box(`Комплект №${id} выдан`, [
     h('p', {class: 'banner ' + (res.act === false ? 'warn' : 'ok')}, res.act === false ? res.message : `Акт выдачи №${id} создан`),
     h('p', {class: 'sg-note'}, 'На печать: акт выдачи (2 экз.).'),
-    h('div', {class: 'sg-stack'}, printBtn, h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))], 'mid');
+    h('div', {class: 'sg-stack'}, printBtn, h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, fromOrder ? 'Вернуться в наряд' : 'Закрыть'))], 'mid');
+  thenOrder();
 }
 
 // «Заказать со склада»: к дню и часу, зачем; складу — Telegram
@@ -579,6 +590,7 @@ $('sendBtn').addEventListener('click', () => transitWindow('to_warehouse'));
   $('query').value = plate;
   const data = await loadSets(plate, false);
   drawHeader();
+  drawBack();
   showPage(sg.page);
   // Из наряда «выдать»: первый комплект машины, что ещё лежит, — выбран
   if (releaseOrder && data) {
@@ -587,7 +599,7 @@ $('sendBtn').addEventListener('click', () => transitWindow('to_warehouse'));
   }
   // Адрес может сразу открыть окно: заказ со склада, «едут», «отвезти», документы
   const callId = Number(PARAMS.get('call'));
-  if (callId) callWindow(callId);
+  if (callId) embedOpen(callWindow(callId));
   const open = PARAMS.get('open');
   if (open === 'transit' || open === 'to_warehouse') transitWindow(open);
   if (open === 'expiring') $('expiringBtn').click();

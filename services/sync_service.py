@@ -59,6 +59,14 @@ class SyncError(Exception):
     pass
 
 
+def _people_of(order):
+    """Чья машина: мастера шиномонтажа и мойщики — номерами через запятую."""
+    from services.salary_service import ids_of
+    people = ids_of(order.employee_ids)
+    people += [n for n in ids_of(order.wash_employee_ids) if n not in people]
+    return ','.join(str(n) for n in people)
+
+
 class SyncService:
     def __init__(self, db):
         self.db = db
@@ -102,7 +110,7 @@ class SyncService:
     # Запросы
     # ------------------------------------------------------------------
 
-    def _call(self, method, path, payload=None, raw=False):
+    def _call(self, method, path, payload=None, raw=False, timeout=TIMEOUT_SECONDS):
         from config import offline_test_mode
         if offline_test_mode():
             raise SyncError('Тестовый режим без связи')
@@ -121,7 +129,7 @@ class SyncService:
             method=method)
 
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 body = response.read()
                 # raw — файл (снимок машины), а не ответ JSON
                 return body if raw else json.loads(body.decode('utf-8'))
@@ -238,7 +246,22 @@ class SyncService:
                     touched.add(offer.get('order_local_id'))
             self._call('POST', f"/sync/offers/{offer['id']}/taken", {})
 
+        for note in self._chat_notes():
+            text = '\n'.join(note.get('texts') or [])
+            notes.append(('Клиент пишет', f"{note.get('license_plate')} · наряд №{note.get('order_local_id')}\n\n"
+                                          f"{text}\n\nОтветить можно с телефона или позвонить клиенту"))
         return {'changed': changed, 'orders': touched, 'notes': notes}
+
+    def _chat_notes(self):
+        """Клиент написал на странице наряда, а с телефона не прочитали (03.12.2026)."""
+        from models import Employee
+        if self.db.query(Employee).filter(Employee.can_orders.is_(True)).first() is None:
+            return []
+        try:
+            return self._call('GET', '/sync/chat-notes').get('notes') or []
+        except SyncError as e:
+            log.warning(f'Сообщения клиентов не получены: {e}')
+            return []
 
     def _apply_offer(self, offer, orders):
         """Согласие — услуги в наряд; остальное — что сказать приёмщику."""
@@ -413,17 +436,16 @@ class SyncService:
 
         client = getattr(order, 'client', None)
         phone = getattr(client, 'phone', None) if client else None
-        if not phone:
-            return False, 'У клиента не записан телефон'
-
         try:
+            # Без телефона тоже спрашиваем: клиент мог открыть страницу
+            # наряда по ссылке с телефона сотрудника (03.12.2026)
             answer = self._call('POST', '/sync/ready', {
                 'client_phone': phone,
                 'license_plate': getattr(order.car, 'license_plate', None),
                 'order_local_id': order.id,
             })
         except SyncError as e:
-            return False, str(e)
+            return False, str(e) if phone else 'У клиента не записан телефон'
 
         if answer.get('sent'):
             return True, answer.get('channel') or ''
@@ -461,7 +483,9 @@ class SyncService:
                       'is_active': bool(row.is_active),
                       # Кабинет мастера: пусто — ПИН снят, телефон выйдет
                       'pin_hash': getattr(row, 'phone_pin_hash', None) or '',
-                      'can_partners': bool(getattr(row, 'can_partners', False))}
+                      'can_partners': bool(getattr(row, 'can_partners', False)),
+                      'can_orders': bool(getattr(row, 'can_orders', False)),
+                      'calendar_access': int(getattr(row, 'calendar_access', 0) or 0)}
                      for row in self.db.query(Employee).all()]
 
         # Касса: у открытой смены «должно быть» — текущий остаток
@@ -502,6 +526,12 @@ class SyncService:
             'settings_changed_at': self._settings_changed_at(),
         }
 
+    def _class_list(self, direction):
+        from services import vehicle_classes
+        rows = (vehicle_classes.public_wash(self.db) if direction == 'wash'
+                else [{'key': r['key'], 'title': r['title']} for r in vehicle_classes.classes(self.db)])
+        return json.dumps(rows, ensure_ascii=False)
+
     def _collect_services(self):
         """
         Прайс для кабинета мастера: цены по радиусам и классам мойки.
@@ -509,16 +539,23 @@ class SyncService:
         когда услуга встанет в наряд.
         """
         from models import Service
+        from services import vehicle_classes
+
+        # Строки прайса другого режима классов («Раздельные / Общие») ждут своего часа
+        shown = set(vehicle_classes.keys(self.db, 'tire')) | {'all', None, ''}
+        wash = vehicle_classes.keys(self.db, 'wash')
 
         result = []
         for row in self.db.query(Service).filter(Service.is_active == True).all():  # noqa: E712
+            if row.vehicle_type not in shown:
+                continue
             prices = {}
             for size in range(13, 25):
                 value = getattr(row, f'price_r{size}', None)
                 if value:
                     prices[f'R{size}'] = float(value)
-            for kind in ('sedan', 'crossover', 'jeep', 'minivan'):
-                value = getattr(row, f'price_{kind}', None)
+            for kind in wash:
+                value = row.wash_price(kind)
                 if value:
                     prices[kind] = float(value)
             result.append({'local_id': row.id, 'name': row.name,
@@ -755,6 +792,10 @@ class SyncService:
         waiting = len(waiting_orders)
 
         posts = shift.open_posts or 1
+        if not self._no_posts():
+            # Закрытый сегодня пост (заболел, ремонт) не считаем
+            from services.live_queue_service import LiveQueueService
+            posts = LiveQueueService(self.db).posts_working()
         free_in = None
         if len(in_work) >= posts and in_work:
             # Ближайший освободится, когда закончится самый ранний наряд
@@ -782,8 +823,21 @@ class SyncService:
             # Сами машины, а не только их число. Нужны мастеру: он
             # открывает страницу на телефоне и тыкает в свою машину,
             # вместо того чтобы набирать госномер пальцем в перчатке
-            'cars': self._open_cars(in_work, waiting_orders),
+            'cars': self._open_cars(in_work, waiting_orders + self._finished()),
         }
+
+    def _finished(self):
+        """Законченные и ещё не оплаченные: с телефона их ведут до расчёта."""
+        from models import WorkOrder
+        since = as_naive(get_moscow_time()) - timedelta(days=1)
+        return [row for row in self.db.query(WorkOrder).filter(
+            WorkOrder.status != 'paid', WorkOrder.started_at.isnot(None),
+            WorkOrder.finished_at.isnot(None)).all() if as_naive(row.finished_at) >= since]
+
+    def open_cars(self):
+        """Машины в цеху — телефону сразу после команды (services/phone_desk.py)."""
+        self.db.expire_all()
+        return self._collect_queue().get('cars') or []
 
     @staticmethod
     def _open_cars(in_work, waiting_orders):
@@ -811,7 +865,7 @@ class SyncService:
                 'planned_minutes': order.planned_minutes or 0,
 
                 # Кабинет мастера: чьи это машины и что с ними делают
-                'masters': order.employee_ids or '',
+                'masters': _people_of(order),
                 'client_name': getattr(client, 'name', None),
                 'wheel_diameter': order.wheel_diameter,
                 'wash_class': order.wash_class or getattr(order.car, 'wash_class', None),
@@ -826,6 +880,11 @@ class SyncService:
     def _no_posts(self):
         from services.live_queue_service import LiveQueueService
         return LiveQueueService(self.db).no_posts()
+
+    def _posts_limits(self):
+        from services.wash_timing import booking_limits
+        limits = booking_limits(self.db)
+        return json.dumps(limits) if limits else ''
 
     def _live_queue_on(self):
         """Живой очереди нет (02.12.2026): сервер прячет «Я на месте» и место по QR."""
@@ -853,6 +912,9 @@ class SyncService:
             'booking_minutes_unknown': settings.get('booking_minutes_unknown'),
             'booking_slot_step': settings.get('booking_slot_step'),
             'booking_lead_hours': settings.get('booking_lead_hours') or '2',
+            # Классы машин — свои у точки (03.12.2026): запись на мойку и кабинет
+            # мастера показывают их названия
+            'wash_classes': self._class_list('wash'), 'tire_classes': self._class_list('tire'),
             'booking_opens_at': settings.get('booking_opens_at'),
             'booking_closes_at': settings.get('booking_closes_at'),
 
@@ -900,6 +962,8 @@ class SyncService:
             'storage_photo_client': '1' if settings.get('storage_photo_client', '0') == '1' else '0',
             'wash_booking_enabled': settings.get('wash_booking_enabled'),
             'wash_booking_posts': settings.get('wash_booking_posts'),
+            # Закрыли пост — клиентам меньше окон (03.12.2026)
+            'posts_limits': self._posts_limits(),
             'wash_booking_opens_at': settings.get('wash_booking_opens_at'),
             'wash_booking_closes_at': settings.get('wash_booking_closes_at'),
             'wash_booking_slot_step': settings.get('wash_booking_slot_step'),

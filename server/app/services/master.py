@@ -156,6 +156,9 @@ def me(db, device, shop):
         'salary_visible': salary_visible(db, shop),
         # Согласует работы с партнёрами — в кабинете вкладка «Партнёры»
         'partners': bool(person is not None and person.can_partners),
+        # Наряд целиком с телефона (03.12.2026)
+        'orders': bool(person is not None and person.can_orders),
+        'calendar': int(person.calendar_access or 0) if person is not None else 0,
         # Фото колёс при сдаче на хранение — вкладка «Хранение» (29.11.2026)
         'storage_photo': shop_settings.storage_photo_on(db, shop),
     }
@@ -236,6 +239,12 @@ def cars(db, device, shop):
             'sent': counts.get(row.local_id, {'photo': 0, 'video': 0, 'viewed': False}),
         })
 
+    # Клиент написал и ждёт ответа
+    from app.services import desk
+    waiting = desk.unread(db, shop)
+    for car in result:
+        car['unread'] = waiting.get(car['order_local_id'], 0)
+
     order = {'work': 0, 'waiting': 1, 'done': 2}
     result.sort(key=lambda car: (not car['mine'], order[car['state']], car['order_local_id']))
     return result
@@ -279,6 +288,9 @@ def order(db, device, shop, local_id):
     client = client_of(db, shop, row.license_plate)
     account = db.get(Account, shop.account_id)
     channel = notices.channel_for(db, client, account) if client else None
+    from app.services import desk
+    if channel is None and desk.reached(db, shop, local_id, row.license_plate):
+        channel = 'page'
 
     media = db.query(OrderPhoto).filter(
         OrderPhoto.shop_id == shop.id,
@@ -363,6 +375,8 @@ def press(db, device, shop, local_id, kind):
     db.commit()
 
     told, reason = None, None
+    if kind == EVENT_START:
+        tell_start(db, shop, row)
     if kind == EVENT_DONE:
         told, reason = tell_ready(db, shop, row)
         event.told = told is not None
@@ -370,8 +384,36 @@ def press(db, device, shop, local_id, kind):
     return {'ok': True, 'told': told, 'reason': reason}
 
 
+def tell_start(db, shop, row):
+    """«Начали» — на страницу наряда, в Telegram или кабинет; не дошло — не беда."""
+    from app.services import desk
+    from app.models import KIND_STATUS
+
+    text = notices.status_text('start')
+    desk.say(db, shop, row.local_id, row.license_plate, text)
+    client = client_of(db, shop, row.license_plate)
+    if client is None:
+        return
+    try:
+        notices.send_now(db, client, db.get(Account, shop.account_id), KIND_STATUS,
+                         notices.titled(shop_settings.title(db, shop), text, row.license_plate),
+                         about='order', about_id=row.local_id)
+    except Exception:
+        db.rollback()
+
+
 def tell_ready(db, shop, row):
     """«Машина готова» клиенту — сразу. Возвращает (канал, причина)."""
+    from app.services import desk
+
+    # На странице наряда он увидит это и без Телеграма
+    if row.told_at is None and desk.say_ready(db, shop, row.local_id, row.license_plate):
+        channel, _reason = _tell_ready(db, shop, row)
+        return channel or 'page', None
+    return _tell_ready(db, shop, row)
+
+
+def _tell_ready(db, shop, row):
     if row.told_at is not None:
         return None, 'Клиенту уже сказали'
     client = client_of(db, shop, row.license_plate)
@@ -486,8 +528,9 @@ def create_offer(db, device, shop, local_id, service_ids, comment=None, photo_id
     if not items:
         raise MasterError('Отметьте, что сделать, — из прайса')
 
+    from app.services import desk
     client = client_of(db, shop, row.license_plate)
-    if client is None:
+    if client is None and not desk.reached(db, shop, local_id, row.license_plate):
         raise MasterError('Машина ни за кем не записана — предложить некому. Скажите приёмщику')
 
     photo = None
@@ -497,7 +540,7 @@ def create_offer(db, device, shop, local_id, service_ids, comment=None, photo_id
             OrderPhoto.kind != COVER).first()
 
     offer = WorkOffer(
-        shop_id=shop.id, client_id=client.id, order_local_id=local_id,
+        shop_id=shop.id, client_id=client.id if client else None, order_local_id=local_id,
         license_plate=row.license_plate, photo_id=photo.id if photo else None,
         items=json.dumps([{'local_id': item['local_id'], 'name': item['name'],
                            'price': item['price']} for item in items], ensure_ascii=False),
@@ -515,6 +558,20 @@ def create_offer(db, device, shop, local_id, service_ids, comment=None, photo_id
 
 
 def send_offer(db, shop, offer, client):
+    """Отправить предложение; открыта страница наряда — клиент видит его там."""
+    from app.services import desk
+
+    channel = _send_offer(db, shop, offer, client)
+    if channel is None and desk.reached(db, shop, offer.order_local_id, offer.license_plate):
+        channel = 'page'
+        offer.sent_at = shop_now()
+        offer.channel = channel
+        offer.last_error = None
+        db.commit()
+    return channel
+
+
+def _send_offer(db, shop, offer, client):
     account = db.get(Account, shop.account_id)
     channel = notices.channel_for(db, client, account)
     if channel is None:

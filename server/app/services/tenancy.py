@@ -381,7 +381,8 @@ def drop_shop(db, shop):
                             ShopShift, StockItem, StoredSet, Visit,
                             Task, Counterparty, CashOrder, Arrival,
                             OrderPhoto, MasterDevice, OpenOrder,
-                            ShopClient, ShopCar, ConnectCode)
+                            ShopClient, ShopCar, ConnectCode,
+                            DeskCommand, OrderChat, OrderMessage)
     from app.services.photos import full_path
 
     # Наряды через объекты, а не одним запросом: у них есть позиции и
@@ -390,13 +391,19 @@ def drop_shop(db, shop):
         db.delete(visit)
     db.flush()
 
+    chats = [row.id for row in db.query(OrderChat).filter(OrderChat.shop_id == shop.id).all()]
+    if chats:
+        db.query(OrderMessage).filter(OrderMessage.chat_id.in_(chats)).delete(
+            synchronize_session=False)
+
     # Машины с телефона ссылаются на снимки — их раньше снимков.
     # Телефоны мастеров и открытые наряды: пропуск в удалённую точку
     # оставлять нельзя
     for model in (Appointment, BookingDay, StoredSet, SalaryPayout,
                   ShopEmployee, ShopShift, QueueSnapshot, ShopSetting,
                   StockItem, Task, Counterparty, CashOrder, Arrival,
-                  MasterDevice, OpenOrder, ShopClient, ShopCar, ConnectCode):
+                  MasterDevice, OpenOrder, ShopClient, ShopCar, ConnectCode,
+                  DeskCommand, OrderChat):
         db.query(model).filter(model.shop_id == shop.id).delete(
             synchronize_session=False)
 

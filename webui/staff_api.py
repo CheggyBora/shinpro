@@ -7,7 +7,7 @@
     сводка в Telegram и копия базы — как раньше;
   · кто на смене: «Начать смену» / «Закончить смену» по номеру, зарплата
     за текущую смену с разбором по нарядам, посты мойки на день
-    (ui/wash_posts_dialog.py);
+    (окно «Закрыть пост…»);
   · новый сотрудник: номер, имя, категория, администратор с процентом;
   · список: имя, категория, ставка, ПИН для телефона, партнёры — правки
     по админскому PIN там же, где и в старом экране; «мастера видят свой
@@ -109,10 +109,11 @@ def _verify(db, pin):
 def _percent_text(db, emp, roles):
     """Ставка в списке — как EmployeesTab._percent_text (ui/employees_tab.py)."""
     from services import directions
+    from services.employee_role_service import works_in
     parts = []
-    if directions.tire_on(db):
+    if directions.tire_on(db) and works_in(emp, directions.TIRE):
         parts.append(f'{emp.salary_percent:.1f}')
-    if directions.wash_on(db):
+    if directions.wash_on(db) and works_in(emp, directions.WASH):
         parts.append(f'мойка {emp.wash_percent or 0:.1f}')
     text = ' / '.join(parts)
     if directions.shop_on(db) and directions.shop_pay_on(db) and emp.shop_percent:
@@ -121,6 +122,27 @@ def _percent_text(db, emp, roles):
         admin = emp.admin_percent or 0
         text += f' / админ {admin:.1f} со всего' if admin else ' / админ: ставка не задана'
     return text
+
+
+def _places(db):
+    """Куда заводим человека: направления, оба сразу, администратор."""
+    from services import directions
+    enabled = directions.enabled(db)
+    rows = [{'key': d, 'title': directions.title(db, d)} for d in enabled]
+    if len(enabled) > 1:
+        rows.append({'key': 'both', 'title': 'И там, и там'})
+    return rows
+
+
+def _place_of(db, emp, roles):
+    """Где человек в списке. Выключенное направление не показываем."""
+    from services import directions
+    if roles.is_admin(emp):
+        return 'admin'
+    enabled = directions.enabled(db)
+    if len(enabled) < 2:
+        return enabled[0]
+    return emp.place or 'both'
 
 
 def _need_payouts(db):
@@ -139,20 +161,21 @@ def _salary_on(db):
     return tariff.allowed(db, 'salary')
 
 
-def _no_posts(db):
-    try:
-        from services.live_queue_service import LiveQueueService
-        return LiveQueueService(db).no_posts()
-    except Exception:
-        db.rollback()
-        return False
+def _posts_lines(db):
+    """Сколько постов работает сейчас: «постов: 2» или по направлениям."""
+    from services import directions
+    from services.wash_timing import lanes
+    rows = lanes(db)
+    if len(rows) == 1 and not (directions.tire_on(db) and directions.wash_on(db)):
+        return [f'постов: {len(rows[0].working())}']
+    return [f'{t.TITLE.lower()} — постов: {len(t.working())}' for t in rows]
 
 
 def _shift_status(db, shift):
     if shift is None:
         return {'open': False, 'text': 'Смена не открыта'}
     start = as_naive(shift.start_time)
-    posts = '' if _no_posts(db) else f' · постов: {shift.open_posts}'
+    posts = ''.join(f' · {t}' for t in _posts_lines(db))
     return {'open': True, 'id': shift.id,
             'text': f'Смена открыта: {start:%d.%m.%Y %H:%M} (работает {_duration(start)}){posts}'}
 
@@ -167,29 +190,34 @@ def overview():
         service = EmployeeService(db)
         roles = EmployeeRoleService(db)
         try:
-            role_rows = roles.roles()
+            role_rows = roles.offered()
         except Exception:
             db.rollback()
             role_rows = []
         people = []
         for emp in service.get_all_employees():
             people.append({'id': emp.id, 'name': emp.name or '', 'title': emp.title,
+                           'place': _place_of(db, emp, roles),
                            'role': roles.role_title(emp), 'percent': _percent_text(db, emp, roles),
                            'phone': ('ПИН есть' if emp.phone_pin_hash else '—')
-                                    + (' · партнёры' if emp.can_partners else ''),
+                                    + (' · партнёры' if emp.can_partners else '')
+                                    + (' · наряды' if emp.can_orders else '')
+                                    + (' · календарь' if emp.calendar_access else ''),
+                           'calendar': int(emp.calendar_access or 0),
                            'created': as_naive(emp.created_at).strftime('%d.%m.%Y') if emp.created_at else ''})
         on_shift = []
         for ws in service.get_active_shifts():
             emp = db.query(Employee).filter(Employee.id == ws.employee_id).first()
             on_shift.append({'id': ws.employee_id, 'title': emp.title if emp else f'№{ws.employee_id}',
                              'since': as_naive(ws.start_time).strftime('%H:%M') if ws.start_time else ''})
+        people.sort(key=lambda p: ['tire', 'wash', 'both', 'admin'].index(p['place']))
         where = ' и '.join({'tire': 'шиномонтажа', 'wash': 'мойки'}[d] for d in directions.enabled(db))
         today = as_naive(get_moscow_time()).date()
         return {'shift': _shift_status(db, ShiftService(db).get_current_shift()),
                 'on_shift': on_shift, 'employees': people,
-                'roles': [{'id': r.id, 'title': r.title, 'is_admin': bool(r.is_admin)} for r in role_rows],
+                'roles': [{'id': r.id, 'title': r.title, 'is_admin': bool(r.is_admin), 'place': r.place} for r in role_rows],
+                'places': _places(db) + [{'key': 'admin', 'title': 'Администратор'}],
                 'admin_hint': f'с {where}, сверху — мастерам не меньше',
-                'wash': directions.wash_on(db),
                 'salary_visible': SettingsService(db).get('master_salary_visible', '0') == '1',
                 # Зарплата — с «Бизнеса» (01.12.2026)
                 'salary_on': _salary_on(db),
@@ -209,7 +237,8 @@ def register(body):
     def run(db):
         emp_id = _int(body.get('id'), 'Номер сотрудника')
         admin_percent = None
-        if body.get('admin'):
+        place = body.get('place') or None
+        if body.get('admin') or place == 'admin':
             text = str(body.get('admin_percent') or '').strip().replace(',', '.')
             if not text:
                 raise ApiError('Укажите процент от выручки')
@@ -221,7 +250,7 @@ def register(body):
         if admin_percent is None and body.get('role_id') not in (None, ''):
             role_id = _int(body.get('role_id'), 'Категория')
         EmployeeService(db).register_employee(emp_id, body.get('name') or '', role_id=role_id,
-                                              admin_percent=admin_percent)
+                                              admin_percent=admin_percent, place=place)
         _changed()
         return {'ok': True, 'message': f'Сотрудник {emp_id} зарегистрирован' + (
             f' — администратор, {admin_percent:g}% от выручки' if admin_percent is not None else '')}
@@ -259,17 +288,29 @@ def role_form(employee_id):
     def build(db):
         emp = _employee(db, employee_id)
         options = []
-        for role in EmployeeRoleService(db).roles():
+        service = EmployeeRoleService(db)
+        rows = service.offered()
+        # Категория выключенного направления видна тому, у кого она уже стоит
+        own = service.role_of(emp)
+        if own is not None and own not in rows:
+            rows.append(own)
+        for role in sorted(rows, key=lambda r: (bool(r.is_admin), r.place == 'wash', r.id)):
             excluded = sorted(role.excluded)
             note = f'не начисляется: {", ".join(excluded)}' if excluded else 'начисляется со всех услуг'
+            if role.place == 'wash':
+                note = 'процент с мойки'
+            elif role.is_admin:
+                note = 'свой процент с выручки'
             if role.can_work_alone is False:
                 note += '; один на смене не стоит'
-            options.append({'id': role.id, 'title': role.title, 'note': note})
-        return {'id': emp.id, 'title': f'Категория: {emp.title}', 'current': emp.role_id, 'roles': options}
+            options.append({'id': role.id, 'title': role.title, 'note': note, 'place': role.place, 'is_admin': bool(role.is_admin)})
+        places = _places(db)
+        return {'id': emp.id, 'title': f'Категория: {emp.title}', 'current': emp.role_id, 'roles': options,
+                'places': places if len(places) > 1 else [], 'place': emp.place or 'both'}
     return _run(build)
 
 
-def set_role(employee_id, role_id, pin):
+def set_role(employee_id, role_id, pin, place=None):
     from services import EmployeeService
 
     def run(db):
@@ -277,7 +318,7 @@ def set_role(employee_id, role_id, pin):
         if not str(pin or '').strip():
             raise ApiError('Введите админский PIN-код')
         role = None if role_id in (None, '') else _int(role_id, 'Категория')
-        EmployeeService(db).update_role(emp.id, role, str(pin))
+        EmployeeService(db).update_role(emp.id, role, str(pin), place or None)
         _changed()
         return {'ok': True, 'message': f'Категория сохранена: {emp.title}'}
     return _run(run)
@@ -328,11 +369,14 @@ def _rate_choices(db, emp):
     from services.employee_role_service import EmployeeRoleService
     current = {'tire': emp.salary_percent, 'wash': emp.wash_percent, 'admin': emp.admin_percent,
                'shop': emp.shop_percent}
-    choices = [(d, directions.TITLES[d]) for d in directions.enabled(db)]
+    from services.employee_role_service import works_in
+    choices = [(d, directions.TITLES[d]) for d in directions.enabled(db) if works_in(emp, d)]
     if EmployeeRoleService(db).is_admin(emp):
         choices.append(('admin', 'Администратор: % от выручки'))
     if directions.shop_on(db) and directions.shop_pay_on(db):
         choices.append(('shop', 'Магазин: с продаж'))
+    if not choices:      # мойщик, а мойку выключили — показываем, что есть
+        choices = [(d, directions.TITLES[d]) for d in directions.enabled(db)]
     return [{'key': k, 'title': t, 'value': f'{current[k] or 0:g}'} for k, t in choices]
 
 
@@ -388,6 +432,62 @@ def set_partners(employee_id, on):
         _nudge('кто согласует с партнёрами')
         _changed()
         return {'ok': True, 'message': f'{emp.title}: ' + ('согласует с партнёрами' if on else 'не согласует с партнёрами')}
+    return _run(run)
+
+
+def orders_info(employee_id):
+    """Право «Наряды с телефона» (решение владельца 03.12.2026, docs/phone_orders.md)."""
+    def build(db):
+        emp = _employee(db, employee_id)
+        on = not bool(emp.can_orders)
+        if not on:
+            question = f'{emp.title}: больше не создаёт и не ведёт наряды с телефона?'
+        else:
+            question = (f'{emp.title}: наряды с телефона? Сможет создать наряд, поставить машину на пост, добавить '
+                        'услуги, написать клиенту и согласовать с ним работу. Оплата остаётся на компьютере.')
+            if not emp.phone_pin_hash:
+                question += ' Чтобы войти в телефоне, нужен ещё ПИН: кнопка «ПИН для телефона».'
+        return {'id': emp.id, 'on': on, 'question': question, 'ok_text': 'Включить' if on else 'Выключить'}
+    return _run(build)
+
+
+def set_calendar(employee_id, access):
+    """
+    «Календарь в телефоне» — каждому своё (решения владельца 03.12.2026):
+    видит, записывает машины, ставит задачи. Сумма прав webui/phone_calendar.py.
+    """
+    def run(db):
+        from services import tariff
+        emp = _employee(db, employee_id)
+        value = _int(access, 'Календарь в телефоне')
+        if not 0 <= value <= 7:
+            raise ApiError('Отметьте, что можно в календаре')
+        # Записывать и не видеть нельзя
+        value = value | 1 if value else 0
+        if value and not tariff.allowed(db, 'master'):
+            raise ApiError(tariff.lock_text(db, 'master'))
+        emp.calendar_access = value
+        db.commit()
+        _nudge('календарь в телефоне')
+        _changed()
+        text = ', '.join(['видит'] + ['записывает машины'] * bool(value & 2) + ['ставит задачи'] * bool(value & 4)) \
+            if value else 'выключен'
+        tail = '' if emp.phone_pin_hash or not value else '. Чтобы войти в телефоне, нужен ещё ПИН'
+        return {'ok': True, 'message': f'{emp.title}: календарь в телефоне — {text}{tail}'}
+    return _run(run)
+
+
+def set_orders(employee_id, on):
+    def run(db):
+        from services import tariff
+        emp = _employee(db, employee_id)
+        if on and not tariff.allowed(db, 'master'):
+            raise ApiError(tariff.lock_text(db, 'master'))
+        emp.can_orders = bool(on)
+        db.commit()
+        _nudge('наряды с телефона')
+        _changed()
+        return {'ok': True, 'message': f'{emp.title}: наряды с телефона ' + ('включены' if on else 'выключены')}
     return _run(run)
 
 
@@ -477,46 +577,75 @@ def shift_salary():
 
 def open_form():
     from services.cash_service import CashService
-    from services.settings_service import SettingsService
-    from services.shift_service import ShiftService
+    from services.shift_service import ShiftService, asks_posts
+    from services.wash_timing import lanes
 
     def build(db):
         if ShiftService(db).get_current_shift() is not None:
             raise ApiError('Уже есть открытая смена. Закройте текущую смену перед открытием новой.')
-        try:
-            posts = SettingsService(db).get_int('default_posts')
-        except Exception:
-            db.rollback()
-            posts = 2
         suggested = CashService(db).suggested_start()
-        return {'no_posts': _no_posts(db), 'posts': posts,
+        # Посты спрашиваем у шиномонтажа и у мойки (03.12.2026) — или не спрашиваем вовсе
+        ask = [{'key': t.DIRECTION, 'title': t.TITLE, 'count': max(1, len(t.working())), 'posts': _shift_posts(t)}
+               for t in lanes(db) if asks_posts(db, t.DIRECTION)]
+        return {'posts': ask,
                 'cash': f'{suggested:.0f}' if suggested is not None else '',
                 'hint': f'При закрытии прошлой смены было {_money(suggested)}.' if suggested is not None else None}
     return _run(build)
 
 
+def _shift_posts(timing):
+    """Посты в окне «Открытие смены»: что включено и часы — как в настройках."""
+    today = as_naive(get_moscow_time()).date()
+    closed, for_good = timing.blocks(today), timing.blocked_for_good()
+    rows = []
+    for post in range(1, timing.configured() + 1):
+        opens, closes = timing.hours(post)
+        rows.append({'post': post, 'on': post not in for_good, 'opens': opens, 'closes': closes,
+                     'note': closed.get(post) if post in for_good else None})
+    return rows
+
+
+def _asked_posts(timing, given):
+    """Ответ окна: число постов или [{post, on, opens, closes}] → {пост: [с, до]}."""
+    if not isinstance(given, list):
+        count = _int(given, f'{timing.TITLE}: число постов')
+        if not 1 <= count <= 20:
+            raise ApiError(f'{timing.TITLE}: постов — от 1 до 20')
+        return count
+    picked = {}
+    for row in given:
+        if not isinstance(row, dict) or not row.get('on'):
+            continue
+        post = _int(row.get('post'), 'Пост')
+        if not 1 <= post <= timing.configured():
+            raise ApiError(f'{timing.TITLE}: поста {post} нет')
+        try:
+            picked[post] = timing.clean_hours(post, row.get('opens'), row.get('closes'))
+        except ValueError as e:
+            raise ApiError(f'{timing.TITLE}. {e}')
+    if not picked:
+        raise ApiError(f'{timing.TITLE}: отметьте хотя бы один пост')
+    return picked
+
+
 def open_shift(posts, cash):
+    """posts — {'tire': [{post, on, opens, closes}]} или число; чего не спрашивали — как в настройках."""
     from services.cash_service import parse_amount
-    from services.settings_service import SettingsService
-    from services.shift_service import ShiftService
+    from services.shift_service import ShiftService, asks_posts
+    from services.wash_timing import lanes
 
     def run(db):
-        no_posts = _no_posts(db)
-        if no_posts:
-            try:
-                count = SettingsService(db).get_int('default_posts')
-            except Exception:
-                db.rollback()
-                count = 2
-        else:
-            count = _int(posts, 'Число постов')
-            if not 1 <= count <= 20:
-                raise ApiError('Постов — от 1 до 20')
+        asked = {}
+        given = posts if isinstance(posts, dict) else {'tire': posts}
+        for timing in lanes(db):
+            if given.get(timing.DIRECTION) is not None and asks_posts(db, timing.DIRECTION):
+                asked[timing.DIRECTION] = _asked_posts(timing, given[timing.DIRECTION])
         if str(cash if cash is not None else '').strip() == '':
             raise ApiError('Сколько наличных сейчас в кассе? Пересчитайте и впишите')
         amount = parse_amount(cash)
         try:
-            shift = ShiftService(db).open_shift(open_posts=count, cash_start=amount)
+            shift = ShiftService(db).open_shift(open_posts=asked.get('tire'), cash_start=amount,
+                                                wash_posts=asked.get('wash'))
         except ValueError:
             raise
         except Exception as e:
@@ -524,8 +653,7 @@ def open_shift(posts, cash):
             raise ApiError(f'Не удалось открыть смену: {e}')
         _changed()
         lines = [f'Время: {as_naive(shift.start_time):%d.%m.%Y %H:%M}']
-        if not no_posts:
-            lines.append(f'Открыто постов: {shift.open_posts}')
+        lines += [t[:1].upper() + t[1:] for t in _posts_lines(db)]
         lines.append(f'В кассе: {_money(amount)}')
         return {'ok': True, 'message': f'Смена №{shift.id} открыта', 'lines': lines}
     return _run(run)
@@ -767,78 +895,76 @@ def open_statement(number):
 
 
 # ---------------------------------------------------------------------------
-# Посты мойки на сегодня (ui/wash_posts_dialog.py)
+# Посты на сегодня: закрыть (заболел, ремонт) и открыть — шиномонтаж и мойка
 # ---------------------------------------------------------------------------
 
-def _wash_on(db):
-    from services import directions
-    if not directions.wash_on(db):
-        raise ApiError('Мойка выключена (Настройки → «Что работает»).')
-
-
-def wash_posts():
-    from services.wash_posts import WashPosts
-    from services.wash_timing import WashTiming, BLOCK_REASONS
+def posts_today():
+    from services.wash_timing import lanes, BLOCK_REASONS
 
     def build(db):
-        _wash_on(db)
-        day = as_naive(get_moscow_time()).date()
-        timing = WashTiming(db)
-        rows = []
-        for post in WashPosts(db).posts():
-            if post['state'] == 'blocked':
-                text, tone = f'закрыт на весь день · {post["reason"]}', 'muted'
-            elif post['state'] == 'busy':
-                order = post['order']
-                due = timing.due(order)
-                plate = order.car.license_plate if order.car else ''
-                text = f'{plate} · ' + (f'до {timing.when_text(due, day)}' if due else 'готовится')
-                if post.get('reason'):
-                    text += f' · закрыт до конца дня ({post["reason"]})'
-                tone = 'work'
-            else:
-                opens, closes = timing.hours(post['post'])
-                text, tone = f'свободен · работает {opens}–{closes}', 'free'
-            rows.append({'post': post['post'], 'state': post['state'], 'text': text, 'tone': tone,
-                         'blocked': bool(post['state'] == 'blocked' or post.get('reason') and post['state'] == 'busy')})
-        return {'title': f'Посты мойки — сегодня, {day:%d.%m}', 'posts': rows, 'reasons': list(BLOCK_REASONS)}
+        now = as_naive(get_moscow_time())
+        day = now.date()
+        groups = []
+        for timing in lanes(db):
+            closed, for_good = timing.blocks(day), timing.blocked_for_good()
+            rows = []
+            for post in range(1, timing.total() + 1):
+                until = 'пока не откроете' if post in for_good else 'до конца дня'
+                queue = timing.queue(post, now)
+                if queue:
+                    due = timing.due(queue[0])
+                    plate = queue[0].car.license_plate if queue[0].car else ''
+                    text, tone = f'{plate} · ' + (f'до {timing.when_text(due, day)}' if due else 'готовится'), 'work'
+                    if post in closed:
+                        text += f' · потом закрыт {until} ({closed[post]})'
+                elif post in closed:
+                    text, tone = f'закрыт {until} · {closed[post]}', 'muted'
+                else:
+                    opens, closes = timing.hours(post, day)
+                    text, tone = f'свободен · работает {opens}–{closes}', 'free'
+                rows.append({'post': post, 'text': text, 'tone': tone, 'busy': bool(queue), 'blocked': post in closed})
+            groups.append({'key': timing.DIRECTION, 'title': timing.TITLE, 'posts': rows})
+        return {'title': f'Посты — сегодня, {day:%d.%m}', 'groups': groups, 'reasons': list(BLOCK_REASONS)}
     return _run(build)
 
 
-def _wash_logged(db):
+def _post_timing(db, direction, post):
+    from services.wash_timing import lanes
+    timing = next((t for t in lanes(db) if t.DIRECTION == direction), None)
+    number = _int(post, 'Пост')
+    if timing is None or not 1 <= number <= timing.total():
+        raise ApiError(f'Поста {number} нет')
+    return timing, number
+
+
+def _post_changed(db, text):
+    from services import sync_nudge
     try:
         from services.audit_service import AuditService
-        AuditService(db).log('wash.post_block', 'Посты мойки: закрыт/открыт пост на день')
+        AuditService(db).log('posts.block', text)
     except Exception:
         db.rollback()
+    # Окна записи у клиентов считаются по работающим постам
+    sync_nudge.request('посты на сегодня')
+    _changed('posts')
 
 
-def wash_block(post, reason):
-    from services.wash_posts import WashPosts
-    from services.wash_timing import WashTiming
-
+def post_block(direction, post, reason, always):
     def run(db):
-        _wash_on(db)
-        number = _int(post, 'Пост')
-        if not any(p['post'] == number for p in WashPosts(db).posts()):
-            raise ApiError(f'Поста мойки {number} нет')
-        WashTiming(db).block(number, as_naive(get_moscow_time()).date(), reason)
-        _wash_logged(db)
-        _changed('wash_posts')
-        return {'ok': True, 'message': f'Пост {number} закрыт до конца дня'}
+        timing, number = _post_timing(db, direction, post)
+        timing.block(number, as_naive(get_moscow_time()).date(), reason, always=bool(always))
+        until = 'пока не откроете' if always else 'до конца дня'
+        _post_changed(db, f'{timing.TITLE}, пост {number}: закрыт {until} ({reason})')
+        return {'ok': True, 'message': f'{timing.TITLE}: пост {number} закрыт {until}'}
     return _run(run)
 
 
-def wash_unblock(post):
-    from services.wash_timing import WashTiming
-
+def post_unblock(direction, post):
     def run(db):
-        _wash_on(db)
-        number = _int(post, 'Пост')
-        WashTiming(db).unblock(number, as_naive(get_moscow_time()).date())
-        _wash_logged(db)
-        _changed('wash_posts')
-        return {'ok': True, 'message': f'Пост {number} открыт'}
+        timing, number = _post_timing(db, direction, post)
+        timing.unblock(number, as_naive(get_moscow_time()).date())
+        _post_changed(db, f'{timing.TITLE}, пост {number}: открыт')
+        return {'ok': True, 'message': f'{timing.TITLE}: пост {number} открыт'}
     return _run(run)
 
 
@@ -855,23 +981,16 @@ def _role(db, role_id):
 
 
 def _role_groups(db, service, role):
-    """Какие услуги показать галочками — как draw_services в старом редакторе."""
-    from services import directions
-    groups = []
-    if directions.tire_on(db):
-        groups.append(('Шиномонтаж', service.service_names('tire')))
-    if role.is_admin and directions.wash_on(db):
-        groups.append(('Мойка', service.service_names('wash')))
-    if len(groups) == 1:
-        groups = [(None, groups[0][1])]
-    return groups
+    """Какие услуги показать галочками; одна группа — без заголовка."""
+    groups = service.service_groups(role)
+    return [(None, groups[0][1])] if len(groups) == 1 else groups
 
 
 def roles():
     from services.employee_role_service import EmployeeRoleService
 
     def build(db):
-        rows = EmployeeRoleService(db).roles()
+        rows = EmployeeRoleService(db).offered()
         return {'roles': [{'id': r.id, 'title': r.title, 'excluded': len(r.excluded)} for r in rows]}
     return _run(build)
 
@@ -897,6 +1016,8 @@ def role_card(role_id):
             notes.append('Нет в прайсе, но исключены: ' + ', '.join(gone))
         return {'id': role.id, 'title': role.title, 'can_work_alone': role.can_work_alone is not False,
                 'is_admin': bool(role.is_admin), 'employees': service.count_employees(role.id),
+                'places': _places(db) if len(directions.enabled(db)) > 1 and not role.is_admin else [],
+                'place': role.place or 'both',
                 'groups': [{'title': t, 'names': [{'name': n, 'off': n in excluded} for n in names]}
                            for t, names in groups],
                 'notes': notes}
@@ -924,6 +1045,8 @@ def role_update(role_id, body):
             service.rename(role.id, body.get('title') or '')
         if 'can_work_alone' in body:
             service.set_can_work_alone(role.id, bool(body.get('can_work_alone')))
+        if 'place' in body:
+            service.set_place(role.id, body.get('place'))
         if 'is_admin' in body:
             service.set_admin(role.id, bool(body.get('is_admin')))
         if 'excluded' in body:
@@ -962,10 +1085,14 @@ ROUTES = [
     ('POST', ('api', 'people', '{id}', 'restore'), lambda p, b, q: set_active(p[2], True, b.get('pin'))),
     ('POST', ('api', 'people', '{id}', 'phone-pin'), lambda p, b, q: phone_pin(p[2], b.get('phone_pin'), b.get('pin'))),
     ('GET', ('api', 'people', '{id}', 'role'), lambda p, b, q: role_form(p[2])),
-    ('POST', ('api', 'people', '{id}', 'role'), lambda p, b, q: set_role(p[2], b.get('role_id'), b.get('pin'))),
+    ('POST', ('api', 'people', '{id}', 'role'), lambda p, b, q: set_role(p[2], b.get('role_id'), b.get('pin'),
+                                                                          b.get('place'))),
     ('GET', ('api', 'people', '{id}', 'rate'), lambda p, b, q: rate_form(p[2])),
     ('POST', ('api', 'people', '{id}', 'rate'), lambda p, b, q: set_rate(
         p[2], b.get('direction'), b.get('percent'), b.get('pin'))),
+    ('POST', ('api', 'people', '{id}', 'calendar'), lambda p, b, q: set_calendar(p[2], b.get('access'))),
+    ('GET', ('api', 'people', '{id}', 'orders'), lambda p, b, q: orders_info(p[2])),
+    ('POST', ('api', 'people', '{id}', 'orders'), lambda p, b, q: set_orders(p[2], b.get('on'))),
     ('GET', ('api', 'people', '{id}', 'partners'), lambda p, b, q: partners_info(p[2])),
     ('POST', ('api', 'people', '{id}', 'partners'), lambda p, b, q: set_partners(p[2], b.get('on'))),
     ('POST', ('api', 'people', 'salary-visible'), lambda p, b, q: salary_visible(b.get('on'), b.get('pin'))),
@@ -983,9 +1110,10 @@ ROUTES = [
     ('POST', ('api', 'people', 'payouts', '{id}', 'cancel'), lambda p, b, q: cancel_payout(p[3], b.get('pin'))),
     ('POST', ('api', 'people', 'statement'), lambda p, b, q: statement(b.get('from'), b.get('to'))),
     ('POST', ('api', 'people', 'statement', '{id}', 'open'), lambda p, b, q: open_statement(p[3])),
-    ('GET', ('api', 'people', 'wash-posts'), lambda p, b, q: wash_posts()),
-    ('POST', ('api', 'people', 'wash-posts', '{id}', 'block'), lambda p, b, q: wash_block(p[3], b.get('reason'))),
-    ('POST', ('api', 'people', 'wash-posts', '{id}', 'unblock'), lambda p, b, q: wash_unblock(p[3])),
+    ('GET', ('api', 'people', 'posts'), lambda p, b, q: posts_today()),
+    ('POST', ('api', 'people', 'posts', '{id}', 'block'), lambda p, b, q: post_block(
+        b.get('direction'), p[3], b.get('reason'), b.get('always'))),
+    ('POST', ('api', 'people', 'posts', '{id}', 'unblock'), lambda p, b, q: post_unblock(b.get('direction'), p[3])),
     ('GET', ('api', 'people', 'roles'), lambda p, b, q: roles()),
     ('POST', ('api', 'people', 'roles'), lambda p, b, q: role_add(b.get('title'))),
     ('GET', ('api', 'people', 'roles', '{id}'), lambda p, b, q: role_card(p[3])),

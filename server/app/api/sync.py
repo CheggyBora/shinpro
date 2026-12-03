@@ -22,6 +22,7 @@
 Закрыто отдельным ключом: программа цеха видит всю базу целиком,
 и путать этот доступ с клиентским входом нельзя.
 """
+import re
 from datetime import datetime, timedelta, time
 from typing import Any, Dict, List, Optional
 
@@ -34,13 +35,13 @@ from app.database import get_db
 from app.models import (Client, Car, Appointment, BookingDay, StoredSet,
                         Visit, VisitItem, SalaryAccrual, SalaryPayout,
                         ShopEmployee, ShopShift, QueueSnapshot, Shop,
-                        PENDING, TAKEN, REJECTED, KIND_READY)
+                        PENDING, TAKEN, REJECTED, KIND_READY, KIND_STATUS)
 from app.security import require_sync_key
 from app.services import shop_settings
 from app.services import cash as cash_service
 from app.models.photo import MasterDevice, OpenOrder, OrderPhoto
 from app.services.booking_service import (BookingService, SLOT_TAKEN, WASH,
-                                           clean_direction, clean_wash_class)
+                                           clean_direction, clean_wash_class, wash_classes)
 from app.utils import normalize_phone, normalize_plate, normalize_email, now as shop_now
 
 router = APIRouter(prefix='/sync', tags=['Обмен с цехом'])
@@ -176,6 +177,9 @@ class EmployeeIn(BaseModel):
     pin_hash: Optional[str] = None
     # Согласует работы с партнёрами (13.11.2026). Старая программа не шлёт
     can_partners: Optional[bool] = None
+    # Наряды с телефона (03.12.2026)
+    can_orders: Optional[bool] = None
+    calendar_access: Optional[int] = None
 
 
 class PayoutIn(BaseModel):
@@ -453,6 +457,35 @@ def _directions(value):
     return ','.join(ordered) or 'tire'
 
 
+def save_open_cars(db, shop, cars):
+    """Машины, которые сейчас в цеху, — списком целиком."""
+    # Список машин заменяем целиком: это снимок на момент обмена,
+    # и уехавшая машина не должна висеть в телефоне до вечера
+    db.query(OpenOrder).filter(OpenOrder.shop_id == shop.id).delete()
+    for car in cars:
+        plate = normalize_plate(car.license_plate)
+        if not plate:
+            continue
+        db.add(OpenOrder(
+            shop_id=shop.id,
+            local_id=car.local_id,
+            license_plate=plate,
+            state=car.state if car.state in ('work', 'waiting') else 'waiting',
+            started_at=car.started_at,
+            planned_minutes=max(0, car.planned_minutes),
+            updated_at=shop_now(),
+            masters=(car.masters or '')[:200] or None,
+            car=(car.car or '')[:120] or None,
+            client_name=(car.client_name or '')[:200] or None,
+            wheel_diameter=(car.wheel_diameter or '')[:10] or None,
+            wash_class=(car.wash_class or '')[:16] or None,
+            directions=(car.directions or '')[:20] or None,
+            services=car.services or None,
+            post=car.post,
+            finished_at=car.finished_at,
+            told_at=car.told_at))
+
+
 @router.post('/push', response_model=PushOut, summary='Цех отдаёт свои данные')
 def push(payload: PushIn, db: Session = Depends(get_db),
          shop: Shop = Mine):
@@ -583,7 +616,8 @@ def push(payload: PushIn, db: Session = Depends(get_db),
         row.started_at = item.started_at
         row.finished_at = item.finished_at
         row.directions = _directions(item.directions)
-        row.wash_class = clean_wash_class(item.wash_class)
+        # Класс — ключ из списка точки; список приедет в этом же обмене, поэтому не сверяем
+        row.wash_class = re.sub(r'[^a-z0-9_]', '', (item.wash_class or '').lower())[:16] or None
         db.flush()
         if item.warranty_of_local_id:
             row.warranty_of_local_id = item.warranty_of_local_id
@@ -679,6 +713,10 @@ def push(payload: PushIn, db: Session = Depends(get_db),
             row.pin_hash = (item.pin_hash or '').strip()[:64] or None
         if item.can_partners is not None:
             row.can_partners = bool(item.can_partners)
+        if item.can_orders is not None:
+            row.can_orders = bool(item.can_orders)
+        if item.calendar_access is not None:
+            row.calendar_access = int(item.calendar_access)
         db.flush()
         result.employees += 1
 
@@ -771,31 +809,7 @@ def push(payload: PushIn, db: Session = Depends(get_db),
             shift_is_open=payload.queue.shift_is_open))
         result.queue = True
 
-        # Список машин заменяем целиком: это снимок на момент обмена,
-        # и уехавшая машина не должна висеть в телефоне до вечера
-        db.query(OpenOrder).filter(OpenOrder.shop_id == shop.id).delete()
-        for car in payload.queue.cars:
-            plate = normalize_plate(car.license_plate)
-            if not plate:
-                continue
-            db.add(OpenOrder(
-                shop_id=shop.id,
-                local_id=car.local_id,
-                license_plate=plate,
-                state=car.state if car.state in ('work', 'waiting') else 'waiting',
-                started_at=car.started_at,
-                planned_minutes=max(0, car.planned_minutes),
-                updated_at=shop_now(),
-                masters=(car.masters or '')[:200] or None,
-                car=(car.car or '')[:120] or None,
-                client_name=(car.client_name or '')[:200] or None,
-                wheel_diameter=(car.wheel_diameter or '')[:10] or None,
-                wash_class=(car.wash_class or '')[:16] or None,
-                directions=(car.directions or '')[:20] or None,
-                services=car.services or None,
-                post=car.post,
-                finished_at=car.finished_at,
-                told_at=car.told_at))
+        save_open_cars(db, shop, payload.queue.cars)
 
     # --- Настройки ------------------------------------------------------
     stamps = payload.settings_changed_at or {}
@@ -1111,11 +1125,11 @@ def create_appointment(payload: ShopBookingIn, db: Session = Depends(get_db),
     wash_class = None
     wheels_assembled = payload.wheels_assembled
     if direction == WASH:
-        wash_class = clean_wash_class(payload.wash_class)
+        wash_class = clean_wash_class(payload.wash_class, wash_classes(db, shop))
         if payload.wash_class and wash_class is None:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
-                detail='Класс машины — sedan, crossover, jeep или minivan')
+                detail='Такого класса машин у точки нет — выберите из списка')
         # Колёса мойке ни к чему — и в карточку машины их не пишем
         wheels_assembled = None
 
@@ -1608,6 +1622,44 @@ class ReadyIn(BaseModel):
 def tell_ready(payload: ReadyIn, db: Session = Depends(get_db),
                shop: Shop = Mine):
     """
+    Открыл клиент страницу наряда (03.12.2026) — «готово» он увидит и там,
+    даже если ни телефона, ни Телеграма у него нет.
+    """
+    from app.services import desk
+
+    page = desk.say_ready(db, shop, payload.order_local_id,
+                          normalize_plate(payload.license_plate) or None)
+    answer = _tell_ready(payload, db, shop)
+    if page and not answer['sent']:
+        return {'sent': True, 'channel': 'page'}
+    return answer
+
+
+class StatusIn(ReadyIn):
+    kind: str
+    direction: Optional[str] = None
+
+
+@router.post('/status', summary='Статус по машине клиенту: начали, перевели')
+def tell_status(payload: StatusIn, db: Session = Depends(get_db), shop: Shop = Mine):
+    from app.services import desk, notices
+
+    plate = normalize_plate(payload.license_plate) or None
+    text = notices.status_text(payload.kind, payload.direction)
+    if text is None:
+        raise HTTPException(status_code=422, detail='Неизвестный статус')
+    page = desk.say(db, shop, payload.order_local_id, plate, text)
+    if not payload.client_phone:
+        return {'sent': page, 'channel': 'page' if page else None}
+    answer = _tell_ready(payload, db, shop, KIND_STATUS,
+                         notices.titled(shop_settings.title(db, shop), text, plate))
+    if page and not answer['sent']:
+        return {'sent': True, 'channel': 'page'}
+    return answer
+
+
+def _tell_ready(payload, db, shop, kind=KIND_READY, text=None):
+    """
     Приёмщик нажал «сообщить, что готово».
 
     Шлём сразу, а не кладём в очередь до следующего прохода рассыльщика:
@@ -1639,8 +1691,8 @@ def tell_ready(payload: ReadyIn, db: Session = Depends(get_db),
 
     try:
         channel = notices.send_now(
-            db, client, account, KIND_READY,
-            notices.ready_text(name, plate),
+            db, client, account, kind,
+            text or notices.ready_text(name, plate),
             about='order', about_id=payload.order_local_id)
     except Exception as e:
         return {'sent': False, 'reason': f'Не доставлено: {e}'}

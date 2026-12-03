@@ -117,7 +117,7 @@ def group_map(st):
 check('группы: ОБЩИЕ и ШИНОМОНТАЖ; мойки и магазина нет', list(group_map(st)) == ['Общие', 'Шиномонтаж'],
       str(group_map(st)))
 check('ОБЩИЕ: «Название и реквизиты» первым, «Печать и отчёты», связь в конце',
-      group_map(st)['Общие'] == ['company', 'what', 'shift', 'payments', 'masters', 'clients', 'print', 'sync', 'telegram', 'verify'],
+      group_map(st)['Общие'] == ['company', 'what', 'shift', 'payments', 'classes', 'masters', 'clients', 'print', 'sync', 'telegram', 'verify'],
       str(group_map(st)['Общие']))
 check('ШИНОМОНТАЖ: посты и очередь, наряды и кнопки, хранение шин, контрагенты',
       group_map(st)['Шиномонтаж'] == ['tire_queue', 'tire_orders', 'tire_storage', 'parties_tire'], str(group_map(st)))
@@ -538,19 +538,22 @@ post('/api/settings/tg/remove', {'index': 1})
 check('получатель убран', len(state()['telegram']['people']) == 1)
 
 print('=== Связь с сервером ===')
-code, res, _ = post('/api/settings/sync/test', {'url': '', 'key': ''})
+code, res, _ = post('/api/settings/sync/test', {'url': '', 'sync_key': ''})
 check('проверка без адреса — «Заполните адрес и ключ»', res.get('message') == 'Заполните адрес и ключ', str(res))
-code, res, raw = post('/api/settings/sync/test', {'url': 'https://sync.example.test', 'key': SECRET, 'enabled': True})
+code, res, raw = post('/api/settings/sync/test', {'url': 'https://sync.example.test', 'sync_key': SECRET, 'enabled': True})
 check('проверка связи без сети — понятный ответ, без ключа в тексте',
       code == 200 and res['ok'] is False and res['message'] and SECRET not in raw, str(res))
-check('проверка идёт по сохранённым адресу и ключу', setting('sync_server_url') == 'https://sync.example.test')
+check('проверка идёт по сохранённым адресу и ключу', setting('sync_server_url') == 'https://sync.example.test'
+      and setting('sync_server_key') == SECRET, 'ключ сервера не тот')
+# Ключ сервера не мешает ключу входа: после проверки настройки по-прежнему открыты
+check('после «Проверить связь» ПИН не спрашивают', get('/api/settings/state')[0] == 200)
 os.environ['TIRE_OFFLINE'] = '0'      # код короче 8 цифр отклоняется до любого запроса
 code, res, _ = post('/api/settings/sync/connect', {'code': '123'})
 os.environ['TIRE_OFFLINE'] = '1'
 check('код подключения — 8 цифр', code == 400 and '8 цифр' in res['error'], str(res))
 code, res, _ = get('/api/settings/sync/backup')
 check('копия с сервера без связи — понятная ошибка', code == 400 and res['error'], str(res))
-post('/api/settings/sync/test', {'url': '', 'key': '', 'enabled': False})
+post('/api/settings/sync/test', {'url': '', 'sync_key': '', 'enabled': False})
 
 print('=== Поиск по настройкам (умный) ===')
 code, res, _ = get('/api/settings/search?q=' + urllib.parse.quote('по сезону'))

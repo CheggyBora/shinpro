@@ -4,7 +4,6 @@
 'use strict';
 
 const WHEELS = [['assembled', 'В сборе'], ['tires', 'Только шины'], ['unknown', 'Не выяснили']];
-const WASH_CLASSES = [['sedan', 'Седан'], ['crossover', 'Кроссовер'], ['jeep', 'Джип'], ['minivan', 'Минивэн']];
 const bk = {enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', page: PARAMS.get('page') || localGet('bk.page') || 'day',
   day: PARAMS.get('day') || null, data: null, chosenPosts: null, scope: 1, applied: null, queue: null, selected: null};
 
@@ -222,7 +221,7 @@ function bookingForm(form, key, direction) {
     if (res) minutes.textContent = `Заложим ${res.minutes} мин`;
   };
   const wheels = choiceRow('wheels', WHEELS, f.wheels, (k) => { f.wheels = k; showMinutes(); });
-  const classes = choiceRow('classes', WASH_CLASSES, f.wash_class, (k) => { f.wash_class = k; });
+  const classes = choiceRow('classes', (bk.data && bk.data.wash_classes) || [], f.wash_class, (k) => { f.wash_class = k; });
   const lookup = async () => {
     if (!plate.value.trim()) { found.textContent = ''; return; }
     const res = await act(() => api('GET', `/api/booking/lookup?direction=${direction}&plate=${encodeURIComponent(plate.value)}`));

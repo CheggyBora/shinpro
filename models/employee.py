@@ -29,6 +29,10 @@ class Employee(Base):
     # Пусто — обычный мастер, начисляется со всех услуг, как раньше
     role_id = Column(Integer, nullable=True)
 
+    # Где работает (решение владельца 03.12.2026): 'tire', 'wash', пусто — и там,
+    # и там. От этого — кого предлагать в наряде и какую ставку показывать
+    place = Column(String(8), nullable=True)
+
     # ПИН для кабинета мастера на телефоне — отпечатком. Ставит
     # приёмщик по админскому PIN: «Сотрудники» → «ПИН для телефона».
     # Пусто — войти этим сотрудником на телефоне нельзя
@@ -36,6 +40,10 @@ class Employee(Base):
     # Согласует работы с партнёрами: в кабинете на телефоне — переписка с
     # партнёром, его цена (решение владельца 13.11.2026)
     can_partners = Column(Boolean, default=False, nullable=False, server_default='0')
+    # Создаёт и ведёт наряды с телефона (решение владельца 03.12.2026)
+    can_orders = Column(Boolean, default=False, nullable=False, server_default='0')
+    # Календарь в телефоне: 0 — нет, 1 — смотрит, 2 — ещё и записывает (03.12.2026)
+    calendar_access = Column(Integer, default=0, nullable=False, server_default='0')
 
     @property
     def title(self):

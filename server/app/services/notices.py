@@ -341,6 +341,19 @@ def called_text(shop_name, plate, post):
             + '\nСхема, куда ехать, — в личном кабинете.')
 
 
+def status_text(kind, direction=None):
+    """«Начали работу», «Перевели на мойку» (03.12.2026); чужой статус — None."""
+    if kind == 'start':
+        return 'Начали работать с машиной'
+    if kind == 'move':
+        return 'Перевели машину на мойку' if direction == 'wash' else 'Перевели машину на шиномонтаж'
+    return None
+
+
+def titled(shop_name, text, plate=None):
+    return f'<b>{shop_name}</b>\n{text}.' + (f'\n{plate}' if plate else '')
+
+
 def ready_text(shop_name, plate=None):
     """
     Машина готова.

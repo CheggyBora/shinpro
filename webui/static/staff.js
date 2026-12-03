@@ -5,7 +5,7 @@
 'use strict';
 
 const st = {enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', data: null,
-  selected: Number(PARAMS.get('sel')) || null, back: null, payoutPick: null, historyPick: null, role: null};
+  selected: Number(PARAMS.get('sel')) || null, payoutPick: null, historyPick: null, role: null};
 
 // Деньги: копейки — только когда они есть
 function rub(v) {
@@ -22,28 +22,19 @@ function win(title, body, size, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('st-mid', size === 'mid');
   box.classList.toggle('st-wide', size === 'wide');
-  box.classList.toggle('st-posts-win', size === 'posts');
-  st.back = back || null;
-  openModal(title, body);
+  openModal(title, body, back);
 }
 function ask(title, text, okText, danger) {
   const box = $('modal').querySelector('.modal');
-  box.classList.remove('st-mid', 'st-wide', 'st-posts-win');
-  st.back = null;
+  box.classList.remove('st-mid', 'st-wide');
   return confirmModal(title, text, okText, danger);
 }
-// Закрыли крестиком, Esc или щелчком мимо: вложенное окно — назад, иначе — свежий экран
-function closedByHand() {
-  setTimeout(() => {
-    if (!$('modal').hidden) return;
-    const back = st.back;
-    st.back = null;
-    if (back) back(); else load();
-  }, 0);
-}
-function closeTo(back) { st.back = null; closeModal(); if (back) back(); else load(); }
-const acts = (cancelText, okButton, back) => h('div', {class: 'acts2 st-acts'},
-  h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(back)}, cancelText), okButton);
+// Закрыли последнее окно — показать свежее
+wins.closed = () => load();
+// Сделали дело: закрыть — и к окну back, а без него к самой странице
+function closeTo(back) { closeModal(); if (back) back(); else load(); }
+const acts = (cancelText, okButton) => h('div', {class: 'acts2 st-acts'},
+  h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, cancelText), okButton);
 const pinField = (label) => h('input', {class: 'field st-pin', type: 'password', inputmode: 'numeric', maxlength: 12,
   autocomplete: 'off', 'aria-label': label || 'Админский PIN-код'});
 // Отправка формы окна: кнопка гаснет, пока ждём ответа
@@ -72,26 +63,31 @@ function draw() {
   $('shiftBtn').textContent = s.open ? 'Закрыть смену' : 'Открыть смену';
   $('shiftBtn').classList.toggle('accent', !s.open);
   for (const id of ['workId', 'startBtn', 'endBtn']) $(id).disabled = !s.open;
-  $('washBtn').hidden = !d.wash;
   // Кто на смене
   $('onShift').replaceChildren(...(d.on_shift.length
     ? [h('span', {class: 'st-label'}, 'На смене:'), ...d.on_shift.map((p) => h('button', {type: 'button', class: 'chip',
       title: 'Подставить номер', onclick: () => { $('workId').value = p.id; $('workId').focus(); }}, `${p.title} · с ${p.since}`))]
     : [h('span', {class: 'muted'}, s.open ? 'Пока никто не начал смену' : 'Смена не открыта — сначала «Открыть смену»')]));
   $('peopleList').replaceChildren(...d.employees.map((p) => h('option', {value: p.id}, p.title)));
-  // Новый сотрудник: категории
-  const role = $('newRole');
-  const keep = role.value;
-  role.replaceChildren(...(d.roles.length ? d.roles : [{id: '', title: 'Мастер'}]).map((r) => h('option', {value: r.id}, r.title)));
-  if ([...role.options].some((o) => o.value === keep)) role.value = keep;
-  $('adminHint').textContent = d.admin_hint;
-  adminToggled();
+  // Новый сотрудник: куда заводим — от этого и категории
+  if (!d.places.some((p) => p.key === st.place)) st.place = (d.places.find((p) => p.key === st.mode) || d.places[0]).key;
+  $('adminHint').textContent = 'Процент — ' + d.admin_hint;
+  drawNew();
   // Список
   if (st.selected && !d.employees.some((p) => p.id === st.selected)) st.selected = null;
-  $('people').replaceChildren(...d.employees.map((p) => h('tr', {'aria-selected': String(p.id === st.selected), tabindex: '0',
+  const places = new Set(d.employees.map((p) => p.place));
+  const heads = {admin: 'Администраторы'};
+  d.places.forEach((p) => { heads[p.key] = heads[p.key] || p.title; });
+  let place = null;
+  const head = (p) => {
+    if (places.size < 2 || p.place === place) return [];
+    place = p.place;
+    return [h('tr', {class: 'st-group'}, h('td', {colspan: 6}, heads[place]))];
+  };
+  $('people').replaceChildren(...d.employees.flatMap((p) => [...head(p), h('tr', {'aria-selected': String(p.id === st.selected), tabindex: '0',
     onclick: () => pick(p.id), onkeydown: (e) => { if (e.key === 'Enter') pick(p.id); }},
   h('td', {class: 'st-c-id'}, String(p.id)), h('td', {class: 'st-wrap'}, p.name), h('td', {class: 'st-wrap'}, p.role),
-  h('td', {class: 'st-wrap'}, p.percent), h('td', {}, p.phone), h('td', {class: 'st-c-date'}, p.created))));
+  h('td', {class: 'st-wrap'}, p.percent), h('td', {}, p.phone), h('td', {class: 'st-c-date'}, p.created))]));
   $('peopleNone').hidden = d.employees.length > 0;
   $('removedRow').hidden = !d.removed;
   $('removedBtn').textContent = `Убранные (${d.removed})`;
@@ -129,25 +125,39 @@ $('shiftBtn').addEventListener('click', () => (st.data && st.data.shift.open ? c
 async function openShift() {
   const f = await act(() => api('GET', '/api/people/shift/open'));
   if (!f) return;
-  const posts = h('input', {class: 'field st-pct', inputmode: 'numeric', value: String(f.posts), maxlength: 2, 'aria-label': 'Постов'});
+  // Какие посты работают и до скольки — у каждого направления; «не спрашивать» — пусто
+  const groups = f.posts.map((g) => ({key: g.key, title: f.posts.length > 1 ? `${g.title} — какие посты работают` : 'Какие посты работают',
+    rows: g.posts.map((p) => shiftPost(g.title, p))}));
   const cash = h('input', {class: 'field st-amount', inputmode: 'decimal', value: f.cash, 'aria-label': 'Наличных в кассе, ₽'});
   const save = h('button', {type: 'submit', class: 'btn accent lg'}, 'Открыть смену');
   win('Открытие смены', h('form', {class: 'form', autocomplete: 'off', onsubmit: submitter(save, async () => {
-    const res = await act(() => api('POST', '/api/people/shift/open', {posts: posts.value, cash: cash.value}));
+    const res = await act(() => api('POST', '/api/people/shift/open', {posts: Object.fromEntries(groups.map((g) => [g.key, g.rows.map((r) => r.value())])), cash: cash.value}));
     if (!res) return;
     done(res.message, res.lines);
   })},
-  f.no_posts ? null : [h('label', {}, 'Сколько постов работает'), posts],
+  groups.map((g) => h('div', {class: 'full sh-posts'}, h('b', {}, g.title), g.rows.map((r) => r.el))),
+  groups.length ? h('p', {class: 'full muted st-small', style: 'margin:0'}, 'Часы — только на эту смену. Не спрашивать каждый день — «Настройки» → «Время работы, посты и запись».') : null,
   h('label', {}, 'Наличных в кассе, ₽'), cash,
   h('span', {class: 'hint'}, 'Пересчитайте, сколько наличных сейчас в кассе. ' + (f.hint || '')),
   h('div', {class: 'full'}, acts('Отмена', save))), 'mid');
-  (f.no_posts ? cash : posts).select();
+  cash.select();
+}
+// Строка поста: работает ли и с какого по какой час
+function shiftPost(group, p) {
+  const mk = (v, label) => h('input', {class: 'field st-pct', value: v, autocomplete: 'off', placeholder: 'ЧЧ:ММ', 'aria-label': `${group}, пост ${p.post}: ${label}`});
+  const opens = mk(p.opens, 'работает с'), closes = mk(p.closes, 'до');
+  const box = h('input', {type: 'checkbox', checked: p.on || null, onchange: () => fit()});
+  const el = h('div', {class: 'sh-post'}, h('label', {}, box, h('span', {}, `Пост ${p.post}`)),
+    h('span', {class: 'sh-h'}, 'с', opens, 'до', closes), p.note ? h('span', {class: 'hint'}, `закрыт: ${p.note}`) : null);
+  const fit = () => { el.classList.toggle('off', !box.checked); for (const x of [opens, closes]) x.disabled = !box.checked; };
+  fit();
+  return {el, value: () => ({post: p.post, on: box.checked, opens: opens.value.trim(), closes: closes.value.trim()})};
 }
 
 // Итог действия — окно с одной кнопкой «Хорошо»
 function done(title, lines) {
   win(title, [h('div', {class: 'st-lines'}, lines.map((l) => h('p', {}, l))),
-    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(null)}, 'Хорошо'))]);
+    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Хорошо'))]);
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -217,7 +227,7 @@ function closed(r) {
     h('div', {class: 'st-sep'}, 'Начислено зарплаты'),
     salaryList(r.people, 'Нет начислений'),
     h('p', {class: 'st-sum'}, r.total),
-    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(null)}, 'Хорошо'))], 'mid');
+    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Хорошо'))], 'mid');
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -230,7 +240,7 @@ async function shiftSalary() {
   win('Зарплата за смену', [h('p', {class: 'muted st-info'}, r.info),
     salaryList(r.people, 'Пока нет начислений за эту смену'),
     h('p', {class: 'st-sum'}, r.total),
-    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(null)}, 'Закрыть'))], 'mid');
+    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'))], 'mid');
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -247,72 +257,29 @@ async function work(path) {
 $('workForm').addEventListener('submit', (e) => { e.preventDefault(); work('start'); });
 $('endBtn').addEventListener('click', () => work('end'));
 
-// --- Посты мойки на сегодня ------------------------------------------------------
-$('washBtn').addEventListener('click', washPosts);
-async function washPosts() {
-  const d = await act(() => api('GET', '/api/people/wash-posts'));
-  if (!d) return;
-  const rows = d.posts.map((p) => {
-    let tail;
-    if (p.blocked) {
-      tail = h('button', {type: 'button', class: 'btn', onclick: async () => {
-        const res = await act(() => api('POST', `/api/people/wash-posts/${p.post}/unblock`, {}));
-        if (res) toast(res.message);
-        washPosts();
-      }}, 'Открыть пост');
-    } else {
-      const reason = h('select', {class: 'field st-reason', 'aria-label': `Причина, пост ${p.post}`},
-        d.reasons.map((r) => h('option', {value: r}, r)));
-      tail = [reason, h('button', {type: 'button', class: 'btn', onclick: async () => {
-        const text = `Закрыть пост ${p.post} до конца дня (${reason.value})?` +
-          (p.state === 'busy' ? ' Машина на нём домывается — новых на этот пост не ставим.' : '');
-        if (await ask('Закрыть пост', text, 'Закрыть на день')) {
-          const res = await act(() => api('POST', `/api/people/wash-posts/${p.post}/block`, {reason: reason.value}));
-          if (res) toast(res.message);
-        }
-        washPosts();
-      }}, 'Закрыть на день')];
-    }
-    return h('div', {class: 'st-post'}, h('b', {class: 'st-post-no'}, `Пост ${p.post}`),
-      h('span', {class: 'st-post-text tone-' + p.tone}, p.text), h('span', {class: 'st-post-acts'}, tail));
-  });
-  win(d.title, [h('p', {class: 'muted st-info'}, 'Заболел или выходной — закройте пост на весь день. До завтра на него не ставят машины.'),
-    h('div', {class: 'st-posts'}, rows),
-    h('p', {class: 'muted st-small'}, 'Часы работы постов — «Настройки» → «Мойка» → «Посты и запись».'),
-    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(null)}, 'Закрыть'))], 'posts');
-  if (document.activeElement) document.activeElement.blur();
-}
-
 // --- Новый сотрудник -------------------------------------------------------------
-function isAdminRole(id) { return !!(st.data && st.data.roles.some((r) => String(r.id) === String(id) && r.is_admin)); }
-function adminToggled() {
-  const on = $('newAdmin').checked;
-  $('adminBox').hidden = !on;
+function drawNew() {
+  const admin = st.place === 'admin';
+  $('newPlaces').replaceChildren(...st.data.places.map((p) => h('button', {type: 'button', 'aria-pressed': String(p.key === st.place),
+    onclick: () => { st.place = p.key; drawNew(); $('newId').focus(); }}, p.title)));
+  $('adminBox').hidden = $('adminHint').hidden = !admin;
+  $('roleBox').hidden = admin;
   const role = $('newRole');
-  if (on) {
-    const admin = st.data && st.data.roles.find((r) => r.is_admin);
-    if (admin) role.value = String(admin.id);
-  } else if (isAdminRole(role.value)) {
-    const first = st.data && st.data.roles.find((r) => !r.is_admin);
-    if (first) role.value = String(first.id);
-  }
-  role.disabled = on;
+  const keep = role.value;
+  const fit = st.data.roles.filter((r) => !r.is_admin && (st.place === 'both' || !r.place || r.place === st.place));
+  role.replaceChildren(...(fit.length ? fit : [{id: '', title: 'Без категории'}]).map((r) => h('option', {value: r.id}, r.title)));
+  if ([...role.options].some((o) => o.value === keep)) role.value = keep;
 }
-$('newAdmin').addEventListener('change', () => { adminToggled(); if ($('newAdmin').checked) $('newPercent').focus(); });
-$('newRole').addEventListener('change', () => {
-  if (isAdminRole($('newRole').value) && !$('newAdmin').checked) { $('newAdmin').checked = true; adminToggled(); $('newPercent').focus(); }
-});
 $('newForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!$('newId').value.trim()) { toast('Номер сотрудника — числом', true); $('newId').focus(); return; }
-  const admin = $('newAdmin').checked;
+  const admin = st.place === 'admin';
   if (admin && !$('newPercent').value.trim()) { toast('Укажите процент от выручки', true); $('newPercent').focus(); return; }
   const res = await act(() => api('POST', '/api/people', {id: $('newId').value, name: $('newName').value,
-    role_id: admin ? null : ($('newRole').value || null), admin, admin_percent: $('newPercent').value}));
+    place: st.place, role_id: admin ? null : ($('newRole').value || null), admin_percent: $('newPercent').value}));
   if (!res) return;
   toast(res.message);
   $('newId').value = ''; $('newName').value = ''; $('newPercent').value = '';
-  $('newAdmin').checked = false;
   await load();
 });
 $('rolesBtn').addEventListener('click', () => rolesEditor(null, null));
@@ -323,7 +290,8 @@ document.querySelector('.st-tools').addEventListener('click', (e) => {
   if (!b) return;
   const p = chosen();
   if (!p) return;
-  ({pin: phonePin, name: editName, role: editRole, partners: togglePartners, rate: editRate,
+  ({pin: phonePin, name: editName, role: editRole, partners: togglePartners, orders: toggleOrders,
+    calendar: pickCalendar, rate: editRate,
     remove: removePerson})[b.dataset.do](p);
 });
 
@@ -364,7 +332,7 @@ async function removedWindow() {
   win('Убранные сотрудники', h('div', {class: 'st-col'},
     rows.length ? rows : h('p', {class: 'muted'}, 'Никого не убирали'),
     rows.length ? h('div', {class: 'form'}, h('label', {}, 'Админский PIN'), admin) : null,
-    h('div', {class: 'row', style: 'justify-content:flex-end'}, h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(null)}, 'Закрыть'))), 'mid');
+    h('div', {class: 'row', style: 'justify-content:flex-end'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'))), 'mid');
 }
 
 function editName(p) {
@@ -405,20 +373,30 @@ async function editRole(p) {
   const f = await act(() => api('GET', `/api/people/${p.id}/role`));
   if (!f) return;
   let value = f.current;
+  let place = f.place;
+  const where = h('div', {class: 'seg', role: 'group', 'aria-label': 'Где работает'});
+  const drawWhere = () => {
+    const role = f.roles.find((r) => r.id === value);
+    where.hidden = !f.places.length || !!(role && role.is_admin);
+    where.replaceChildren(...f.places.map((p) => h('button', {type: 'button', 'aria-pressed': String(p.key === place),
+      onclick: () => { place = p.key; drawWhere(); }}, p.title)));
+  };
+  drawWhere();
   const list = h('div', {class: 'st-options', role: 'radiogroup', 'aria-label': 'Категория'});
   const drawList = () => list.replaceChildren(...f.roles.map((r) => h('button', {type: 'button', role: 'radio',
-    class: 'opt' + (r.id === value ? ' on' : ''), 'aria-checked': String(r.id === value), onclick: () => { value = r.id; drawList(); }},
+    class: 'opt' + (r.id === value ? ' on' : ''), 'aria-checked': String(r.id === value), onclick: () => { value = r.id; place = r.place || 'both'; drawList(); drawWhere(); }},
   h('span', {class: 'st-radio' + (r.id === value ? ' on' : '')}), h('span', {class: 'st-opt-text'}, h('b', {}, r.title), h('small', {}, r.note)))));
   drawList();
   const admin = pinField();
   const save = h('button', {type: 'submit', class: 'btn accent lg'}, 'Сохранить');
   win(f.title, h('form', {class: 'st-col', autocomplete: 'off', onsubmit: submitter(save, async () => {
-    const res = await act(() => api('POST', `/api/people/${p.id}/role`, {role_id: value, pin: admin.value}));
+    const res = await act(() => api('POST', `/api/people/${p.id}/role`, {role_id: value, place: f.places.length ? place : null, pin: admin.value}));
     if (!res) return;
     toast(res.message);
     closeTo(null);
   })},
   f.roles.length ? list : h('p', {class: 'muted'}, 'Категорий нет — заведите их кнопкой «Категории…».'),
+  f.places.length ? h('div', {class: 'row'}, h('span', {class: 'muted'}, 'Работает'), where) : null,
   h('p', {class: 'muted st-small'}, 'Без категории — начисляется со всех услуг, как обычному мастеру.'),
   h('div', {class: 'form'}, h('label', {}, 'Админский PIN'), admin),
   h('div', {class: 'row'}, h('button', {type: 'button', class: 'btn', onclick: () => rolesEditor(null, () => editRole(p))}, 'Настроить категории…')),
@@ -455,11 +433,36 @@ async function editRate(p) {
   percent.select();
 }
 
-async function togglePartners(p) {
-  const f = await act(() => api('GET', `/api/people/${p.id}/partners`));
+const togglePartners = (p) => toggleRight(p, 'partners', 'Партнёры');
+const toggleOrders = (p) => toggleRight(p, 'orders', 'Наряды с телефона');
+// У каждого своё: видит, записывает машины, ставит задачи
+function pickCalendar(p) {
+  const rows = [[1, 'Видит календарь', 'Записи и задачи на каждый день'], [2, 'Записывает машины', 'Новая запись на свободное время'],
+    [4, 'Ставит задачи', 'Новая задача и отметка «сделано»']];
+  const boxes = rows.map(([bit, t, about]) => {
+    const box = h('input', {type: 'checkbox'});
+    box.checked = !!(p.calendar & bit);
+    return {bit, box, row: h('label', {class: 'opt'}, box, h('span', {}, h('b', {}, t), h('small', {style: 'display:block'}, about)))};
+  });
+  const see = boxes[0].box;
+  // Записывать и не видеть нельзя
+  boxes.forEach((x) => x.box.addEventListener('change', () => {
+    if (x.box === see && !see.checked) boxes.forEach((y) => { y.box.checked = false; });
+    else if (x.box.checked) see.checked = true;
+  }));
+  win(`${p.title} — календарь в телефоне`, [boxes.map((x) => x.row), h('div', {class: 'acts'},
+    h('button', {type: 'button', class: 'btn accent', onclick: async () => {
+      const access = boxes.reduce((sum, x) => sum + (x.box.checked ? x.bit : 0), 0);
+      const res = await act(() => api('POST', `/api/people/${p.id}/calendar`, {access}));
+      if (!res) return;
+      closeModal(); toast(res.message); load();
+    }}, 'Сохранить'))]);
+}
+async function toggleRight(p, name, title) {
+  const f = await act(() => api('GET', `/api/people/${p.id}/${name}`));
   if (!f) return;
-  if (!await ask('Партнёры', f.question, f.ok_text)) return;
-  const res = await act(() => api('POST', `/api/people/${p.id}/partners`, {on: f.on}));
+  if (!await ask(title, f.question, f.ok_text)) return;
+  const res = await act(() => api('POST', `/api/people/${p.id}/${name}`, {on: f.on}));
   if (res) toast(res.message);
   load();
 }
@@ -543,9 +546,9 @@ async function payout() {
     if (!res) return;
     if (res.advance) {
       const values = {amount: amount.value, method, pin: admin.value, comment: comment.value};
-      if (!await ask('Это аванс', res.question, 'Выдать аванс')) { payout(); return; }
+      if (!await ask('Это аванс', res.question, 'Выдать аванс')) return;
       res = await act(() => api('POST', '/api/people/payout', Object.assign({employee_id: st.payoutPick, advance: true}, values)));
-      if (!res) { payout(); return; }
+      if (!res) return;
     }
     toast(res.message);
     payout();
@@ -559,7 +562,7 @@ async function payout() {
     h('label', {}, 'Админский PIN'), admin, h('label', {}, 'Комментарий'), comment),
   h('div', {class: 'st-pay-acts'}, give,
     h('button', {type: 'button', class: 'btn lg', onclick: () => history()}, 'История выплат'),
-    h('button', {type: 'button', class: 'btn lg st-push', onclick: () => closeTo(null)}, 'Закрыть')));
+    h('button', {type: 'button', class: 'btn lg st-push', onclick: closeModal}, 'Закрыть')));
   win('Выдача зарплаты', form, 'wide');
   const current = d.rows.find((r) => r.id === st.payoutPick);
   if (current) choose(current, true);
@@ -580,7 +583,7 @@ async function history() {
       body), d.rows.length ? null : h('p', {class: 'st-none'}, 'Выплат ещё не было')),
     h('div', {class: 'st-pay-acts'},
       h('button', {type: 'button', class: 'btn lg danger', onclick: () => cancelPayout(d)}, 'Отменить выплату'),
-      h('button', {type: 'button', class: 'btn lg st-push', onclick: () => closeTo(payout)}, 'Назад'))], 'wide', payout);
+      h('button', {type: 'button', class: 'btn lg st-push', onclick: closeModal}, 'Назад'))], 'wide', payout);
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -594,12 +597,11 @@ function cancelPayout(d) {
     if (!res) return;
     toast(res.message);
     st.historyPick = null;
-    st.back = null;
     history();
   })},
   h('p', {class: 'full st-info'}, row.question),
   h('label', {}, 'Админский PIN'), admin,
-  h('div', {class: 'full'}, acts('Нет', save, history))), 'mid', history);
+  h('div', {class: 'full'}, acts('Нет', save))), 'mid', history);
   admin.focus();
 }
 
@@ -639,14 +641,17 @@ async function rolesEditor(selectId, back) {
       }))));
     right = h('div', {class: 'st-roles-right'},
       h('b', {class: 'st-roles-cap'}, `«${card.title}»: отметьте услуги, с которых НЕ начислять`),
+      card.places.length ? h('div', {class: 'row'}, h('span', {class: 'muted'}, 'Где работают все в этой категории'),
+        h('div', {class: 'seg', role: 'group', 'aria-label': 'Где работает'}, card.places.map((p) => h('button', {type: 'button',
+          'aria-pressed': String(p.key === card.place), onclick: () => patch({place: p.key})}, p.title)))) : null,
       flag('Может стоять на смене один (без мастера)', 'can_work_alone'),
       flag('Администратор: свой процент с выручки, работу не делит', 'is_admin'),
       h('div', {class: 'st-svc-box'}, groups, card.notes.map((t) => h('p', {class: 'muted st-small'}, t))));
   }
-  win('Категории мастеров', [h('div', {class: 'st-roles'}, left, right),
+  win('Категории сотрудников', [h('div', {class: 'st-roles'}, left, right),
     h('div', {class: 'st-pay-acts'}, h('span', {class: 'muted st-small'}, 'Правки сохраняются сразу и действуют на будущие оплаты.'),
-      h('button', {type: 'button', class: 'btn lg st-push', onclick: () => { closeTo(back); }}, back ? 'Назад' : 'Закрыть'))],
-  'wide', back || load);
+      h('button', {type: 'button', class: 'btn lg st-push', onclick: closeModal}, back ? 'Назад' : 'Закрыть'))],
+  'wide', back);
   if (document.activeElement) document.activeElement.blur();
 }
 const backToRoles = () => rolesEditor(st.role, st.rolesBack);
@@ -658,11 +663,10 @@ function roleTitle(card) {
     const res = card ? await act(() => api('PATCH', `/api/people/roles/${card.id}`, {title: title.value}))
       : await act(() => api('POST', '/api/people/roles', {title: title.value}));
     if (!res) return;
-    st.back = null;
     rolesEditor(card ? card.id : res.id, st.rolesBack);
   })},
   h('label', {}, 'Название'), title,
-  h('div', {class: 'full'}, acts('Отмена', save, backToRoles))), null, backToRoles);
+  h('div', {class: 'full'}, acts('Отмена', save))), null, backToRoles);
   title.select();
 }
 
@@ -684,9 +688,6 @@ function drawHeader() {
 
 (async function start() {
   setupModal();
-  $('modalClose').addEventListener('click', closedByHand);
-  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closedByHand(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closedByHand(); });
   if (!TOKEN) { toast('Откройте новый вид из программы', true); return; }
   const board = await act(() => api('GET', '/api/board'));
   if (board) {
@@ -702,7 +703,6 @@ function drawHeader() {
   if (open === 'shift') $('shiftBtn').click();
   else if (open === 'count') { const f = await act(() => api('GET', '/api/people/shift/close')); if (f) countCash(f); }
   else if (open === 'salary') shiftSalary();
-  else if (open === 'wash') washPosts();
   else if (open === 'payout') { st.payoutPick = st.selected; payout(); }
   else if (open === 'history') history();
   else if (open === 'remove' && p) removePerson(p);
@@ -710,8 +710,8 @@ function drawHeader() {
   else if (open === 'roles') rolesEditor(null, null);
   else if (open === 'statement') $('statementBtn').click();
   else if (open === 'show') $('salaryForm').requestSubmit();
-  else if (open === 'admin') { $('newAdmin').checked = true; adminToggled(); }
-  else if (p && open) ({pin: phonePin, name: editName, role: editRole, partners: togglePartners, rate: editRate})[open](p);
+  else if (open === 'admin') { st.place = 'admin'; drawNew(); }
+  else if (p && open) ({pin: phonePin, name: editName, role: editRole, partners: togglePartners, orders: toggleOrders, rate: editRate})[open](p);
   // Кто вышел, кто ушёл, «работает Nч» — обновляется само, пока на экран смотрят
   setInterval(() => { if ($('modal').hidden && !document.hidden) load(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('modal').hidden) load(); });

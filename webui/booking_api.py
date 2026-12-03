@@ -123,6 +123,8 @@ def day(direction='tire', day_text=None):
                                        appointments=[(a, column) for a, column in placed], db=db,
                                        key_of=booking.key_of)
             result['wash_posts'] = directions.wash_booking_posts(db)
+            from services import vehicle_classes
+            result['wash_classes'] = vehicle_classes.options(db, directions.WASH)
         return result
     finally:
         db.close()
@@ -181,7 +183,7 @@ def _online(booking, db, day):
 
 def lookup(plate, direction='tire'):
     """Номер машины → клиент, телефон, колёса, класс (форма записи подтягивает сама)."""
-    from services import ClientService
+    from services import ClientService, vehicle_classes
     db = _db()
     try:
         plate = normalize_plate(plate or '')
@@ -193,7 +195,7 @@ def lookup(plate, direction='tire'):
         client = car.client
         result = {'plate': plate, 'found': True,
                   'wheels': {True: 'assembled', False: 'tires'}.get(car.wheels_assembled),
-                  'wash_class': car.wash_class or None}
+                  'wash_class': vehicle_classes.wash_class(db, car.wash_class)}
         if client is None:
             result['text'] = 'Машина есть, владелец не указан'
         else:
@@ -253,7 +255,8 @@ def save(direction, body, key=None):
         wash_class = None
         if booking.direction == 'wash':
             wash_class = body.get('wash_class')
-            if wash_class not in directions.WASH_CLASSES:
+            from services import vehicle_classes
+            if wash_class not in vehicle_classes.keys(db, directions.WASH):
                 raise ApiError('Выберите класс машины для мойки')
             wheels = None
         minutes = _duration(db, booking, body.get('wheels'))
@@ -323,7 +326,8 @@ def details(key, direction='tire'):
         car = ClientService(db).get_car(appointment.license_plate) if appointment.license_plate else None
         if (appointment.direction or 'tire') == 'wash':
             known = appointment.wash_class or (car.wash_class if car is not None else None)
-            rows.append(('Класс', directions.class_title(known) if known else 'не выяснили'))
+            from services import vehicle_classes
+            rows.append(('Класс', vehicle_classes.title(db, known, directions.WASH) if known else 'не выяснили'))
         else:
             rows.append(('Колёса', WHEELS[car.wheels_assembled if car is not None else None]))
         rows += [('Состояние', appointment.status_title), ('Откуда', appointment.source_title)]

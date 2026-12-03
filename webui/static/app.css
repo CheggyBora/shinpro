@@ -193,8 +193,6 @@ select.field{padding:0 8px}
 .qk-qty{display:grid;grid-template-columns:repeat(4,48px) minmax(80px,1fr);gap:4px}
 .qk-qty button{height:40px;font-size:16px;font-weight:700}
 .qk-qty .qk-other{height:40px;min-width:0}
-.qk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.qk-row .qk-t{font-size:12px;color:var(--muted);margin-right:2px}
 
 /* Окно поверх страницы: карточка клиента, «Всё по машине» (02.12.2026) */
 html.embed,html.embed body{background:transparent !important}
@@ -202,3 +200,11 @@ html.embed .page{display:none !important}
 .frame-back{position:fixed;inset:0;z-index:60;background:transparent}
 .frame-back.loading{background:var(--overlay)}
 .frame-win{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
+
+/* «Посты — сегодня» (posts.js): «График постов» */
+.pw-title{margin:6px 0 0;font-size:14px}
+.pw-posts{display:flex;flex-direction:column;gap:6px}
+.pw-post{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:var(--r);padding:8px 8px 8px 12px}
+.pw-post b{flex:none;white-space:nowrap}
+.pw-text{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.pw-post .btn{flex:none}

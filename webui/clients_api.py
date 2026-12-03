@@ -15,7 +15,6 @@ from services import ClientService
 from utils import as_naive, format_phone, normalize_plate
 from webui.api import ApiError, _db
 
-VEHICLE_TYPES = {'car': 'Легковой', 'suv': 'Джип/Кроссовер/Пикап', 'truck': 'Категория С (коммерческий)'}
 WHEELS = {True: 'В сборе (на дисках)', False: 'Без дисков (только шины)', None: 'Не выяснено'}
 WHEEL_KEYS = {'assembled': True, 'tires': False, 'unknown': None}
 DIAMETERS = [f'R{n}' for n in range(13, 25)]
@@ -97,9 +96,14 @@ def card(client_id):
         except Exception:
             db.rollback()
             group = None
+        from services import vehicle_classes
+
+        def car_class(car):
+            return vehicle_classes.pair(db, car.vehicle_type, None, car.wash_class)[0]
+
         cars = [{'plate': car.license_plate,
-                 'type': car.vehicle_type if car.vehicle_type in VEHICLE_TYPES else 'car',
-                 'type_title': VEHICLE_TYPES.get(car.vehicle_type, car.vehicle_type or '—'),
+                 'type': car_class(car),
+                 'type_title': vehicle_classes.title(db, car_class(car)) if car.vehicle_type else '—',
                  'diameter': car.wheel_diameter or '',
                  'wheels': {True: 'assembled', False: 'tires'}.get(car.wheels_assembled, 'unknown'),
                  'wheels_title': WHEELS.get(car.wheels_assembled, WHEELS[None])}
@@ -122,7 +126,7 @@ def card(client_id):
                 'summary': f"Визитов: {summary['visits']}  ·  На сумму: {_rub(summary['total_spent'])}"
                            f"  ·  Последний визит: {last}",
                 'cars': cars, 'recommendations': recommendations, 'visits': visits,
-                'types': [[k, v] for k, v in VEHICLE_TYPES.items()], 'diameters': DIAMETERS}
+                'types': vehicle_classes.options(db), 'diameters': DIAMETERS}
     finally:
         db.close()
 
@@ -230,6 +234,8 @@ def update_car(client_id, body):
         car = _own_car(db, client_id, body.get('plate'))
         vehicle = body.get('vehicle_type')
         wheels = body.get('wheels')
+        from services import vehicle_classes
+        keys = vehicle_classes.keys(db)
         if wheels not in WHEEL_KEYS:
             raise ApiError('Колёса: выберите из списка')
         diameter = body.get('diameter') or None
@@ -237,9 +243,13 @@ def update_car(client_id, body):
             raise ApiError('Диаметр: выберите из списка')
         try:
             car = ClientService(db).update_car(
-                car.license_plate, vehicle_type=vehicle if vehicle in VEHICLE_TYPES else 'car',
+                car.license_plate, vehicle_type=vehicle if vehicle in keys else vehicle_classes.tire_class(db, vehicle),
                 wheel_diameter=diameter, wheels_assembled=WHEEL_KEYS[wheels],
                 new_plate=body.get('new_plate') or '')
+            # Общие классы: класс машины один — и для мойки тоже
+            if vehicle_classes.is_common(db) and car.wash_class != car.vehicle_type:
+                car.wash_class = car.vehicle_type
+                db.commit()
         except ValueError as e:
             db.rollback()
             raise ApiError(str(e))

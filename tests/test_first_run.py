@@ -127,6 +127,32 @@ except updater.UpdateError as e:
 updater.cleanup()
 check('уборка ничего не трогает', True)
 
+print('\n=== «Проверить обновления» (03.12.2026) ===')
+check('сама спрашивает раз в день', updater.CHECK_EVERY_SECONDS == 24 * 3600)
+from webui.api import ApiError
+_real = (updater.is_frozen, updater.own_sha, SyncService.get_key, SyncService._call)
+updater.is_frozen, updater.own_sha = (lambda: True), (lambda: 'old')
+SyncService.get_key = lambda self: ''
+try:
+    server.update_state(True)
+    check('нет связи с сервером — понятный отказ', False)
+except ApiError as e:
+    check('нет связи с сервером — понятный отказ', 'не подключена' in str(e), str(e))
+SyncService.get_key = lambda self: 'k'
+_answer = {'sha256': 'a' * 64, 'version': 202612030048, 'uploaded_at': '2026-12-03T00:50:00', 'note': 'x'}
+SyncService._call = lambda self, method, path, payload=None, raw=False: dict(_answer)
+first = server.update_state(True)['update']
+check('кнопка нашла новую версию', first and '03.12' in first['title'], str(first))
+_answer['sha256'] = 'b' * 64
+second = server.update_state(True)['update']
+check('вторая версия того же дня — другой id: «Позже» её не прячет',
+      first['title'] == second['title'] and first['id'] != second['id'], f'{first} {second}')
+_answer['sha256'] = 'old'
+check('стоит последняя — обновлять нечего', server.update_state(True)['update'] is None)
+updater.is_frozen, updater.own_sha, SyncService.get_key, SyncService._call = _real
+js = open(os.path.join(_setup.PROJECT_DIR, 'webui', 'static', 'settings.js'), encoding='utf-8').read()
+check('кнопка есть в «Связь с сервером»', "'Проверить обновления'" in js and 'updateCard()' in js)
+
 print('\n=== Входы по звонку за месяц ===')
 from webui import settings_api
 settings.set('call_usage', json.dumps({'month': 'ноябрь', 'count': 37, 'sum': 7.4}, ensure_ascii=False))

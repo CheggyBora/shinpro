@@ -415,4 +415,43 @@ with TestClient(app) as http:
     posts = http.get(f'/sync/posts?day={day}', headers=KEY).json()
     check('/sync/posts — посты шиномонтажа', posts.get(day) == 1, str(posts))
 
+    print()
+    print('=== Свои классы машин точки (03.12.2026) ===')
+    info = http.get('/public/info' + q).json()
+    check('старая программа классы не прислала — из коробки',
+          [c['title'] for c in info['wash_classes']] == ['Седан', 'Кроссовер', 'Джип', 'Минивэн'], str(info.get('wash_classes')))
+    sent = http.post('/sync/push', headers=KEY, json={'settings': {
+        'wash_classes': '[{"key": "sedan", "title": "Легковая"}, {"key": "c12ab", "title": "Мотоцикл"}]'}})
+    check('обмен принял', sent.status_code == 200, sent.text)
+    info = http.get('/public/info' + q).json()
+    check('клиент видит классы точки', info['wash_classes'] == [
+        {'key': 'sedan', 'title': 'Легковая'}, {'key': 'c12ab', 'title': 'Мотоцикл'}], str(info['wash_classes']))
+    own = http.post('/booking' + q, headers=auth, json={
+        'at': iso(at(11, day=LATER + timedelta(days=1))), 'license_plate': 'Н700НН77', 'direction': 'wash', 'wash_class': 'c12ab'})
+    check('запись со своим классом', own.status_code == 200 and own.json()['wash_class_title'] == 'Мотоцикл', own.text)
+    gone = http.post('/booking' + q, headers=auth, json={
+        'at': iso(at(10, day=LATER)), 'license_plate': 'А100АА77', 'direction': 'wash', 'wash_class': 'jeep'})
+    check('класса у точки больше нет — отказ', gone.status_code == 400, gone.text)
+    mine = {i['id']: i for i in http.get('/booking/my', headers=auth).json()}
+    check('старая запись — со своим названием', mine[wash_id]['wash_class_title'] == 'Кроссовер', str(mine.get(wash_id)))
+    setting('wash_classes', 'ерунда')
+    check('испорченная настройка — классы из коробки', len(http.get('/public/info' + q).json()['wash_classes']) == 4)
+
+    print()
+    print('=== Цех закрыл пост (03.12.2026) ===')
+    far = LATER + timedelta(days=2)
+
+    def posts(direction, day):
+        return http.get(f'/sync/appointments?day={day.isoformat()}&direction={direction}', headers=KEY).json()['posts']
+    check('закрытых нет — сколько в настройках', posts('wash', far) == 2 and posts('tire', far) == 1)
+    http.post('/sync/push', headers=KEY, json={'settings': {
+        'posts_limits': '{"wash": {"%s": 1, "*": 0}, "tire": {"%s": 5}}' % (far.isoformat(), far.isoformat())}})
+    check('закрыли пост мойки — под запись один', posts('wash', far) == 1)
+    check('и дальше, пока не откроют', posts('wash', far + timedelta(days=1)) == 0)
+    check('больше, чем под запись, не становится', posts('tire', far) == 1)
+    none, _ = slots_of(http.get('/public/days' + q + '&direction=wash&wash_class=sedan').json(), far + timedelta(days=1))
+    check('все посты закрыты — окон нет', none == [], str(none))
+    http.post('/sync/push', headers=KEY, json={'settings': {'posts_limits': ''}})
+    check('открыли — как было', posts('wash', far) == 2)
+
 finish()

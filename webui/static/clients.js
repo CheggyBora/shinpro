@@ -10,16 +10,13 @@ const cl = {mode: PARAMS.get('mode') || localGet('mode') || 'tire', enabled: ['t
   card: null, cardId: null, car: null};
 
 // --- Окна ----------------------------------------------------------------------
-function box(title, body, wide) {
+function box(title, body, wide, over) {
   document.querySelector('#modal .modal').classList.toggle('cl-wide', Boolean(wide));
-  openModal(title, body);
+  openModal(title, body, null, over);
   // Фокус на поле ввода — да; на кнопке — нет: обводка выглядит как «выделенная»
   if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
 }
-function ask(title, text, okText, danger) {
-  document.querySelector('#modal .modal').classList.remove('cl-wide');
-  return confirmModal(title, text, okText, danger);
-}
+const ask = confirmModal;
 function info(title, text) {
   box(title, [h('p', {style: 'margin:0 0 6px'}, text),
     h('div', {class: 'cl-mfoot'}, h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Понятно'))]);
@@ -36,10 +33,10 @@ function askText(title, label, opts) {
       opts.text ? h('p', {class: 'cl-note full'}, opts.text) : null,
       h('label', {}, label), input,
       h('div', {class: 'acts2 full', style: 'margin-top:6px'},
-        h('button', {type: 'button', class: 'btn lg', onclick: () => finish(null)}, 'Отмена'),
+        h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'),
         h('button', {type: 'submit', class: 'btn accent lg'}, opts.ok || 'Готово'))));
     input.focus();
-    const watch = setInterval(() => { if ($('modal').hidden) { clearInterval(watch); finish(null); } }, 200);
+    onGone(() => { if (!done) { done = true; resolve(null); } });
   });
 }
 
@@ -359,10 +356,10 @@ async function refundOrder(id) {
     if (!reason.value.trim()) { toast('Укажите причину возврата', true); reason.focus(); return; }
     const what = kind === 'reversal' ? 'Сторно' : 'Возврат денег клиенту';
     const yes = await ask('Подтверждение', `${what} на сумму ${fmt(amount())} по наряду №${f.id}? Действие будет записано в журнал.`, 'Провести', true);
-    if (!yes) { box(title, form); return; }   // передумали — форма как была
+    if (!yes) return;
     const res = await act(() => api('POST', `/api/history/${f.id}/refund`,
       {items, reason: reason.value, kind, cash: cash ? cash.value : null}));
-    if (!res) { box(title, form); return; }
+    if (!res) return;
     info('Готово', res.message);
     loadHistory();
   }},
@@ -410,9 +407,11 @@ async function deleteOrder(id) {
       h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'),
       h('button', {type: 'button', class: 'btn lg danger', onclick: async () => {
         const done = await act(() => api('POST', `/api/history/${id}/delete`, {reason: reason.value, confirmed: true}));
+        if (!done) return;
         closeModal();
-        if (done) { toast(done.message); loadHistory(); }
-      }}, 'Удалить'))]);
+        toast(done.message);
+        loadHistory();
+      }}, 'Удалить'))], false, true);
 }
 
 $('hRefund').addEventListener('click', () => { const id = selectedOrder(); if (id) refundOrder(id); });

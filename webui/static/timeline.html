@@ -21,6 +21,7 @@
       <button class="btn" type="button" id="todayBtn">Сегодня</button>
     </div>
     <div class="right">
+      <button class="btn" type="button" id="postsBtn" title="Заболел мастер, ремонт — машины на этот пост не ставим">Закрыть пост…</button>
       <button class="btn" type="button" id="themeBtn">День</button>
     </div>
   </header>
@@ -28,8 +29,15 @@
   <div class="card tl-board" id="board"></div>
   <p class="tl-legend muted">Слева полоска: синяя — шиномонтаж, бирюзовая — мойка · сплошная рамка — делают · пунктир — ждёт или запись · бледная — готово · нажмите на машину — откроется её наряд</p>
 </div>
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon" type="button" id="modalClose" aria-label="Закрыть">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="common.js"></script>
+<script src="posts.js"></script>
 <script src="graph.js"></script>
 <script src="timeline.js"></script>
 </body>

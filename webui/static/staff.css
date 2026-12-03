@@ -17,14 +17,15 @@ body{overflow:hidden}
 .st-shift{flex-direction:row;align-items:center;gap:12px}
 .st-shift h1{margin:0;font-size:18px;font-weight:800;white-space:nowrap}
 .st-status{min-width:0;padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px;border:1px solid transparent;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  line-height:1.3}
 .st-status.on{background:var(--ok-bg);color:var(--ok-text);border-color:var(--ok-bg)}
 .st-status.off{background:var(--bad-bg);color:var(--bad-text);border-color:var(--bad-line)}
+.st-shift .btn{flex:none}
 .st-shift-btn{margin-left:auto;min-width:150px}
 
 /* Кто на смене */
 .st-work{flex-wrap:nowrap}
-.st-work label,.st-new-row > label:not(.st-check),.st-admin label,.st-dates label{font-size:13px;color:var(--muted);white-space:nowrap}
+.st-work label,.st-new-row label,.st-dates label{font-size:13px;color:var(--muted);white-space:nowrap}
 .st-num{width:96px}
 .st-main .field:disabled{opacity:.55;cursor:default}
 .st-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:var(--h-sm)}
@@ -34,9 +35,10 @@ body{overflow:hidden}
 .st-new{display:flex;flex-direction:column;gap:10px}
 .st-new-row{flex-wrap:nowrap}
 .st-name{min-width:120px}
-.st-role{width:190px;min-width:0}
+.st-role{width:160px;min-width:0}
 .st-pct{width:76px}
-.st-admin{flex:1 1 auto;min-width:0;flex-wrap:nowrap}
+.st-new-row > .row{flex-wrap:nowrap;flex:none}
+.st-group td{padding-top:4px;padding-bottom:4px;height:auto;font-size:13px;font-weight:600;color:var(--muted);background:var(--track);cursor:default}
 .st-hint{font-size:12px;color:var(--muted);min-width:0;line-height:1.25}
 .st-push{margin-left:auto}
 .st-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;color:var(--ink);white-space:nowrap}
@@ -70,7 +72,6 @@ body{overflow:hidden}
 /* Окна */
 .modal.st-mid{width:min(600px,100%);max-height:min(820px,92vh)}
 .modal.st-wide{width:min(900px,100%);max-height:min(760px,92vh)}
-.modal.st-posts-win{width:min(700px,100%);max-height:min(820px,92vh)}
 .st-acts{margin-top:6px}
 .st-col{display:flex;flex-direction:column;gap:10px;min-height:0}
 .st-info{margin:0;overflow-wrap:anywhere}
@@ -103,14 +104,6 @@ body{overflow:hidden}
 .st-radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:2px}
 .st-radio.on{border:5px solid var(--accent)}
 
-/* Посты мойки */
-.st-posts{display:flex;flex-direction:column;gap:6px}
-.st-post{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:var(--r);padding:8px 10px 8px 12px}
-.st-post-no{width:60px;flex:none;white-space:nowrap}
-.st-post-text{flex:1;min-width:0;overflow-wrap:anywhere}
-.st-post-acts{display:flex;align-items:center;gap:6px;flex:none}
-.st-reason{width:120px}
-
 /* Выдача и история */
 .st-pay-list{flex:0 1 auto;min-height:120px;max-height:300px}
 .st-pay-form{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:10px 14px;align-items:center}
@@ -138,3 +131,11 @@ body{overflow:hidden}
   .st-left{gap:10px}
   .st-card{padding:10px 14px;gap:8px}
 }
+
+/* Открытие смены: посты и их часы на сегодня */
+.sh-posts{display:flex;flex-direction:column;gap:6px}
+.sh-post{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.sh-post label{display:inline-flex;align-items:center;gap:8px;min-width:92px;font-weight:600;color:var(--ink);cursor:pointer}
+.sh-post label input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.sh-h{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.sh-post.off{opacity:.55}

@@ -140,7 +140,7 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Ярлык не проверен: {e}")
 
-    # Новая версия программы — проверка раз в 3 часа (30.11.2026)
+    # Новая версия программы — проверка раз в день (03.12.2026)
     try:
         from services import updater
         updater.start_background()

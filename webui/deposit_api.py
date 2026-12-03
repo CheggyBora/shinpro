@@ -197,8 +197,13 @@ def _open_order(db, order_id):
 
 
 def order_customers(order_id):
-    """Кого можно выбрать заказчиком в наряде: заказчики направлений наряда."""
+    """
+    Кого можно выбрать заказчиком в наряде: сначала заказчики направлений
+    наряда, ниже — остальные контрагенты: выбрали — стал заказчиком
+    (решение владельца 03.12.2026).
+    """
     from services import directions
+    from services.calendar_service import CalendarService
     from services.deposit_service import DepositService
 
     def work(db):
@@ -210,17 +215,49 @@ def order_customers(order_id):
         have = set(directions.parse(order.directions)) | {'shop'}
         balances = service.balances()
         rows = [_row(service, p, balances) for p in service.customers(have)]
-        return {'rows': rows, 'current': order.counterparty_uid}
+        others = [{'uid': p.uid, 'name': p.name, 'kind': p.kind or '',
+                   'direction_title': DIRECTION_TITLES.get(p.direction or 'tire', '')}
+                  for p in CalendarService(db).counterparties() if not p.is_customer and (p.direction or 'tire') in have]
+        return {'rows': rows, 'others': others, 'current': order.counterparty_uid}
     return _run(work)
 
 
-def set_customer(order_id, uid):
+def _as_customer(db, order, uid, name):
+    """Контрагент становится заказчиком; вписали название — находим или заводим."""
+    from models import Counterparty
+    from services import directions, tariff
+    from services.calendar_service import CalendarService, TaskError
+    if not tariff.allowed(db, 'customers'):
+        raise ApiError(tariff.lock_text(db, 'customers'))
+    calendar = CalendarService(db)
+    dirs = list(directions.parse(order.directions)) or ['tire']
+    party = calendar.counterparty(uid) if uid else None
+    name = ' '.join(str(name or '').split())[:200]
+    if party is None and name:
+        party = next((p for p in db.query(Counterparty).filter(Counterparty.deleted.is_(False))
+                      if (p.name or '').strip().lower() == name.lower() and (p.direction or 'tire') in dirs + ['shop']), None)
+    try:
+        if party is None:
+            if not name:
+                raise ApiError('Впишите название заказчика')
+            party = calendar.save_counterparty(None, name=name, direction=dirs[0], is_executor=False, is_customer=True)
+        elif not party.is_customer:
+            calendar.save_counterparty(party, name=party.name, is_customer=True)
+    except TaskError as e:
+        raise ApiError(str(e))
+    return party.uid
+
+
+def set_customer(order_id, uid, name=None):
     from services.deposit_service import DepositService
 
     def work(db):
         from webui.api import _order_json
         order = _open_order(db, order_id)
-        DepositService(db).set_order_customer(order, uid or None)
+        if uid or name:
+            DepositService(db).set_order_customer(order, _as_customer(db, order, uid, name))
+        else:
+            DepositService(db).set_order_customer(order, None)
         db.refresh(order)
         return _order_json(db, order)
     return _run(work)
@@ -246,7 +283,7 @@ ROUTES = [
     ('POST', ('api', 'deposit', 'withdraw'), lambda p, b, q: withdraw(b)),
     ('GET', ('api', 'deposit', 'act'), lambda p, b, q: act(q.get('uid'), q.get('from'), q.get('to'))),
     ('GET', ('api', 'order', '{id}', 'customers'), lambda p, b, q: order_customers(p[2])),
-    ('POST', ('api', 'order', '{id}', 'customer'), lambda p, b, q: set_customer(p[2], b.get('uid'))),
+    ('POST', ('api', 'order', '{id}', 'customer'), lambda p, b, q: set_customer(p[2], b.get('uid'), b.get('name'))),
     ('POST', ('api', 'order', '{id}', 'custom'), lambda p, b, q: add_custom(p[2], b)),
 ]
 PAGES = {'/deposit_act': 'deposit_act.html'}

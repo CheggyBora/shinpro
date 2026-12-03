@@ -4,39 +4,29 @@
 'use strict';
 
 const cs = {enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', shift: Number(PARAMS.get('shift')) || null, data: null,
-  selected: null, back: null, allJobs: false, checked: new Set(), jobs: null};
+  selected: null, allJobs: false, checked: new Set(), jobs: null};
 
 // --- Окна: обычное, пошире и широкое; «назад» для вложенных окон ------------
 function win(title, body, size, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('cs-mid', size === 'mid');
   box.classList.toggle('cs-wide', size === 'wide');
-  cs.back = back || null;
-  openModal(title, body);
+  openModal(title, body, back);
 }
 // Вопрос «да / нет» — обычным окном; закрыли — вызывающий решает сам, куда вернуться
 function ask(title, text, okText, danger) {
   const box = $('modal').querySelector('.modal');
   box.classList.remove('cs-mid', 'cs-wide');
-  cs.back = null;
   return confirmModal(title, text, okText, danger);
 }
-// Закрыли крестиком, Esc или щелчком мимо: вложенное окно — назад к списку,
-// остальные — свежая касса (оплата партнёру могла провести РКО)
-function closedByHand() {
-  setTimeout(() => {
-    if (!$('modal').hidden) return;
-    const back = cs.back;
-    cs.back = null;
-    if (back) back(); else loadCash();
-  }, 0);
-}
-function closeTo(back) { cs.back = null; closeModal(); if (back) back(); else loadCash(); }
-// Пришли из наряда («+ Работа у партнёра», щелчок по строке партнёра) —
-// закрыли окно или оформили — обратно в этот наряд
+// Закрыли последнее окно — показать свежее
+wins.closed = () => loadCash();
+// Сделали дело: закрыть — и к окну back, а без него к самой странице
+function closeTo(back) { closeModal(); if (back) back(); else loadCash(); }
+// Открыли окном поверх другой страницы («+ Работа у партнёра» в наряде, работа в
+// календаре) — закрыли и вернулись туда; здесь, в «Кассе», — к списку работ
 const fromOrder = Number(PARAMS.get('order')) || null;
-const backToOrder = () => { location.href = `/orders#token=${encodeURIComponent(TOKEN)}&order=${fromOrder}`; };
-const afterJob = () => (fromOrder ? backToOrder() : partners());
+const afterJob = EMBED ? null : () => partners();
 
 // --- Касса за смену ------------------------------------------------------------
 async function loadCash() {
@@ -168,7 +158,7 @@ async function partners() {
       h('button', {type: 'button', class: 'btn accent', onclick: payChecked}, 'Оплатить отмеченные…'),
       h('button', {type: 'button', class: 'btn', onclick: newJob}, '+ Работа у партнёра'),
       h('span', {class: 'muted cs-small'}, 'Отметьте одну или несколько галочкой; двойной щелчок — карточка'),
-      h('button', {type: 'button', class: 'btn cs-right', onclick: () => closeTo(null)}, 'Закрыть'))], 'wide');
+      h('button', {type: 'button', class: 'btn cs-right', onclick: closeModal}, 'Закрыть'))], 'wide');
   if (document.activeElement) document.activeElement.blur();
 }
 $('partnersBtn').addEventListener('click', () => { cs.checked.clear(); partners(); });
@@ -200,13 +190,12 @@ async function payDialog(ids, back, onPaid) {
     save.disabled = false;
     if (!res) return;
     toast(res.message);
-    cs.back = null;
     loadCash();
     onPaid();
   }},
   h('p', {class: 'cs-what-pay'}, info.what), h('p', {class: 'cs-total'}, info.total), options,
   h('div', {class: 'form'}, h('label', {}, 'Пометка'), note),
-  h('div', {class: 'acts2 cs-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(back)}, 'Отмена'), save)),
+  h('div', {class: 'acts2 cs-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'), save)),
   'mid', back);
   note.focus();
 }
@@ -230,7 +219,7 @@ async function jobCard(id) {
     if (a.do === 'pay') return payDialog([id], () => jobCard(id), () => jobCard(id));
     if (a.do === 'refuse') {
       if (await ask('Отказ', 'Партнёр не возьмётся? Работа закроется, строка уйдёт из неоплаченного наряда.', 'Отказ партнёра', true)) return run('refuse');
-      return jobCard(id);
+      return null;
     }
   };
   win(`Работа ${t.num}`, [
@@ -243,7 +232,7 @@ async function jobCard(id) {
     h('div', {class: 'cs-jacts'},
       t.actions.map((a) => h('button', {type: 'button', class: 'btn' + (a.main ? ' accent' : '') + (a.do === 'refuse' ? ' danger' : ''),
         onclick: () => doAction(a)}, a.title)),
-      h('button', {type: 'button', class: 'btn cs-right', onclick: () => closeTo(afterJob)}, 'Закрыть'))], 'mid', afterJob);
+      h('button', {type: 'button', class: 'btn cs-right', onclick: closeModal}, 'Закрыть'))], 'mid', afterJob);
 }
 
 // --- + Работа у партнёра ----------------------------------------------------------
@@ -252,7 +241,7 @@ async function newJob() {
   if (!f) return;
   if (!f.parties.length) {
     win('Работа у партнёра', [h('p', {style: 'margin:0'}, f.message),
-      h('div', {class: 'acts2 cs-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(afterJob)}, 'Закрыть'))],
+      h('div', {class: 'acts2 cs-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'))],
     null, afterJob);
     return;
   }
@@ -328,8 +317,7 @@ async function newJob() {
     save.disabled = false;
     if (!res) return;
     toast(res.message);
-    cs.back = null;
-    afterJob();
+    closeTo(afterJob);
   }},
   h('label', {}, 'Вид'), kindRow,
   h('label', {}, 'Партнёр'), party,
@@ -347,7 +335,7 @@ async function newJob() {
   h('label', {}, 'Кому'), toRow,
   peopleLabel, peopleRow,
   howLabel, howRow, howHint,
-  h('div', {class: 'acts2 full cs-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(afterJob)}, 'Отмена'), save));
+  h('div', {class: 'acts2 full cs-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'), save));
   win('Работа у партнёра', form, 'mid', afterJob);
   party.focus();
 }
@@ -360,9 +348,6 @@ function drawHeader() {
 
 (async function start() {
   setupModal();
-  $('modalClose').addEventListener('click', closedByHand);
-  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closedByHand(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closedByHand(); });
   if (!TOKEN) { toast('Откройте новый вид из программы', true); return; }
   const board = await act(() => api('GET', '/api/board'));
   if (board) {
@@ -377,8 +362,8 @@ function drawHeader() {
   else if (open === 'in' || open === 'out') newOrder(open);
   else if (open === 'partners') partners();
   else if (open === 'all') { cs.allJobs = true; partners(); }
-  else if (open === 'job') newJob();
-  else if (open && open.startsWith('card-')) jobCard(Number(open.slice(5)));
+  else if (open === 'job') embedOpen(newJob());
+  else if (open && open.startsWith('card-')) embedOpen(jobCard(Number(open.slice(5))));
   else if (open && open.startsWith('pay-')) payDialog(open.slice(4).split(','), partners, partners);
   else if (open && open.startsWith('rev-')) reverseOrder(Number(open.slice(4)));
   // Оплаты нарядов идут весь день — касса обновляется сама, пока на неё смотрят

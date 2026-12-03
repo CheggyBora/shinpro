@@ -422,6 +422,9 @@ class CalendarService:
                 setattr(counterparty, key, value.strip() if isinstance(value, str) else value)
         counterparty.updated_at = _later(counterparty.updated_at)
         self.db.commit()
+        if 'discount_percent' in fields:
+            from services.deposit_service import DepositService
+            DepositService(self.db).refresh_discount(counterparty)
         self._changed()
         return counterparty
 

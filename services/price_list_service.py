@@ -27,13 +27,11 @@ class PriceError(ValueError):
     """Понятная владельцу причина, почему позицию не сохранить."""
 
 
-def radii_of(vehicle_type):
+def radii_of(vehicle_type, db=None):
+    if db is not None:
+        from services import vehicle_classes
+        return TRUCK_RADII if vehicle_classes.is_truck(db, vehicle_type) else RADII
     return TRUCK_RADII if vehicle_type == 'truck' else RADII
-
-
-def _order(row):
-    return [key for key, _title in TYPES].index(row.vehicle_type) \
-        if row.vehicle_type in dict(TYPES) else -1
 
 
 class PriceListService:
@@ -44,6 +42,17 @@ class PriceListService:
     # Чтение
     # ------------------------------------------------------------------
 
+    def _sorted(self, rows):
+        from services import vehicle_classes
+        keys = ['all'] + vehicle_classes.keys(self.db)
+        return sorted(rows, key=lambda r: (keys.index(r.vehicle_type) if r.vehicle_type in keys else len(keys), r.id))
+
+    def shown(self, rows):
+        """Строки действующих классов: строки другого режима классов в «Свойствах» не показываем."""
+        from services import vehicle_classes
+        keys = set(vehicle_classes.keys(self.db)) | {'all'}
+        return [r for r in rows if r.vehicle_type in keys]
+
     def rows(self, name, direction=None, active=True):
         query = self.db.query(Service).filter(Service.name == name, Service.is_deleted.isnot(True))
         if direction:
@@ -51,7 +60,7 @@ class PriceListService:
         if active is not None:
             query = query.filter(Service.is_active.isnot(False) if active
                                  else Service.is_active.is_(False))
-        return sorted(query.all(), key=_order)
+        return self._sorted(query.all())
 
     def groups(self, direction=None):
         """[(направление, имя, [строки по типам])] — по одной на позицию."""
@@ -61,7 +70,7 @@ class PriceListService:
         found = {}
         for row in query.order_by(Service.name).all():
             found.setdefault((row.direction or directions.TIRE, row.name), []).append(row)
-        return [(key[0], key[1], sorted(rows, key=_order)) for key, rows in found.items()]
+        return [(key[0], key[1], self._sorted(rows)) for key, rows in found.items()]
 
     def hidden(self, direction=directions.TIRE):
         """Скрытые позиции — те, у которых не осталось ни одной видимой строки."""
@@ -99,10 +108,10 @@ class PriceListService:
         """
         Новая услуга.
 
-        prices — {тип машины: {радиус: цена}}. Не заполнили джип или
-        категорию С — у них цены как у легкового. Если ни одной своей цены
-        у джипа и категории С нет, строка одна — «для любых машин»: так
-        заведены почти все допы, и плодить три одинаковые незачем.
+        prices — {класс машины: {радиус: цена}}. Первый класс — основной: у
+        кого цен не заполнили, у того они как у него. Если своих цен нет ни у
+        кого, кроме основного, строка одна — «для любых машин»: так заведены
+        почти все допы, и плодить одинаковые незачем.
         """
         name = self._check_name(name, direction)
         common = dict(direction=direction, is_active=True, is_extra=bool(is_extra),
@@ -132,12 +141,15 @@ class PriceListService:
             return [row]
 
         prices = prices or {}
-        car = {int(r): float(v) for r, v in (prices.get('car') or {}).items() if v is not None}
+        from services import vehicle_classes
+        kinds = vehicle_classes.classes(self.db)
+        main = kinds[0]
+        car = {int(r): float(v) for r, v in (prices.get(main['key']) or {}).items() if v is not None}
         if not any(car.values()):
-            raise PriceError('Впишите цены для легкового хотя бы на один радиус')
-        own = {kind: {int(r): float(v) for r, v in (prices.get(kind) or {}).items()
-                      if v is not None}
-               for kind in ('suv', 'truck')}
+            raise PriceError(f'Впишите цены для класса «{main["title"]}» хотя бы на один радиус')
+        own = {kind['key']: {int(r): float(v) for r, v in (prices.get(kind['key']) or {}).items()
+                             if v is not None}
+               for kind in kinds[1:]}
 
         def row_for(vehicle_type, values):
             row = Service(name=name, vehicle_type=vehicle_type, **common)
@@ -145,11 +157,10 @@ class PriceListService:
                 setattr(row, f'price_r{radius}', values.get(radius, car.get(radius, 0.0)))
             return row
 
-        if not any(own['suv'].values()) and not any(own['truck'].values()):
+        if not any(any(values.values()) for values in own.values()):
             rows = [row_for('all', car)]
         else:
-            rows = [row_for('car', car), row_for('suv', own['suv']),
-                    row_for('truck', own['truck'])]
+            rows = [row_for(main['key'], car)] + [row_for(key, values) for key, values in own.items()]
         self.db.add_all(rows)
         self.db.commit()
         return rows

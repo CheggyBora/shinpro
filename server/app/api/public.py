@@ -26,7 +26,7 @@ from app.models import Appointment, Car, Client, StoredSet, PENDING
 from app.schemas import DayOut, SlotOut
 from app.services import shop_settings, notify, tenancy
 from app.services.booking_service import (clean_diameter, BookingService, BookingError,
-                                           SLOT_TAKEN, service_for)
+                                           SLOT_TAKEN, service_for, wash_classes)
 from app.utils import normalize_plate, normalize_phone, format_phone, now as shop_now
 
 router = APIRouter(prefix='/public', tags=['Запись по ссылке'])
@@ -71,6 +71,8 @@ class PublicInfoOut(BaseModel):
     tire_booking: bool = True
     wash_booking: bool = False
     wash_minutes: int = 30
+    # Классы машин для мойки — свои у точки (03.12.2026)
+    wash_classes: list = []
     # Как видят организацию клиенты: своё название, цвет и логотип
     brand_name: Optional[str] = None
     brand_color: str = '#2563eb'
@@ -153,7 +155,8 @@ def info(shop: Optional[str] = Query(None, description='Короткое имя 
         minutes_tires=shop_settings.get_int(db, 'booking_minutes_tires', shop=row),
         tire_booking=shop_settings.tire_booking_on(db, row),
         wash_booking=shop_settings.wash_booking_on(db, row),
-        wash_minutes=shop_settings.get_int(db, 'wash_booking_minutes', shop=row))
+        wash_minutes=shop_settings.get_int(db, 'wash_booking_minutes', shop=row),
+        wash_classes=[{'key': k, 'title': t} for k, t in wash_classes(db, row).items()])
 
 
 @router.get('/shops', summary='Точки, куда можно записаться')

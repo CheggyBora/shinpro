@@ -53,7 +53,6 @@ VIEWS = ('month', 'week', 'day')
 MONTH_CELL_ITEMS = 3
 # Задача без «до» на сетке — полчаса
 DEFAULT_MINUTES = 30
-VEHICLE_TITLES = {'car': 'Легковой', 'suv': 'Джип/кроссовер', 'truck': 'Коммерческий'}
 WHERE = {('tire',): 'Шиномонтаж', ('wash',): 'Мойка', ('tire', 'wash'): 'Шиномонтаж и мойка'}
 _COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
 
@@ -618,7 +617,7 @@ def _fields(db, service, body, kind, direction, row):
                 counterparty_uid=party.uid if party else None, amount=amount)
 
 
-def save(body, task_id=None):
+def save(body, task_id=None, who=None):
     """«Сохранить» в окне задачи: новая или правка; новая задача — в Telegram."""
     from services import directions as _directions
     from services.calendar_service import TaskError
@@ -643,7 +642,7 @@ def save(body, task_id=None):
         try:
             fields = _fields(db, service, body, kind, direction, row)
             if row is None:
-                row = service.create(created_by=WHO, direction=direction, **fields)
+                row = service.create(created_by=who or WHO, direction=direction, **fields)
             else:
                 service.update(row, **fields)
         except TaskError as e:
@@ -688,7 +687,7 @@ def _run(task_id, work, message):
         db.close()
 
 
-def set_done(task_id, done=None):
+def set_done(task_id, done=None, who=None):
     """Галочка «сделано» — в списке дня и в окне задачи."""
     state = {}
 
@@ -696,7 +695,7 @@ def set_done(task_id, done=None):
         if row.kind == KIND_NOTE:
             raise ApiError('Комментарий не отмечают — это просто запись на день')
         value = (not row.done_at) if done is None else bool(done)
-        service.set_done(row, value, by=WHO)
+        service.set_done(row, value, by=who or WHO)
         state['done'] = value
     _run(task_id, work, 'Не удалось отметить')
     return {'ok': True, 'done': state['done'], 'message': 'Сделано' if state['done'] else 'Вернули в работу'}
@@ -788,7 +787,8 @@ def car(plate):
                   'owner': None, 'storage': [], 'tasks': [], 'orders': [],
                   'client_id': found_owner.id if found_owner is not None else None}
         if found_car is not None:
-            facts = [VEHICLE_TITLES.get(found_car.vehicle_type, found_car.vehicle_type or ''),
+            from services import vehicle_classes
+            facts = [vehicle_classes.title(db, found_car.vehicle_type) if found_car.vehicle_type else '',
                      found_car.wheel_diameter or '']
             if getattr(found_car, 'wheels_assembled', None) is not None:
                 facts.append('колёса в сборе' if found_car.wheels_assembled else 'только шины')

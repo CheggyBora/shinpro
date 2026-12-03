@@ -19,13 +19,15 @@ class EmployeeService:
         self.db = db
     
     def register_employee(self, employee_id: int, name: str = None,
-                          role_id=None, admin_percent=None) -> Employee:
+                          role_id=None, admin_percent=None, place=None) -> Employee:
         """
         Завести сотрудника. Категорию можно выбрать сразу: новому ещё
         ничего не начислено, и PIN тут не нужен. Менять её потом — по PIN.
 
         admin_percent — заводим администратора (решение владельца
         09.11.2026): категория «Администратор» и его процент с выручки.
+
+        place — куда заводим: 'tire', 'wash', 'both'. Не сказали — как у категории.
         """
         existing = self.db.query(Employee).filter(Employee.id == employee_id).first()
         if existing and not existing.is_active:
@@ -43,10 +45,16 @@ class EmployeeService:
 
         if role_id is not None:
             from services.employee_role_service import EmployeeRoleService
-            if EmployeeRoleService(self.db).get(role_id) is None:
+            role = EmployeeRoleService(self.db).get(role_id)
+            if role is None:
                 raise ValueError("Такой категории уже нет")
+            if role.is_admin:
+                place = 'both'
+            elif place is None:
+                place = role.place
 
-        employee = Employee(id=employee_id, salary_percent=40.0,
+        employee = Employee(place=place if place in ('tire', 'wash') else None,
+                            id=employee_id, salary_percent=40.0,
                             name=(name or '').strip() or None,
                             role_id=role_id, admin_percent=admin_percent or 0.0)
         self.db.add(employee)
@@ -152,7 +160,7 @@ class EmployeeService:
             pass
         return employee
     
-    def update_role(self, employee_id: int, role_id, pin: str) -> Employee:
+    def update_role(self, employee_id: int, role_id, pin: str, place=None) -> Employee:
         """
         Сменить категорию сотрудника. От неё зависит, с каких услуг ему
         начисляется, — поэтому, как и ставка, только по админскому PIN.
@@ -176,7 +184,7 @@ class EmployeeService:
             raise ValueError("Сотрудник не найден")
 
         old_title = roles.role_title(employee)
-        roles.set_employee_role(employee_id, role_id)
+        roles.set_employee_role(employee_id, role_id, place)
         new_title = roles.role_title(employee)
 
         audit.log('employee.role_change',
@@ -250,7 +258,7 @@ class EmployeeService:
         from services.employee_role_service import EmployeeRoleService
         roles = EmployeeRoleService(self.db)
         if not roles.can_work_alone(employee):
-            if not any(roles.can_work_alone(other)
+            if not any(self._covers(roles, other, employee)
                        for other in self._on_shift(exclude=employee_id)):
                 raise ValueError(
                     f"{roles.role_title(employee)} не может стоять на смене "
@@ -279,8 +287,10 @@ class EmployeeService:
             Employee.id == employee_id).first()
         if roles.can_work_alone(leaving):
             staying = self._on_shift(exclude=employee_id)
-            if staying and not any(roles.can_work_alone(e) for e in staying):
-                numbers = ', '.join(f'№{e.id}' for e in staying)
+            alone = [e for e in staying if not roles.can_work_alone(e)
+                     and not any(self._covers(roles, other, e) for other in staying)]
+            if alone:
+                numbers = ', '.join(f'№{e.id}' for e in alone)
                 raise ValueError(
                     f"Нельзя: на смене останется без мастера {numbers}. "
                     f"Сначала закончите смену ему")
@@ -290,6 +300,12 @@ class EmployeeService:
         self.db.refresh(shift)
         return shift
     
+    @staticmethod
+    def _covers(roles, master, helper):
+        """Съёмщику нужен мастер своего направления: мойщик его не заменит."""
+        return roles.can_work_alone(master) and (
+            not master.place or not helper.place or master.place == helper.place)
+
     def _on_shift(self, exclude=None):
         """Сотрудники, у которых сейчас открыта смена."""
         rows = self.db.query(Employee).join(

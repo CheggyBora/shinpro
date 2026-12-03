@@ -6,33 +6,25 @@
 
 const sk = {enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire',
   direction: PARAMS.get('direction') || '', kind: PARAMS.get('kind') || '', problems: PARAMS.get('problems') === '1',
-  q: PARAMS.get('q') || '', data: null, selected: null, back: null, recipeDir: 'tire', recipeSvc: null, recipeRow: null};
+  q: PARAMS.get('q') || '', data: null, selected: null, recipeDir: 'tire', recipeSvc: null, recipeRow: null};
 
 // --- Окна: обычное, пошире и широкое; «назад» для вложенных окон ------------
 function win(title, body, size, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('sk-mid', size === 'mid');
   box.classList.toggle('sk-wide', size === 'wide');
-  sk.back = back || null;
-  openModal(title, body);
+  openModal(title, body, back);
 }
 function ask(title, text, okText, danger) {
   $('modal').querySelector('.modal').classList.remove('sk-mid', 'sk-wide');
-  sk.back = null;
   return confirmModal(title, text, okText, danger);
 }
-// Закрыли крестиком, Esc или щелчком мимо: вложенное окно — назад, остальные — свежий список
-function closedByHand() {
-  setTimeout(() => {
-    if (!$('modal').hidden) return;
-    const back = sk.back;
-    sk.back = null;
-    if (back) back(); else load();
-  }, 0);
-}
-function closeTo(back) { sk.back = null; closeModal(); if (back) back(); else load(); }
+// Закрыли последнее окно — показать свежее
+wins.closed = () => load();
+// Сделали дело: закрыть — и к окну back, а без него к самой странице
+function closeTo(back) { closeModal(); if (back) back(); else load(); }
 const acts = (...buttons) => h('div', {class: 'acts2 sk-acts'}, buttons);
-const cancel = (back, text) => h('button', {type: 'button', class: 'btn lg', onclick: () => closeTo(back)}, text || 'Отмена');
+const cancel = (text) => h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, text || 'Отмена');
 
 // --- Остатки -------------------------------------------------------------------
 function query() {
@@ -144,7 +136,7 @@ async function newItem() {
   h('label', {}, 'Единица'), unit,
   h('label', {}, 'Минимум'), priceRow(min, 'меньше — отметка «мало»'),
   h('label', {}, 'Остаток сейчас'), qty,
-  h('div', {class: 'full'}, acts(cancel(null), save))), 'mid');
+  h('div', {class: 'full'}, acts(cancel(), save))), 'mid');
   name.focus();
 }
 
@@ -188,7 +180,7 @@ async function card(id) {
   h('div', {class: 'sk-acts4'},
     h('button', {type: 'button', class: 'btn', onclick: () => recount(c)}, 'Пересчитать'),
     h('button', {type: 'button', class: 'btn danger', onclick: () => removeItem(c)}, 'Убрать'),
-    h('button', {type: 'button', class: 'btn', onclick: () => closeTo(null)}, 'Отмена'), save)), 'mid');
+    h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Отмена'), save)), 'mid');
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -203,17 +195,18 @@ function recount(c) {
     save.disabled = false;
     if (!res) return;
     toast(res.message);
-    closeTo(null);
+    card(c.id);
+    load();
   }},
   h('p', {class: 'sk-p'}, h('b', {}, c.name), h('span', {class: 'muted'}, ` · в программе ${c.quantity}`)),
   h('div', {class: 'form'}, h('label', {}, `Сколько фактически, ${c.unit}`), value),
   h('p', {class: 'muted sk-small sk-p'}, 'Остаток станет таким, разница запишется в историю как «пересчёт».'),
-  acts(cancel(() => card(c.id)), save)), null, () => card(c.id));
+  acts(cancel(), save)), null, () => card(c.id));
   value.focus();
 }
 
 async function removeItem(c) {
-  if (!await ask('Убрать позицию', `Убрать «${c.name}» со склада?`, 'Убрать', true)) { card(c.id); return; }
+  if (!await ask('Убрать позицию', `Убрать «${c.name}» со склада?`, 'Убрать', true)) return;
   const res = await act(() => api('POST', `/api/stock/item/${c.id}/remove`, {}));
   if (res) toast(res.message);
   load();
@@ -226,7 +219,7 @@ async function receiveWin(itemId) {
   const f = await act(() => api('GET', '/api/stock/receive' + (itemId ? `?item=${itemId}` : '')));
   if (!f) return;
   if (!f.items.length) {
-    win('Приход на склад', [h('p', {class: 'sk-p'}, f.message), acts(h('span'), cancel(null, 'Закрыть'))], null);
+    win('Приход на склад', [h('p', {class: 'sk-p'}, f.message), acts(h('span'), cancel('Закрыть'))], null);
     return;
   }
   let items = f.items;
@@ -275,7 +268,7 @@ async function receiveWin(itemId) {
   h('label', {}, 'Пришло'), priceRow(amount, unitText),
   h('label', {}, 'Закупка, ₽'), priceRow(purchase, 'за единицу, если поменялась'),
   h('label', {}, 'От кого'), note,
-  h('div', {class: 'full'}, acts(cancel(null), save))), 'mid');
+  h('div', {class: 'full'}, acts(cancel(), save))), 'mid');
   amount.focus();
 }
 $('receiveBtn').addEventListener('click', () => receiveWin(sk.selected));
@@ -335,7 +328,7 @@ async function recipes() {
   win('Расход по услугам', [
     h('div', {class: 'sk-rhead'}, h('p', {class: 'muted sk-small sk-p'}, 'Какие материалы и сколько уходит на одно выполнение услуги. При оплате наряда спишутся со склада.'), dir),
     h('div', {class: 'sk-split'}, h('div', {class: 'sk-sleft'}, search, box), right),
-    h('div', {class: 'sk-end'}, h('button', {type: 'button', class: 'btn', onclick: () => closeTo(null)}, 'Закрыть'))], 'wide');
+    h('div', {class: 'sk-end'}, h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Закрыть'))], 'wide');
   await drawRecipe();
   if (document.activeElement) document.activeElement.blur();
 }
@@ -369,7 +362,7 @@ async function addMaterial(r) {
   h('p', {class: 'sk-p'}, h('span', {class: 'muted'}, 'Какой материал уходит на услугу '), h('b', {}, `«${m.service}»`)),
   box,
   h('div', {class: 'form'}, label, priceRow(value, unitText)),
-  acts(cancel(recipes), save)), 'mid', recipes);
+  acts(cancel(), save)), 'mid', recipes);
   if (document.activeElement) document.activeElement.blur();
 }
 
@@ -382,7 +375,7 @@ $('exportBtn').addEventListener('click', async () => {
     if (res) closeTo(null);
   }}, 'Открыть');
   win('Список сохранён', [h('p', {class: 'sk-p'}, `Позиций: ${r.count} — как сейчас на экране (с фильтрами и поиском).`),
-    h('p', {class: 'sk-path'}, r.path), acts(cancel(null, 'Закрыть'), open)], 'mid');
+    h('p', {class: 'sk-path'}, r.path), acts(cancel('Закрыть'), open)], 'mid');
   if (document.activeElement) document.activeElement.blur();
 });
 
@@ -394,9 +387,6 @@ function drawHeader() {
 
 (async function start() {
   setupModal();
-  $('modalClose').addEventListener('click', closedByHand);
-  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closedByHand(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closedByHand(); });
   if (!TOKEN) { toast('Откройте новый вид из программы', true); return; }
   $('search').value = sk.q;
   const board = await act(() => api('GET', '/api/board'));

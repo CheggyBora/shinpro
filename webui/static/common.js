@@ -12,13 +12,28 @@ const TOKEN = PARAMS.get('token') || '';
 // только её окно; закрыли окно — рамка закрылась, наряд на месте
 const EMBED = PARAMS.get('embed') === '1';
 if (EMBED) document.documentElement.classList.add('embed');
+let lastToast = null;
 function embedClosed() {
-  try { parent.postMessage({zaezd: 'close'}, location.origin); } catch (e) { /* не в рамке */ }
+  // «Сохранено» рамка показать уже не успеет — подсказку покажет страница под ней
+  const said = lastToast && Date.now() - lastToast.at < 1500 ? lastToast : null;
+  try { parent.postMessage({zaezd: 'close', said}, location.origin); } catch (e) { /* не в рамке */ }
 }
-// Окно страницы в рамке спрятали — закрыть рамку
+// Окно страницы в рамке спрятали — закрыть рамку. Прячут и на миг, пока
+// грузится следующее окно, — поэтому ждём, чтобы программа ответила
 function embedWatch(el) {
   if (!EMBED || !el) return;
-  new MutationObserver(() => { if (el.hidden) embedClosed(); }).observe(el, {attributes: true, attributeFilter: ['hidden']});
+  const check = () => {
+    if (!el.hidden) return;
+    if (wins.busy) { setTimeout(check, 40); return; }
+    embedClosed();
+  };
+  new MutationObserver(() => { if (el.hidden) setTimeout(check, 40); }).observe(el, {attributes: true, attributeFilter: ['hidden']});
+}
+// Открыть в рамке окно страницы; не открылось — рамка не остаётся пустой
+async function embedOpen(opening) {
+  embedWatch($('modal'));
+  await opening;
+  if (EMBED && $('modal').hidden) embedClosed();
 }
 // Переход со страницы в рамке: в наряды — во всём окне, остальное — в той же рамке
 function nav(url) {
@@ -28,7 +43,7 @@ function nav(url) {
 function framePopup(path, params, onClose) {
   const back = h('div', {class: 'frame-back loading'});
   const frame = h('iframe', {class: 'frame-win', title: 'Окно', src: `${path}#token=${encodeURIComponent(TOKEN)}&embed=1&theme=${document.documentElement.dataset.theme || 'light'}&${params || ''}`});
-  frame.addEventListener('load', () => back.classList.remove('loading'));
+  frame.addEventListener('load', () => { back.classList.remove('loading'); frame.contentWindow.focus(); });
   back.append(frame);
   document.body.append(back);
   const done = () => {
@@ -36,7 +51,11 @@ function framePopup(path, params, onClose) {
     back.remove();
     if (onClose) onClose();
   };
-  const onMsg = (e) => { if (e.origin === location.origin && e.data && e.data.zaezd === 'close') done(); };
+  const onMsg = (e) => {
+    if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data || e.data.zaezd !== 'close') return;
+    done();
+    if (e.data.said) toast(e.data.said.text, e.data.said.error);
+  };
   window.addEventListener('message', onMsg);
   return done;
 }
@@ -80,13 +99,22 @@ window.addEventListener('pageshow', ping);
 
 // --- Связь с программой --------------------------------------------------
 async function api(method, path, body) {
-  const res = await fetch(path, {
-    method, headers: {'X-Token': TOKEN, 'Content-Type': 'application/json'},
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {};
-  try { data = await res.json(); } catch (e) { /* пустой ответ */ }
-  if (!res.ok) throw new Error(data.error || 'Не получилось');
+  const from = wins.cur;
+  let res, data = {};
+  wins.busy += 1;
+  try {
+    res = await fetch(path, {
+      method, headers: {'X-Token': TOKEN, 'Content-Type': 'application/json'},
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    try { data = await res.json(); } catch (e) { /* пустой ответ */ }
+  } finally { wins.busy -= 1; }
+  if (!res.ok) {
+    if (method !== 'GET') retryWindow();
+    throw new Error(data.error || 'Не получилось');
+  }
+  // Форму уже отправили — «назад» к ней не возвращаем: нажали бы второй раз
+  if (method !== 'GET') { wins.retry = false; if (from) from.sent = true; }
   return data;
 }
 
@@ -183,6 +211,7 @@ const money = (v) => Math.round(v).toLocaleString('ru-RU') + ' ₽';
 
 let toastTimer = null;
 function toast(text, error) {
+  lastToast = {text, error, at: Date.now()};
   const el = $('toast');
   el.textContent = text;
   el.className = 'toast' + (error ? ' err' : '');
@@ -194,7 +223,53 @@ async function act(fn) {
   try { return await fn(); } catch (e) { toast(e.message, true); return null; }
 }
 
-function openModal(title, body) {
+// --- Окна (решение владельца 03.12.2026: «все закрытия и возвраты — чётко») ------------
+// Правило одно на всю программу: закрыл окно — вернулся туда, откуда его
+// открыли. Крестик, Esc, щелчок мимо и «Отмена» делают одно и то же.
+// Окно открыли поверх другого — прежнее ждёт под ним, с тем, что вписали.
+// back — своя функция возврата: когда прежнее окно надо показать свежим.
+const wins = {cur: null, stack: [], left: [], retry: false, closed: null, busy: 0};
+
+function stashWindow(w) {
+  w.nodes = [...$('modalBody').childNodes];
+  w.shown = $('modalTitle').textContent;
+  w.top = [$('modalBody').scrollTop, w.box.scrollTop];
+  return w;
+}
+function showWindow(w) {
+  wins.cur = w;
+  w.box.className = w.cls;
+  $('modalTitle').textContent = w.shown;
+  $('modalBody').replaceChildren(...w.nodes);
+  $('modal').hidden = false;
+  [$('modalBody').scrollTop, w.box.scrollTop] = w.top;
+}
+// Окно больше не покажут — сказать тому, кто ждал ответа
+function dropWindows(list) {
+  for (const w of list) for (const fn of w.gone.splice(0)) fn();
+}
+function onGone(fn) { if (wins.cur) wins.cur.gone.push(fn); }
+const findWindow = (list, title) => list.map((w) => w.title).lastIndexOf(title);
+
+function openModal(title, body, back, over) {
+  const prev = $('modal').hidden ? null : wins.cur;
+  if (!prev) {
+    // Закрыли и сразу открыли прежнее заново (сохранили) — помним, что было под ним
+    const i = findWindow(wins.left, title);
+    wins.stack = i > 0 ? wins.left.slice(0, i) : [];
+  } else if (over || prev.title !== title) {
+    const i = over ? -1 : findWindow(wins.stack, title);
+    if (i >= 0) dropWindows([...wins.stack.splice(i), prev]);
+    else if (over || !prev.sent) wins.stack.push(stashWindow(prev));
+    else dropWindows([prev]);
+  } else dropWindows([prev]);
+  wins.left = [];
+  wins.retry = false;
+  const box = $('modal').querySelector('.modal');
+  const w = {title, back: back || null, box, cls: box.className, sent: false, gone: []};
+  // Размер страница иногда задаёт сразу после открытия
+  setTimeout(() => { if (wins.cur === w) w.cls = box.className; }, 0);
+  wins.cur = w;
   $('modalTitle').textContent = title;
   $('modalBody').replaceChildren(...[body].flat(Infinity).filter(Boolean));
   $('modal').hidden = false;
@@ -203,11 +278,63 @@ function openModal(title, body) {
   const first = $('modalBody').querySelector('input:not([type=checkbox]):not([type=radio]), select, textarea');
   if (first) first.focus();
 }
-function closeModal() { $('modal').hidden = true; }
+// Сделали дело — закрыть всё. Кнопка «Отмена» (onclick: closeModal) — на шаг назад
+function closeModal(e) {
+  if (e instanceof Event) { dismissModal(); return; }
+  const list = wins.cur ? [...wins.stack, stashWindow(wins.cur)] : [];
+  wins.cur = null;
+  wins.stack = [];
+  wins.left = list;
+  $('modal').hidden = true;
+  dropWindows(list);
+}
+// Закрыли крестиком, Esc, щелчком мимо или «Отменой»: вернуться туда, откуда открыли
+function dismissModal() {
+  const w = wins.cur;
+  if (!w) { $('modal').hidden = true; return; }
+  if (w.back) { closeModal(); w.back(); return; }
+  const under = wins.stack.pop();
+  if (under) { showWindow(under); dropWindows([w]); return; }
+  closeModal();
+  wins.left = [];
+  if (wins.closed) wins.closed();
+}
+// Сделали дело во вложенном окне — к окну, из которого его открыли
+function backToParent() {
+  if (wins.cur) { dismissModal(); return; }
+  // Спрашивали «точно?» — окна уже закрыты, прежние помним
+  const list = wins.left;
+  const i = list.length - 2;
+  wins.left = [];
+  if (i < 0) return;
+  wins.stack = list.slice(0, i);
+  showWindow(list[i]);
+}
+// Ответили «Да», а программа отказала — вернуть окно, из которого спрашивали
+function retryWindow() {
+  if (!wins.retry || !$('modal').hidden || !wins.left.length) return;
+  const list = wins.left;
+  wins.left = [];
+  wins.retry = false;
+  wins.stack = list.slice(0, -1);
+  showWindow(list[list.length - 1]);
+}
+// Щелчок мимо окна закрывает его, только если и нажали, и отпустили мимо — выделяли
+// текст мышью, и окно не пропадёт — и если в окне ничего не вписали
+function clickOutside(back, close) {
+  let pressed = false;
+  back.addEventListener('mousedown', (e) => { pressed = e.target === back; });
+  back.addEventListener('click', (e) => {
+    if (e.target === back && pressed && !back.querySelector('[data-typed]')) close();
+  });
+  back.addEventListener('input', (e) => { if (e.isTrusted && e.target.type !== 'search') e.target.dataset.typed = '1'; });
+}
 function setupModal() {
-  $('modalClose').addEventListener('click', closeModal);
-  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+  const back = $('modal');
+  $('modalClose').addEventListener('click', dismissModal);
+  clickOutside(back, dismissModal);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden) dismissModal(); });
+  for (const name of ['pointerdown', 'keydown']) document.addEventListener(name, () => { wins.left = []; wins.retry = false; }, true);
   const theme = $('themeBtn');
   if (theme) theme.addEventListener('click', toggleTheme);
   applyTheme(startTheme());
@@ -309,7 +436,8 @@ function drawNavRows() {
 function drawUpdateStrip(update) {
   let strip = $('update-strip');
   if (!update) { if (strip) strip.remove(); return; }
-  if (sessionStorage.getItem('update-later') === update.title) return;
+  // «Позже» прячет только эту версию: название у версий одного дня одинаковое
+  if (sessionStorage.getItem('update-later') === update.id) return;
   if (!strip) {
     strip = h('div', {class: 'update-strip', id: 'update-strip', role: 'status'});
     ($('top2') || document.querySelector('.top')).after(strip);
@@ -323,7 +451,7 @@ function drawUpdateStrip(update) {
   }}, 'Обновить');
   strip.replaceChildren(
     h('b', {}, update.title), update.note ? h('span', {class: 'muted'}, update.note) : null, go,
-    h('button', {type: 'button', class: 'btn', onclick: () => { sessionStorage.setItem('update-later', update.title); strip.remove(); }}, 'Позже'));
+    h('button', {type: 'button', class: 'btn', onclick: () => { sessionStorage.setItem('update-later', update.id); strip.remove(); }}, 'Позже'));
 }
 
 // Переключили направление: раздел есть и там (Наряды, Запись, Прайс) —
@@ -367,18 +495,28 @@ function fitNav(nav, links) {
 }
 document.addEventListener('click', () => { for (const m of document.querySelectorAll('.nav-menu')) m.hidden = true; });
 
-// Вопрос «да / нет» в своём окне (вместо системного confirm)
+// Вопрос «да / нет» в своём окне (вместо системного confirm). «Нет» — вернуться
+// к окну, из которого спросили, со всем, что в нём вписано
 function confirmModal(title, text, okText, danger) {
   return new Promise((resolve) => {
     let done = false;
-    let watch = null;
-    const finish = (value) => { if (!done) { done = true; clearInterval(watch); closeModal(); resolve(value); } };
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      if (value) {
+        wins.cur.gone = [];
+        closeModal();
+        wins.left.pop();
+        wins.retry = true;
+      }
+      resolve(value);
+    };
+    $('modal').querySelector('.modal').className = 'modal';
     openModal(title, [h('p', {style: 'margin:0 0 6px'}, text),
       h('div', {class: 'acts2'},
-        h('button', {type: 'button', class: 'btn lg', onclick: () => finish(false)}, 'Нет'),
-        h('button', {type: 'button', class: 'btn lg ' + (danger ? 'danger' : 'accent'), onclick: () => finish(true)}, okText))]);
-    // Закрыли крестиком или Esc — значит «нет»
-    watch = setInterval(() => { if ($('modal').hidden) finish(false); }, 200);
+        h('button', {type: 'button', class: 'btn lg', onclick: dismissModal}, 'Нет'),
+        h('button', {type: 'button', class: 'btn lg ' + (danger ? 'danger' : 'accent'), onclick: () => finish(true)}, okText))], null, true);
+    onGone(() => finish(false));
   });
 }
 const DAY_NAMES = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];

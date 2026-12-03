@@ -5,13 +5,14 @@ from app.models.client import Client, Car, Device, LoginCode
 from app.models.plan import Plan, BalanceMove, License
 from app.models.notice import (Notice, TITLES, KIND_BOOKED, KIND_REMINDER,
                                KIND_CANCELLED, KIND_MOVED, KIND_STORAGE,
-                               KIND_SEASON, KIND_READY, KIND_QUEUE,
+                               KIND_SEASON, KIND_READY, KIND_STATUS, KIND_QUEUE,
                                KIND_ARRIVE, KIND_LATE, KIND_REVIEW, KIND_ARRIVED,
                                ABOUT_AUTUMN, ABOUT_SPRING,
                                WAITING, SENT, FAILED, SKIPPED,
                                BY_TELEGRAM, BY_PUSH)
 from app.models.photo import (MasterDevice, OpenOrder, OrderPhoto, Arrival,
                               ShopService, WorkOffer, MasterEvent)
+from app.models.desk import DeskCommand, OrderChat, OrderMessage
 from app.models.push import PushSubscription
 from app.models.live import LiveTicket
 from app.models.task import (Task, Counterparty, PartnerMessage, PartnerQuote, CATEGORIES, CATEGORY_TITLES,
@@ -36,12 +37,12 @@ from app.models.staff import (StaffUser, StaffAction, ROLE_OWNER, ROLE_ADMIN,
                               REPORTS, REPORT_KINDS)
 
 __all__ = [
-    'PartnerMessage', 'PartnerQuote',
+    'PartnerMessage', 'PartnerQuote', 'DeskCommand', 'OrderChat', 'OrderMessage',
     'TelegramChat',
     'Account', 'AccountPayment', 'Shop', 'AccountDomain', 'ConnectCode', 'ConnectAttempt',
     'Client', 'Car', 'Device', 'LoginCode', 'Plan', 'BalanceMove', 'License',
     'Notice', 'TITLES', 'BY_TELEGRAM', 'BY_PUSH', 'KIND_BOOKED', 'KIND_REMINDER', 'KIND_CANCELLED', 'KIND_MOVED',
-    'KIND_STORAGE', 'KIND_SEASON', 'KIND_READY', 'KIND_QUEUE', 'KIND_ARRIVE', 'KIND_LATE', 'KIND_REVIEW', 'KIND_ARRIVED',
+    'KIND_STORAGE', 'KIND_SEASON', 'KIND_READY', 'KIND_STATUS', 'KIND_QUEUE', 'KIND_ARRIVE', 'KIND_LATE', 'KIND_REVIEW', 'KIND_ARRIVED',
     'ABOUT_AUTUMN', 'ABOUT_SPRING',
     'WAITING', 'SENT', 'FAILED', 'SKIPPED',
     'MasterDevice', 'OpenOrder', 'OrderPhoto', 'Arrival', 'ShopService', 'WorkOffer', 'MasterEvent',

@@ -23,7 +23,6 @@ from webui.api import ApiError, _db
 STORAGE_TYPES = ['Шины', 'Шины с дисками']
 WHEEL_TYPES = ['Литые', 'Штампованные']
 DIAMETERS = [f'R{n}' for n in range(13, 25)]
-VEHICLE_TYPES = {'car': 'Легковой', 'suv': 'Джип/Кроссовер/Пикап', 'truck': 'Категория С (коммерческий)'}
 METHODS = {'cash': 'Наличные', 'card': 'Безналичный расчёт'}
 EXPIRING_DAYS = 30     # «Истекает хранение» — как кнопка старого экрана
 WARN_DAYS = 14         # жёлтым в списке, если до конца срока столько или меньше
@@ -182,11 +181,12 @@ def form(order_id=None):
     """Списки для формы, цены по диаметрам, «отвезти» по умолчанию — завтра; из наряда — заполнено."""
     from services.label_service import LabelService
     from services.tire_storage_service import TireStorageService
+    from services import vehicle_classes
     db = _db()
     try:
         service = TireStorageService(db)
         result = {'storage_types': STORAGE_TYPES, 'wheel_types': WHEEL_TYPES, 'diameters': DIAMETERS,
-                  'vehicle_types': [[k, v] for k, v in VEHICLE_TYPES.items()],
+                  'vehicle_types': vehicle_classes.options(db),
                   'prices': {d: int(service.calculate_price(d)) for d in DIAMETERS},
                   'warehouse_day': (as_naive(get_moscow_time()) + timedelta(days=1)).date().isoformat(),
                   'label_enabled': LabelService(db).is_enabled(), 'prefill': None}
@@ -195,6 +195,12 @@ def form(order_id=None):
         return result
     finally:
         db.close()
+
+
+def _class_of(db, vehicle, wash):
+    """Действующий класс машины: прежний или убранный — в ближайший (03.12.2026)."""
+    from services import vehicle_classes
+    return vehicle_classes.pair(db, vehicle, None, wash)[0]
 
 
 def _from_order(db, order_id):
@@ -209,7 +215,7 @@ def _from_order(db, order_id):
             'name': (client.name or '') if client else '',
             'phone': format_phone(client.phone) if client and client.phone else '',
             'client_id': client.id if client else None,
-            'vehicle': order.vehicle_type if order.vehicle_type in VEHICLE_TYPES else 'car',
+            'vehicle': _class_of(db, order.vehicle_type, order.wash_class),
             'diameter': order.wheel_diameter if order.wheel_diameter in DIAMETERS else None,
             **_remembered(db, order.car.license_plate, order.car)}
 
@@ -258,7 +264,7 @@ def lookup(plate):
         vehicle = (car.vehicle_type if car is not None else None) or (last.vehicle_type if last else None)
         result = {'found': True, 'plate': plate, 'client_id': client.id if client else None,
                   'name': name, 'phone': format_phone(phone) if phone else '', 'license': license_,
-                  'vehicle': vehicle if vehicle in VEHICLE_TYPES else None,
+                  'vehicle': _class_of(db, vehicle, car.wash_class if car is not None else None) if vehicle else None,
                   'car_title': car.title if car is not None else '',
                   'diameter': car.wheel_diameter if car is not None and car.wheel_diameter in DIAMETERS else None}
         result.update(_remembered(db, plate, car))
@@ -317,7 +323,8 @@ def _clean(body):
             'diameter': diameter, 'sizes': sizes, 'wheel_type': wheel_type, 'brand': brand,
             'damage': text('damage', 500), 'wear': text('wear', 100), 'comments': text('comments', 1000),
             'name': text('name', 200), 'phone': text('phone', 50), 'client_id': client_id,
-            'vehicle': body.get('vehicle') if body.get('vehicle') in VEHICLE_TYPES else 'car',
+            # Класс проверит создание наряда (vehicle_classes.pair)
+            'vehicle': str(body.get('vehicle') or 'car')[:20],
             'warehouse_day': warehouse_day}
 
 

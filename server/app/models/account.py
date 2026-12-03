@@ -195,6 +195,8 @@ class Shop(Base):
     sync_key_hash = Column(String(255), nullable=True, index=True)
     sync_key_set_at = Column(DateTime, nullable=True)
     last_sync_at = Column(DateTime, nullable=True)
+    # Когда программа цеха последний раз спрашивала команды с телефонов
+    desk_seen_at = Column(DateTime, nullable=True)
 
     is_active = Column(Boolean, default=True, nullable=False)
 

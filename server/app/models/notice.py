@@ -31,6 +31,7 @@ KIND_MOVED = 'moved'              # запись перенесли
 KIND_STORAGE = 'storage'          # заканчивается срок хранения
 KIND_SEASON = 'season'            # пора переобуваться
 KIND_READY = 'ready'              # машина готова, можно забирать
+KIND_STATUS = 'status'            # ход работы: начали, перевели на мойку
 KIND_QUEUE = 'queue'              # очередь: время подошло или сдвинулось
 KIND_ARRIVE = 'arrive'            # запись скоро — подъезжайте за 10 минут
 KIND_LATE = 'late'                # опоздал — пост отдали очереди
@@ -45,6 +46,7 @@ TITLES = {
     KIND_STORAGE: 'Заканчивается хранение',
     KIND_SEASON: 'Пора переобуваться',
     KIND_READY: 'Машина готова',
+    KIND_STATUS: 'Ход работы',
     KIND_QUEUE: 'Очередь',
     KIND_ARRIVE: 'Подъезжайте к записи',
     KIND_LATE: 'Опоздание на запись',

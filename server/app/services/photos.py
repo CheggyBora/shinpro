@@ -251,6 +251,29 @@ def full_path(photo):
 
 def tell_client(db, shop, photo):
     """
+    Сказать клиенту о снимке. Открыл страницу наряда (03.12.2026) — снимок
+    он увидит там, даже если ни Телеграма, ни кабинета у него нет.
+    """
+    from app.services import desk
+
+    page = photo.kind != COVER and desk.reached(db, shop, photo.order_local_id)
+    try:
+        channel = _tell_client(db, shop, photo)
+    except Exception:
+        if not page:
+            raise
+        channel = None
+    if channel is None and page:
+        channel = 'page'
+        photo.sent_at = shop_now()
+        photo.channel = channel
+        photo.last_error = None
+        db.commit()
+    return channel
+
+
+def _tell_client(db, shop, photo):
+    """
     Отправить снимок клиенту. Возвращает название канала или None.
 
     В Телеграм уходит сама картинка: человек видит её, не выходя из

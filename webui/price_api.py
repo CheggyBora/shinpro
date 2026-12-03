@@ -74,9 +74,10 @@ def change_pin(key, old, new, repeat):
 def state(key):
     """Что показать: включена ли мойка, стоит ли PIN по умолчанию, сколько скрытых."""
     from services import AuthService
-    from services.price_list_service import PriceListService
+    from services.price_list_service import PriceListService, radii_of
     from services.stock_service import StockService
     from services.service_kind import MAIN_PREFIXES
+    from services import vehicle_classes
     _check(key)
     db = _db()
     try:
@@ -88,6 +89,9 @@ def state(key):
         return {'enabled': [d for d in directions.enabled(db) if d in (directions.TIRE, directions.WASH)],
                 'wash': directions.wash_on(db), 'default_pin': default_pin,
                 'hidden': len(PriceListService(db).hidden()), 'stock': StockService(db).enabled(),
+                # Классы машин — свои у точки (03.12.2026): вкладки прайса шиномонтажа
+                'classes': [{'key': c['key'], 'title': c['title'], 'radii': list(radii_of(c['key'], db))}
+                            for c in vehicle_classes.classes(db)],
                 # «+ Услуга» сам ставит «допродажа», если название не похоже на основную
                 'main_prefixes': list(MAIN_PREFIXES)}
     finally:
@@ -115,7 +119,6 @@ def audit(key, query=''):
 # Шиномонтаж: цены по диаметрам и хранение
 # ----------------------------------------------------------------------
 
-VEHICLES = ('car', 'suv', 'truck')
 STORAGE_SIZES = [
     ('storage_price_r13', 'R13', 4000), ('storage_price_r14', 'R14', 4000),
     ('storage_price_r15', 'R15', 4000), ('storage_price_r16', 'R16', 5000),
@@ -126,9 +129,13 @@ STORAGE_SIZES = [
 ]
 
 
-def _vehicle(vehicle):
-    if vehicle not in VEHICLES:
-        raise ApiError('Тип машины — легковой, джип или категория С')
+def _vehicle(db, vehicle):
+    from services import vehicle_classes
+    keys = vehicle_classes.keys(db)
+    if not vehicle:
+        return keys[0]
+    if vehicle not in keys:
+        raise ApiError('Такого класса машин нет — обновите страницу')
     return vehicle
 
 
@@ -162,14 +169,14 @@ def _tire_services(db, vehicle):
     return [found[name] for name in order]
 
 
-def tire(key, vehicle='car', query=''):
+def tire(key, vehicle=None, query=''):
     from services.price_list_service import PriceListService, radii_of
     from services import search_service
     _check(key)
-    vehicle = _vehicle(vehicle or 'car')
     db = _db()
     try:
-        radii = list(radii_of(vehicle))
+        vehicle = _vehicle(db, vehicle)
+        radii = list(radii_of(vehicle, db))
         services = _tire_services(db, vehicle)
         total = len(services)
         if query:
@@ -202,12 +209,11 @@ def save_tire(key, vehicle, rows, storage):
     from services import AuditService
     from services.price_list_service import radii_of
     _check(key)
-    vehicle = _vehicle(vehicle or 'car')
     rows = rows if isinstance(rows, dict) else {}
     storage = storage if isinstance(storage, dict) else {}
-    allowed = set(radii_of(vehicle))
     db = _db()
     try:
+        allowed = set(radii_of(_vehicle(db, vehicle), db))
         # Сначала всё проверяем: кривое число — ничего не сохраняем
         storage_values = {}
         for setting_key, label, _default in STORAGE_SIZES:
@@ -330,6 +336,7 @@ def _direction(db, value):
 
 def add_service(key, body):
     from services.price_list_service import PriceListService, PriceError, FLAT, BY_RADIUS, EDITABLE
+    from services import vehicle_classes
     _check(key)
     db = _db()
     try:
@@ -340,7 +347,7 @@ def add_service(key, body):
         if direction == directions.WASH:
             mode = EDITABLE if body.get('wash_editable') else FLAT
         table = {}
-        for kind in VEHICLES:
+        for kind in vehicle_classes.keys(db):
             given = (body.get('prices') or {}).get(kind) or {}
             table[kind] = {int(r): _float(v, f'Цена R{r}') for r, v in given.items() if str(r).isdigit()}
         minutes = _float(body.get('minutes'), 'Время')
@@ -505,29 +512,38 @@ def _value(row, field):
     return getattr(row, field)
 
 
+def _class_title(db, row, anyone='Любой'):
+    from services import vehicle_classes
+    return anyone if row.vehicle_type == 'all' else vehicle_classes.title(db, row.vehicle_type)
+
+
 def _same(rows, show):
     shown = {show(row) for row in rows}
     return shown.pop() if len(shown) == 1 else DIFFERENT
 
 
 def props(key, query=''):
-    from services.price_list_service import PriceListService, SHORT_TITLES, TYPE_TITLES
+    from services.price_list_service import PriceListService
     from services import search_service
     _check(key)
     db = _db()
     try:
         wash = directions.wash_on(db)
         result = []
-        for direction, name, rows in PriceListService(db).groups():
+        price_list = PriceListService(db)
+        for direction, name, rows in price_list.groups():
             if direction == directions.WASH and not wash:
+                continue
+            rows = price_list.shown(rows)
+            if not rows:
                 continue
             item = {'direction': direction, 'name': name,
                     'title': f'{name} (мойка)' if direction == directions.WASH else name,
-                    'machines': ' · '.join(SHORT_TITLES.get(r.vehicle_type, r.vehicle_type) for r in rows),
+                    'machines': ' · '.join(_class_title(db, r, 'любые') for r in rows),
                     'extra': _same(rows, lambda r: 'допродажа' if r.is_extra else 'основная'),
                     'goods': _same(rows, lambda r: 'товар' if r.is_goods else 'работа'),
                     'editable': _same(rows, lambda r: 'да' if r.editable_price else '—'),
-                    'each': [{'id': r.id, 'title': TYPE_TITLES.get(r.vehicle_type, r.vehicle_type)} for r in rows]}
+                    'each': [{'id': r.id, 'title': _class_title(db, r)} for r in rows]}
             for column, (field, *_rest) in NUMBERS.items():
                 item[column] = _same(rows, lambda r, f=field: _show(f, _value(r, f)))
                 for entry, r in zip(item['each'], rows):
@@ -565,7 +581,7 @@ def props_toggle(key, direction, name, column, value=None):
     try:
         rows = _group_rows(db, direction, name)
         service = PriceListService(db)
-        values = {bool(getattr(r, field)) for r in rows}
+        values = {bool(getattr(r, field)) for r in service.shown(rows) or rows}
         if len(values) == 1:
             new = not values.pop()
         elif value is None:
@@ -607,7 +623,7 @@ def _convert(column, value):
 
 def props_set(key, direction, name, column, value=None, values=None):
     """Число свойства: одно на все типы машин или своё у каждого ({id: число})."""
-    from services.price_list_service import PriceListService, TYPE_TITLES
+    from services.price_list_service import PriceListService
     _check(key)
     if column not in NUMBERS:
         raise ApiError('Непонятное свойство')
@@ -632,8 +648,10 @@ def props_set(key, direction, name, column, value=None, values=None):
         except Exception as e:
             db.rollback()
             raise ApiError(f'Не удалось сохранить: {e}')
+        visible = {r.id for r in PriceListService(db).shown(rows)}
+        changed = [c for c in changed if c[0].id in visible]
         for row, old, new in changed:
-            who = '' if row.vehicle_type == 'all' else f' ({TYPE_TITLES.get(row.vehicle_type)})'
+            who = '' if row.vehicle_type == 'all' else f' ({_class_title(db, row)})'
             _log(db, f'«{row.name}»{who} — {title.lower()}: {_show(field, old)} -> {_show(field, new)}')
         return {'changed': len(changed)}
     finally:
@@ -672,6 +690,8 @@ def wash(key, query=''):
     _check(key)
     db = _wash_db()
     try:
+        from services import vehicle_classes
+        classes = vehicle_classes.classes(db, directions.WASH)
         services = db.query(Service).filter(
             Service.direction == directions.WASH,
             Service.is_active.isnot(False)).order_by(Service.is_goods, Service.name).all()
@@ -687,16 +707,15 @@ def wash(key, query=''):
                 row['purchase'] = round(float(s.purchase_price or 0), 2)
             else:
                 row['color'] = service_color(s)
-                row['classes'] = {c: {'price': round(float(getattr(s, f'price_{c}') or 0), 2),
-                                      'minutes': int(getattr(s, f'minutes_{c}') or 0)}
-                                  for c in directions.WASH_CLASSES}
+                row['classes'] = {c['key']: {'price': round(s.wash_price(c['key']), 2),
+                                             'minutes': s.wash_minutes(c['key'])} for c in classes}
             rows.append(row)
         hidden_count = db.query(Service).filter(Service.direction == directions.WASH,
                                                 Service.is_active.is_(False), Service.is_deleted.isnot(True),
                                                 Service.is_partner.isnot(True),
                                                 Service.is_custom.isnot(True)).count()
         return {'rows': rows, 'total': total, 'palette': list(PALETTE), 'hidden': hidden_count,
-                'classes': [{'key': c, 'title': directions.class_title(c)} for c in directions.WASH_CLASSES]}
+                'classes': [{'key': c['key'], 'title': c['title']} for c in classes]}
     finally:
         db.close()
 
@@ -713,8 +732,10 @@ def wash_save(key, service_id, prices, minutes, color):
         if service.is_goods:
             raise ApiError('У товара цена одна — откройте товар')
         values = {}
-        for wash_class in directions.WASH_CLASSES:
-            title = directions.class_title(wash_class).lower()
+        from services import vehicle_classes
+        titles = dict(vehicle_classes.options(db, directions.WASH))
+        for wash_class in titles:
+            title = titles[wash_class].lower()
             try:
                 price = float(str(prices.get(wash_class, '') or 0).replace(',', '.').replace(' ', '') or 0)
                 mins = int(str(minutes.get(wash_class, '') or 0).strip() or 0)
@@ -728,15 +749,13 @@ def wash_save(key, service_id, prices, minutes, color):
         chosen = color or service_color(service)
         changes = []
         for wash_class, (price, mins) in values.items():
-            title = directions.class_title(wash_class)
-            old_price = getattr(service, f'price_{wash_class}') or 0
-            old_minutes = getattr(service, f'minutes_{wash_class}') or 0
+            title = titles[wash_class]
+            old_price, old_minutes = service.wash_price(wash_class), service.wash_minutes(wash_class)
             if round(old_price, 2) != round(price, 2):
                 changes.append(f'{title}: {old_price:.0f} → {price:.0f} ₽')
             if old_minutes != mins:
                 changes.append(f'{title}: {old_minutes} → {mins} мин')
-            setattr(service, f'price_{wash_class}', price)
-            setattr(service, f'minutes_{wash_class}', mins)
+            service.set_wash(wash_class, price, mins)
         if chosen != service_color(service) or service.color is None:
             if service.color is not None:
                 changes.append('цвет')
@@ -996,7 +1015,7 @@ ROUTES = [
     ('POST', ('api', 'price', 'pin'), lambda p, b, q: change_pin(b.get('key'), b.get('old'), b.get('new'), b.get('repeat'))),
     ('GET', ('api', 'price', 'state'), lambda p, b, q: state(q.get('key'))),
     ('GET', ('api', 'price', 'audit'), lambda p, b, q: audit(q.get('key'), _q(q))),
-    ('GET', ('api', 'price', 'tire'), lambda p, b, q: tire(q.get('key'), q.get('vehicle', 'car'), _q(q))),
+    ('GET', ('api', 'price', 'tire'), lambda p, b, q: tire(q.get('key'), q.get('vehicle'), _q(q))),
     ('POST', ('api', 'price', 'tire', 'save'), lambda p, b, q: save_tire(
         b.get('key'), b.get('vehicle'), b.get('rows'), b.get('storage'))),
     ('POST', ('api', 'price', 'flat', '{id}'), lambda p, b, q: set_flat(b.get('key'), p[3], b.get('price'))),

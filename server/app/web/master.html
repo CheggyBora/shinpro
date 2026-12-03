@@ -258,6 +258,10 @@ nav.tabs button[hidden] { display: none; }
 .hint-line b { color: var(--ink); font-weight: 600; }
 .badge { display: inline-block; margin-top: 8px; padding: 5px 10px; border-radius: 8px;
   background: var(--accent-bg); color: var(--accent); font-size: 15px; font-weight: 600; }
+.places { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.places button { flex: 1 1 40%; min-width: 0; width: auto; padding: 11px 10px; font-size: 14px;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: none; overflow-wrap: anywhere; }
+.places button[aria-pressed="true"] { border: 2px solid var(--brand); color: var(--brand); }
 .seg { display: flex; gap: 6px; margin-top: 14px; }
 .seg button { flex: 1 1 0; min-width: 0; width: auto; padding: 12px 6px; font-size: 15px;
   font-weight: 600; background: var(--card); color: var(--ink);
@@ -268,6 +272,95 @@ nav.tabs button[hidden] { display: none; }
   margin: 8px auto 12px; }
 .done-mark svg { width: 34px; height: 34px; stroke: currentColor; fill: none;
   stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Наряд целиком с телефона (решение владельца 03.12.2026) */
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.field-gap { margin-top: 12px; }
+input[type="tel"] { width: 100%; padding: 14px; font-size: 17px; font-family: inherit; color: var(--ink);
+  background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; }
+input[type="tel"]:focus { outline: none; border-color: var(--brand); }
+.nw-top { display: flex; gap: 12px; align-items: center; padding: 12px; }
+.nw-top img { width: 96px; height: 72px; object-fit: cover; border-radius: 12px; flex: 0 0 auto; background: var(--line); }
+.nw-top > div { flex: 1; min-width: 0; }
+#nwPlate { font-family: var(--plate-font); font-size: 22px; font-weight: 700; padding: 10px 12px;
+  text-transform: uppercase; letter-spacing: .03em; }
+.posts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.posts button { background: var(--card); color: var(--ink); border: 1.5px solid var(--line); padding: 12px 4px; font-size: 16px; }
+.posts span { display: block; font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+.posts span.free { color: var(--ok); font-weight: 600; }
+.posts button[aria-pressed="true"], .tile.on { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand);
+  background: var(--accent-bg); }
+.posts button[aria-pressed="true"] { color: var(--accent); }
+.svc-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; }
+.svc-head h2.section { flex: 1; margin: 0; }
+.svc-head span { font-size: 14px; color: var(--ink-soft); }
+.svc-head .seg { margin: 0; gap: 4px; }
+.svc-head .seg button { padding: 8px 14px; flex: 0 0 auto; }
+.tiles2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.tile { background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; overflow: hidden;
+  display: flex; flex-direction: column; }
+.tile > button { flex: 1; background: none; color: var(--ink); text-align: left; padding: 12px 14px; border-radius: 0;
+  font-size: 16px; line-height: 1.25; }
+.tile > button span { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+.tile.on > button { color: var(--accent); }
+.step { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 8px; gap: 6px; }
+.step button { width: 48px; height: 44px; padding: 0; font-size: 22px; line-height: 1; background: var(--card);
+  color: var(--ink); border: 1.5px solid var(--line); border-radius: 10px; }
+.step b { font-size: 17px; }
+.go-bar { position: sticky; bottom: 0; padding: 14px 0 calc(env(safe-area-inset-bottom) + 12px); margin-top: 14px;
+  background: var(--bg); }
+.list .item.tap { width: 100%; background: none; color: var(--ink); border-radius: 0; text-align: left; font-weight: 400;
+  justify-content: space-between; padding: 14px; font-size: 16px; }
+.list .item.tap:disabled { opacity: 1; }
+.item.tap .n { color: var(--ink-soft); white-space: nowrap; }
+.item.tap b { white-space: nowrap; }
+.item.tap .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item.tap small { display: block; color: var(--ink-soft); font-size: 13px; }
+.list .item.sum { justify-content: space-between; font-weight: 700; font-size: 17px; }
+.big.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.big button.write { background: #047857; }
+.big .count { position: absolute; top: 8px; right: 8px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px;
+  background: #fff; color: #b91c1c; font-size: 14px; font-weight: 700; line-height: 24px; }
+.car .unread { background: #047857; color: #fff; margin-top: 10px; padding: 12px; font-size: 15px; }
+#oCap { margin: 4px 0 14px; }
+#oCap summary { padding: 12px 0; color: var(--brand); font-weight: 600; cursor: pointer; }
+.sheet { position: fixed; inset: 0; z-index: 40; background: rgba(15, 23, 42, .5); display: flex; align-items: flex-end; }
+.sheet-box { width: 100%; max-height: 88vh; overflow: auto; background: var(--card); border-radius: 20px 20px 0 0;
+  padding: 20px 16px calc(env(safe-area-inset-bottom) + 20px); }
+.sheet-box h3 { margin: 0 0 12px; font-size: 19px; }
+.sheet-box .opt { background: none; color: var(--ink); text-align: left; border-radius: 0; padding: 16px 4px;
+  border-bottom: 1px solid var(--line); }
+.sheet-box > .opt:last-child { border-bottom: 0; }
+.sheet-box .acts { display: grid; gap: 10px; margin-top: 16px; }
+.sheet-box .step { padding: 8px 0; justify-content: center; gap: 24px; }
+.sheet-box .step button { width: 64px; height: 56px; }
+.sheet-box .step b { font-size: 26px; min-width: 40px; text-align: center; }
+.say { max-width: 88%; padding: 10px 14px; margin-bottom: 8px; border-radius: 16px; background: var(--card);
+  border: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.say.mine { margin-left: auto; background: var(--accent-bg); border-color: transparent; }
+.say small { display: block; color: var(--ink-soft); font-size: 13px; white-space: normal; }
+.qr { display: block; width: 220px; height: 220px; margin: 0 auto 12px; border-radius: 12px; background: #fff; }
+.links { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.links a, .links button, .call-btn { display: block; padding: 14px 8px; text-align: center; font-size: 16px; font-weight: 600;
+  border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); text-decoration: none; }
+.call-btn { margin-top: 10px; }
+.cal-head { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.cal-head > button { width: 56px; padding: 12px 0; font-size: 24px; line-height: 1; }
+.cal-day { flex: 1; min-width: 0; position: relative; text-align: center; padding: 14px 6px; margin: 0; }
+.cal-day b { color: var(--ink); font-size: 17px; }
+.cal-day input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.item.tap .at { font-size: 17px; min-width: 52px; }
+.item.past { opacity: .6; }
+.item.task { color: var(--ink); font-size: 16px; font-weight: 400; margin: 0; }
+.item.task input { width: 24px; height: 24px; flex: 0 0 auto; margin: 0; accent-color: var(--ok); }
+.item.task .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item.task small { display: block; color: var(--ink-soft); font-size: 13px; }
+.item.task small.bad { color: var(--bad); }
+.item.task.done .nm { text-decoration: line-through; color: var(--ink-soft); }
+.sheet-box input[type="date"], .sheet-box input[type="time"] { width: 100%; padding: 13px; font-size: 16px; font-family: inherit;
+  color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 50;
+  padding: 14px 16px; border-radius: 14px; background: #0f172a; color: #fff; font-weight: 600; text-align: center; }
 
 .note { font-size: 14px; color: var(--ink-soft); margin: 10px 0 0; }
 .bad { color: var(--bad); }
@@ -293,6 +386,7 @@ nav.tabs button[hidden] { display: none; }
   </div>
   <button type="button" class="ghost small" id="logoutBtn" hidden>Выйти</button>
 </header>
+<div class="places" id="places" role="group" aria-label="Где вы сейчас" hidden></div>
 
 <!-- Первый заход: телефон ещё не знаком -->
 <section id="screenConnect" hidden>
@@ -346,6 +440,7 @@ nav.tabs button[hidden] { display: none; }
       <circle cx="12" cy="13" r="3.5"/></svg>
     Новая машина
   </label>
+  <button type="button" class="ghost" id="newPlate" style="margin-bottom:14px" hidden></button>
   <div id="cars"></div>
   <button type="button" class="ghost" id="reload">Обновить список</button>
 </section>
@@ -357,7 +452,7 @@ nav.tabs button[hidden] { display: none; }
     <div class="sub" id="oWhat"></div>
   </div>
 
-  <div class="big">
+  <div class="big" id="oBig">
     <label>
       <input id="oPhoto" type="file" accept="image/*" capture="environment" multiple>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -365,11 +460,19 @@ nav.tabs button[hidden] { display: none; }
     </label>
     <button type="button" id="oVideo">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg>
-      Видео · до 60 с
+      <span id="oVideoText">Видео · до 60 с</span>
+    </button>
+    <button type="button" class="write" id="oWrite" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
+      Написать
+      <span class="count" id="oUnread" hidden></span>
     </button>
   </div>
   <input id="oVideoFile" type="file" accept="video/*" capture="environment" hidden>
 
+  <div id="oLive" hidden></div>
+  <details id="oCap" open>
+  <summary id="oCapSum" hidden>Подпись к фото и видео</summary>
   <label>Подпись — одним касанием</label>
   <div class="chips" id="oChips"></div>
   <label for="oWheel">Колесо</label>
@@ -383,6 +486,7 @@ nav.tabs button[hidden] { display: none; }
   </select>
   <label for="oText" style="margin-top:12px">Своими словами — необязательно</label>
   <input id="oText" type="text" placeholder="Ездить опасно — может лопнуть">
+  </details>
 
   <div id="oSending" hidden>
     <div class="progress"><div id="oBar"></div></div>
@@ -543,6 +647,78 @@ nav.tabs button[hidden] { display: none; }
   <button type="button" class="ghost" id="doneBack">К списку машин</button>
 </section>
 
+<!-- Наряд целиком с телефона (решение владельца 03.12.2026): кто приехал -->
+<section id="screenNew" hidden>
+  <div class="card nw-top">
+    <img id="nwPhoto" alt="Снимок машины" hidden>
+    <div>
+      <input id="nwPlate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+             placeholder="А123ВС77" aria-label="Номер машины" maxlength="12">
+      <p class="hint-line" id="nwState" style="margin-top:6px"></p>
+    </div>
+  </div>
+  <button type="button" id="nwOpened" style="margin-bottom:14px" hidden>Машина уже в цеху — открыть наряд</button>
+  <div id="nwForm" hidden>
+    <div class="seg" id="nwDirs" role="group" aria-label="На что приехал" style="margin:0 0 14px"></div>
+    <div id="nwClient">
+      <label for="nwPhone">Телефон клиента</label>
+      <input id="nwPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+7">
+      <label for="nwName" class="field-gap">Имя</label>
+      <input id="nwName" type="text" autocomplete="off" maxlength="100">
+      <p class="hint-line" id="nwKnown"></p>
+    </div>
+    <span class="badge" id="nwBooked" hidden></span>
+    <div class="two field-gap">
+      <div id="nwVehicleBox"><label for="nwVehicle">Класс машины</label><select id="nwVehicle"></select></div>
+      <div id="nwDiameterBox"><label for="nwDiameter">Диаметр</label><select id="nwDiameter"></select></div>
+      <div id="nwWashBox"><label for="nwWash" id="nwWashLabel">Класс для мойки</label><select id="nwWash"></select></div>
+    </div>
+    <button type="button" id="nwNext" style="margin-top:16px">Дальше: пост и услуги</button>
+  </div>
+  <p class="note bad" id="nwError" role="alert" hidden></p>
+  <button type="button" class="ghost" id="nwHand" style="margin-top:12px" hidden>Передать приёмщику</button>
+</section>
+
+<!-- Пост, люди, услуги: новый наряд и правка открытого -->
+<section id="screenWork" hidden>
+  <div id="wkStart"></div>
+  <div class="seg" id="wkTabs" style="margin:0 0 4px" hidden></div>
+  <div id="wkBody"></div>
+  <p class="note bad" id="wkError" role="alert" hidden></p>
+  <div class="go-bar"><button type="button" id="wkGo">Создать наряд</button></div>
+</section>
+
+<!-- Календарь: записи и задачи дня -->
+<section id="screenCal" hidden>
+  <div class="cal-head">
+    <button type="button" class="ghost" id="calPrev" aria-label="Вчера">‹</button>
+    <label class="cal-day"><b id="calTitle"></b><input type="date" id="calDate" aria-label="Выбрать день"></label>
+    <button type="button" class="ghost" id="calNext" aria-label="Завтра">›</button>
+  </div>
+  <div class="two" id="calAdd" hidden>
+    <button type="button" id="calBook">Записать машину</button>
+    <button type="button" class="ghost" id="calTask">+ Задача</button>
+  </div>
+  <div id="calBody" aria-live="polite"></div>
+</section>
+
+<!-- Переписка с клиентом -->
+<section id="screenChat" hidden>
+  <div class="card" id="chLink" hidden></div>
+  <div id="chFeed" aria-live="polite"></div>
+  <h2 class="section">Быстрые сообщения</h2>
+  <div class="chips" id="chQuick"></div>
+  <div class="card" style="padding:10px;display:flex;gap:8px">
+    <input id="chText" type="text" placeholder="Сообщение клиенту" aria-label="Сообщение клиенту" maxlength="1000" style="flex:1;min-width:0">
+    <button type="button" id="chSend" style="width:auto;padding:12px 16px">Отправить</button>
+  </div>
+  <button type="button" class="ghost" id="chShow" hidden>Показать ссылку клиенту</button>
+  <a class="call-btn" id="chCall" hidden>Позвонить клиенту</a>
+</section>
+
+<div class="sheet" id="sheet" hidden><div class="sheet-box" id="sheetBox" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
 <!-- Запись видео -->
 <div class="rec" id="rec" hidden>
   <video id="recView" playsinline muted autoplay></video>
@@ -556,6 +732,7 @@ nav.tabs button[hidden] { display: none; }
 
 <nav class="tabs" id="tabs" hidden>
   <button type="button" data-tab="cars" aria-current="page">Машины</button>
+  <button type="button" data-tab="cal">Календарь</button>
   <button type="button" data-tab="earn">Заработок</button>
   <button type="button" data-tab="storage">Хранение</button>
   <button type="button" data-tab="partners">Партнёры</button>
@@ -576,28 +753,31 @@ function $(id) { return document.getElementById(id); }
 var SCREENS = ['screenConnect', 'screenHome', 'screenWho', 'screenCars', 'screenOrder',
                'screenOffer', 'screenEarn', 'screenArrival', 'screenArrivalDone',
                'screenPartners', 'screenPartner', 'screenStorage', 'screenStoreSet',
-               'screenStorePhoto'];
+               'screenStorePhoto', 'screenNew', 'screenWork', 'screenChat', 'screenCal'];
 
 function show(name, back) {
+  closeSheet();
   SCREENS.forEach(function (id) { $(id).hidden = (id !== name); });
   $('backBtn').hidden = !back;
   state.back = back || null;
   var inside = state.me && state.me.employee;
   var tabbed = name === 'screenCars' || name === 'screenEarn' || name === 'screenPartners'
-    || name === 'screenStorage';
+    || name === 'screenStorage' || name === 'screenCal';
   $('logoutBtn').hidden = !(inside && tabbed);
+  drawPlaces(tabbed || name === 'screenWho');
   // Вкладки: «Заработок» — если владелец открыл, «Партнёры» — кто согласует,
   // «Хранение» — если цех включил фото колёс (и без входа тоже)
   var earnOn = !!(inside && state.me.salary_visible);
   var partnersOn = !!(inside && state.me.partners);
   var storageOn = !!(state.me && state.me.storage_photo);
-  $('tabs').hidden = !((earnOn || partnersOn || storageOn) && tabbed);
+  var calOn = !!(inside && state.me.calendar);
+  $('tabs').hidden = !((earnOn || partnersOn || storageOn || calOn) && tabbed);
   [].slice.call($('tabs').querySelectorAll('button')).forEach(function (button) {
     var tab = button.getAttribute('data-tab');
-    button.hidden = (tab === 'earn' && !earnOn) || (tab === 'partners' && !partnersOn)
+    button.hidden = (tab === 'cal' && !calOn) || (tab === 'earn' && !earnOn) || (tab === 'partners' && !partnersOn)
       || (tab === 'storage' && !storageOn);
     var current = name === 'screenEarn' ? 'earn' : (name === 'screenPartners' ? 'partners'
-      : (name === 'screenStorage' ? 'storage' : 'cars'));
+      : (name === 'screenStorage' ? 'storage' : (name === 'screenCal' ? 'cal' : 'cars')));
     var on = tab === current;
     if (on) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -605,6 +785,28 @@ function show(name, back) {
 }
 
 $('backBtn').addEventListener('click', function () { if (state.back) state.back(); });
+
+// Работает в двух местах: телефон помнит все точки, куда его подключали по QR
+function drawPlaces(on) {
+  if (on !== undefined) state.placesOn = on;
+  on = state.placesOn;
+  var rows = state.places || [];
+  $('places').hidden = !(on && rows.length > 1);
+  if ($('places').hidden) return;
+  $('places').innerHTML = rows.map(function (row) {
+    return '<button type="button" data-p="' + row.id + '" aria-pressed="' + row.current + '">' + escape(row.title) + '</button>';
+  }).join('');
+  [].slice.call($('places').querySelectorAll('[data-p]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (button.getAttribute('aria-pressed') === 'true') return;
+      api('/m/place', { method: 'POST', json: { id: Number(button.getAttribute('data-p')) } }).then(function (data) {
+        try { localStorage.setItem(KEY, data.key); localStorage.removeItem(SKIP); } catch (e) {}
+        // С чистого листа: машины, право и вход у другой точки свои
+        location.replace('/m');
+      }).catch(function (e) { alert(e.message); });
+    });
+  });
+}
 
 function escape(text) {
   return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
@@ -678,6 +880,7 @@ $('homeDone').addEventListener('click', function () { start(); });
 // --- Кто вы ----------------------------------------------------------------
 
 function start() {
+  api('/m/places').then(function (data) { state.places = data.places; drawPlaces(); }).catch(function () {});
   api('/m/me').then(function (me) {
     state.me = me;
     $('title').textContent = me.shop || 'Кабинет мастера';
@@ -775,17 +978,26 @@ function carCard(car) {
     + '<button type="button" class="ghost" data-open="' + car.order_local_id + '">Фото</button>'
     + '<button type="button" class="ghost" data-video="' + car.order_local_id + '">Видео</button>'
     + press + '</div>'
+    + (car.unread && canOrders() ? '<button type="button" class="unread" data-chat="' + car.order_local_id
+       + '">Клиент пишет · ' + car.unread + '</button>' : '')
     + (sentText.length ? '<div class="sent">Клиенту: ' + sentText.join(', ')
        + (sent.viewed ? ' · посмотрел' : '') + '</div>' : '')
     + '</div>';
 }
 
-function loadCars() {
+// quiet — обновить список на месте, экран не дёргать
+function loadCars(quiet) {
+  quiet = quiet === true;
   $('reload').hidden = false;
   api('/m/cars').then(function (data) {
+    if (quiet && $('screenCars').hidden) return;
     state.cars = data.cars;
+    state.arrivalDirs = data.arrival_directions || [];
     $('title').textContent = data.shop || 'Кабинет мастера';
     $('newCar').hidden = !(data.arrival_directions || []).length;
+    $('newPlate').hidden = !canOrders();
+    $('newPlate').className = $('newCar').hidden ? '' : 'ghost';
+    $('newPlate').textContent = $('newCar').hidden ? 'Новая машина' : 'Вписать номер без фото';
     var canLogin = state.me && state.me.employees.some(function (person) { return person.has_pin; });
     $('who').textContent = data.name ? data.name : (canLogin ? 'Без входа — только фото' : '');
 
@@ -794,7 +1006,8 @@ function loadCars() {
     var html = '';
     if (!data.cars.length) {
       html = '<div class="empty">Сейчас в цеху пусто.<br>'
-        + 'Машина появится здесь, когда приёмщик заведёт наряд.</div>';
+        + (canOrders() ? 'Нажмите кнопку выше, чтобы завести наряд.'
+           : 'Машина появится здесь, когда приёмщик заведёт наряд.') + '</div>';
     } else if (state.me && state.me.employee) {
       if (mine.length) {
         html += '<h2 class="section">Мои сейчас · ' + mine.length + '</h2>' + mine.map(carCard).join('');
@@ -808,8 +1021,9 @@ function loadCars() {
     }
     $('cars').innerHTML = html;
     bindCars();
-    show('screenCars');
+    if (!quiet) show('screenCars');
   }).catch(function (e) {
+    if (quiet) return;
     if (e.status === 401) return showStranger();
     $('cars').innerHTML = '<div class="empty">' + escape(e.message) + '</div>';
     show('screenCars');
@@ -819,6 +1033,9 @@ function loadCars() {
 function bindCars() {
   [].slice.call($('cars').querySelectorAll('[data-open]')).forEach(function (button) {
     button.addEventListener('click', function () { openOrder(Number(button.getAttribute('data-open'))); });
+  });
+  [].slice.call($('cars').querySelectorAll('[data-chat]')).forEach(function (button) {
+    button.addEventListener('click', function () { openOrder(Number(button.getAttribute('data-chat')), 'chat'); });
   });
   [].slice.call($('cars').querySelectorAll('[data-video]')).forEach(function (button) {
     button.addEventListener('click', function () {
@@ -868,7 +1085,8 @@ function caption() {
   return [state.chip, $('oWheel').value, $('oText').value.trim()].filter(Boolean).join(' · ');
 }
 
-var CHANNEL_WORDS = { telegram: 'получит в Telegram', push: 'получит уведомлением в кабинет' };
+var CHANNEL_WORDS = { telegram: 'получит в Telegram', push: 'получит уведомлением в кабинет',
+                      page: 'открыл страницу наряда — увидит там' };
 
 function openOrder(id, video) {
   api('/m/order/' + id).then(function (order) {
@@ -878,6 +1096,7 @@ function openOrder(id, video) {
     var client = order.client || {};
     $('oClient').innerHTML = '<b>' + escape(client.name || 'Клиент') + '</b> · '
       + (client.channel ? escape(CHANNEL_WORDS[client.channel] || client.channel)
+         : canOrders() ? 'ещё не открыл ссылку — нажмите «Написать»'
          : '<span class="bad">не подключил ни Telegram, ни кабинет — фото останется в наряде</span>');
     $('oWhat').textContent = (order.services || []).join(' · ');
     $('oResult').hidden = true;
@@ -891,9 +1110,12 @@ function openOrder(id, video) {
     $('oPress').className = order.state === 'work' ? 'okb' : '';
     $('oPress').textContent = order.state === 'work' ? 'Готово — сказать клиенту' : 'Начал работу';
     $('oPressState').hidden = true;
+    drawOrderMode();
 
     show('screenOrder', loadCars);
-    if (video) startVideo();
+    if (video === 'chat') openChat(id);
+    else if (video) startVideo();
+    loadLive();
   }).catch(function (e) {
     if (e.status === 401) return showStranger();
     alert(e.message);
@@ -1254,7 +1476,7 @@ function loadEarn() {
   button.addEventListener('click', function () {
     var tab = button.getAttribute('data-tab');
     if (tab === 'earn') loadEarn(); else if (tab === 'partners') loadPartners();
-    else if (tab === 'storage') loadStorage(); else loadCars();
+    else if (tab === 'storage') loadStorage(); else if (tab === 'cal') loadCal(''); else loadCars();
   });
 });
 
@@ -1672,7 +1894,9 @@ function startArrival(file) {
   input.addEventListener('change', function (event) {
     var file = (event.target.files || [])[0];
     event.target.value = '';
-    startArrival(file);
+    // Сам ведёт наряды — сам и заводит, без приёмщика
+    if (file && canOrders()) startNew(file);
+    else startArrival(file);
   });
 });
 
@@ -1712,6 +1936,1089 @@ $('arrCreate').addEventListener('click', function () {
 
 $('arrBack').addEventListener('click', loadCars);
 $('doneBack').addEventListener('click', loadCars);
+
+// --- Наряд целиком с телефона (решение владельца 03.12.2026) -----------------
+//
+// Команды делает программа в цеху: сервер только передаёт (POST /m/desk).
+// Права нет или цех не на связи — машину, как раньше, передают приёмщику
+
+var nw = { plate: '', photoId: null, url: null, form: null, dirs: [], client: null, timer: null, step: 0 };
+var work = { mode: '', blocks: [], cur: 0 };
+var chat = { id: null, timer: null, shown: '', linkOpen: false };
+
+function canOrders() { return !!(state.me && state.me.employee && state.me.orders); }
+function desk(op, args) { return api('/m/desk', { method: 'POST', json: { op: op, args: args || {} } }); }
+function all(box, query) { return [].slice.call(box.querySelectorAll(query)); }
+
+function toast(text) {
+  if (!text) return;
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(function () { $('toast').hidden = true; }, 3500);
+}
+
+// Кнопка занята, пока цех отвечает: второй раз не нажмут
+function busy(button, promise, word) {
+  var text = button.textContent;
+  button.disabled = true;
+  button.textContent = word || 'Минуту…';
+  function back() { button.disabled = false; button.textContent = text; }
+  return promise.then(function (data) { back(); return data; }, function (e) { back(); throw e; });
+}
+
+function sheet(html) {
+  $('sheetBox').innerHTML = html;
+  $('sheet').hidden = false;
+  return $('sheetBox');
+}
+function closeSheet() { $('sheet').hidden = true; $('sheetBox').innerHTML = ''; }
+$('sheet').addEventListener('click', function (event) { if (event.target === $('sheet')) closeSheet(); });
+
+function optionsHtml(rows, value, empty) {
+  return (empty ? '<option value="">' + empty + '</option>' : '') + rows.map(function (row) {
+    var key = row instanceof Array ? row[0] : row, title = row instanceof Array ? row[1] : row;
+    return '<option value="' + escape(key) + '"' + (key === value ? ' selected' : '') + '>' + escape(title) + '</option>';
+  }).join('');
+}
+
+// Поиск прощает: «е/ё», чужую раскладку («,fkfyc» — «баланс») и одну опечатку
+var EN = "qwertyuiop[]asdfghjkl;'zxcvbnm,.", RU = 'йцукенгшщзхъфывапролджэячсмитьбю';
+function plain(text) { return String(text || '').toLowerCase().replace(/ё/g, 'е').replace(/ъ/g, 'ь'); }
+function otherKeys(text) {
+  return text.split('').map(function (ch) { var i = EN.indexOf(ch); return i < 0 ? ch : RU[i]; }).join('');
+}
+function near(word, query) {
+  if (word.indexOf(query) >= 0) return true;
+  if (query.length < 4) return false;
+  // Одна лишняя, пропущенная или чужая буква
+  var i = 0;
+  while (i < query.length && word[i] === query[i]) i += 1;
+  var tail = query.slice(i + 1);
+  return word.substr(i + 1, tail.length) === tail || word.substr(i, tail.length) === tail
+    || word.substr(i + 1, tail.length + 1) === query.slice(i);
+}
+function finds(name, query) {
+  var whole = plain(name), words = whole.split(/[\s+,()\/-]+/);
+  function match(text) {
+    return plain(text).split(/\s+/).filter(Boolean).every(function (part) {
+      return whole.indexOf(part) >= 0 || words.some(function (word) { return near(word, part); });
+    });
+  }
+  return match(query) || match(otherKeys(query.toLowerCase()));
+}
+
+// --- Шаг 1: кто приехал ---
+
+function startNew(file) {
+  if (nw.url) URL.revokeObjectURL(nw.url);
+  clearTimeout(nw.timer);
+  nw = { plate: '', photoId: null, url: null, form: null, dirs: [], client: null, timer: null, step: nw.step + 1 };
+  var step = nw.step;
+  $('nwPlate').value = '';
+  hideNew();
+  $('nwPhoto').hidden = !file;
+  $('nwState').textContent = file ? 'Читаем номер…' : 'Впишите номер машины';
+  showNew();
+  if (!file) { $('nwPlate').focus(); return; }
+  nw.url = URL.createObjectURL(file);
+  $('nwPhoto').src = nw.url;
+  shrink(file).then(function (blob) {
+    var form = new FormData();
+    form.append('photo', blob, 'car.jpg');
+    return api('/m/arrival/recognize', { method: 'POST', body: form });
+  }).then(function (data) {
+    if (step !== nw.step) return;
+    nw.photoId = data.photo_id;
+    // Пока читали, номер уже вписали руками — его не трогаем
+    if ($('nwPlate').value) return;
+    $('nwPlate').value = data.plate || '';
+    if (data.plate && data.plate_complete) return lookUp();
+    $('nwState').textContent = data.plate ? 'Регион не прочитался — допишите' : 'Номер не прочитался — впишите';
+  }).catch(function (e) {
+    if (step !== nw.step) return;
+    if (e.status === 401) return showStranger();
+    if (!$('nwPlate').value) $('nwState').textContent = 'Снимок не отправился. Впишите номер';
+  });
+}
+
+function showNew() {
+  $('title').textContent = 'Новая машина';
+  $('who').textContent = 'Шаг 1 из 2 · кто приехал';
+  show('screenNew', loadCars);
+}
+
+function hideNew() {
+  ['nwForm', 'nwOpened', 'nwHand', 'nwError'].forEach(function (id) { $(id).hidden = true; });
+}
+
+$('newPlate').addEventListener('click', function () { startNew(null); });
+
+$('nwPlate').addEventListener('input', function () {
+  var fixed = plateText($('nwPlate').value);
+  if (fixed !== $('nwPlate').value) $('nwPlate').value = fixed;
+  if (fixed === nw.plate) return;
+  nw.plate = '';
+  hideNew();
+  clearTimeout(nw.timer);
+  // Обычный номер ищем сразу, прицеп или иностранный — когда перестали вписывать
+  if (fixed.length >= 4) nw.timer = setTimeout(lookUp, plateLooksFull(fixed) ? 300 : 1500);
+});
+
+function lookUp() {
+  var plate = plateText($('nwPlate').value), step = nw.step;
+  if (plate.length < 4) return;
+  nw.plate = plate;
+  $('nwState').textContent = 'Смотрим, кто это…';
+  function current() { return step === nw.step && plateText($('nwPlate').value) === plate; }
+  desk('start', { plate: plate }).then(function (form) {
+    if (!current()) return;
+    nw.form = form;
+    drawNew();
+  }).catch(function (e) {
+    if (!current()) return;
+    if (e.status === 401) return showStranger();
+    nw.plate = '';
+    $('nwState').textContent = '';
+    newError(e.message);
+    $('nwHand').hidden = !(state.arrivalDirs || []).length;
+  });
+}
+
+function newError(text) { $('nwError').textContent = text || ''; $('nwError').hidden = !text; }
+
+function drawNew() {
+  var form = nw.form;
+  $('nwState').textContent = form.client.known ? 'Есть в базе' : 'У нас впервые';
+  $('nwOpened').hidden = !form.open_order;
+  var keys = form.directions.map(function (d) { return d.key; });
+  nw.dirs = form.chosen.length ? form.chosen.slice() : [keys[0]];
+  var buttons = form.directions.map(function (d) { return [d.key, d.title]; });
+  if (keys.length > 1) buttons.push([keys.join(','), 'Оба']);
+  $('nwDirs').hidden = keys.length < 2;
+  $('nwDirs').innerHTML = buttons.map(function (b) {
+    return '<button type="button" data-dirs="' + b[0] + '">' + escape(b[1]) + '</button>';
+  }).join('');
+  all($('nwDirs'), 'button').forEach(function (button) {
+    button.addEventListener('click', function () { nw.dirs = button.getAttribute('data-dirs').split(','); drawDirs(); });
+  });
+  nw.client = form.client;
+  $('nwClient').hidden = !form.clients;
+  $('nwPhone').value = form.client.phone || '';
+  $('nwName').value = form.client.name || '';
+  $('nwKnown').textContent = form.client.known ? form.client.status : '';
+  $('nwBooked').hidden = !form.booking;
+  if (form.booking) $('nwBooked').textContent = 'Записан сегодня на ' + form.booking.time;
+  $('nwVehicle').innerHTML = optionsHtml(form.vehicles, form.vehicle_type);
+  $('nwDiameter').innerHTML = optionsHtml(form.diameters, form.diameter, 'Выберите');
+  $('nwWash').innerHTML = optionsHtml(form.wash_classes, form.wash_class, 'Выберите');
+  drawDirs();
+  $('nwForm').hidden = false;
+}
+
+function drawDirs() {
+  var tire = nw.dirs.indexOf('tire') >= 0, wash = nw.dirs.indexOf('wash') >= 0, common = nw.form.common_class;
+  all($('nwDirs'), 'button').forEach(function (button) {
+    button.setAttribute('aria-pressed', String(button.getAttribute('data-dirs') === nw.dirs.join(',')));
+  });
+  // У мойки диаметра нет, а класс спрашиваем один раз, если он общий
+  $('nwVehicleBox').hidden = !(tire || common);
+  $('nwDiameterBox').hidden = !tire;
+  $('nwWashBox').hidden = !wash || common;
+  $('nwWashLabel').textContent = tire ? 'Класс для мойки' : 'Класс машины';
+}
+
+$('nwPhone').addEventListener('input', function () {
+  var phone = $('nwPhone').value, digits = phone.replace(/\D/g, '');
+  nw.client = null;
+  clearTimeout(nw.timer);
+  if (digits.length < 10) return;
+  nw.timer = setTimeout(function () {
+    desk('client', { phone: phone, plate: nw.plate }).then(function (found) {
+      if ($('nwPhone').value !== phone) return;
+      nw.client = found;
+      if (found.id && found.name) $('nwName').value = found.name;
+      $('nwKnown').textContent = found.status || '';
+    }).catch(function () {});
+  }, 500);
+});
+
+$('nwOpened').addEventListener('click', function () { openOrder(nw.form.open_order); });
+
+$('nwNext').addEventListener('click', function () {
+  var form = nw.form, common = form.common_class;
+  var args = { plate: nw.plate, directions: nw.dirs, vehicle_type: $('nwVehicle').value || form.vehicle_type,
+               wash_class: common ? $('nwVehicle').value : $('nwWash').value, diameter: $('nwDiameter').value };
+  newError('');
+  if (nw.dirs.indexOf('tire') >= 0 && !args.diameter) return newError('Выберите диаметр');
+  if (nw.dirs.indexOf('wash') >= 0 && !args.wash_class) return newError('Выберите класс машины для мойки');
+  busy($('nwNext'), desk('work', args)).then(function (data) {
+    work = { mode: 'create', cur: 0, args: args, blocks: data.blocks.map(freshBlock) };
+    drawWork();
+  }).catch(function (e) { newError(e.message); });
+});
+
+// Цех не на связи: машину, как и раньше, заводит приёмщик
+$('nwHand').addEventListener('click', function () {
+  var plate = plateText($('nwPlate').value);
+  busy($('nwHand'), api('/m/arrival', { method: 'POST', json: { photo_id: nw.photoId, plate: plate,
+                                                               directions: (state.arrivalDirs || ['tire']).slice(0, 1) } }))
+    .then(function () { $('doneplate').textContent = plate; show('screenArrivalDone'); })
+    .catch(function (e) { newError(e.message); });
+});
+
+// --- Шаг 2: пост, люди, услуги ---
+
+function wheelsCount() {
+  try { return Number(localStorage.getItem('tire-wheels')) || 4; } catch (e) { return 4; }
+}
+
+function freshBlock(block) {
+  var me = state.me.employee.local_id, shift = block.people.some(function (p) { return p.on_shift; });
+  block.chosen = {};
+  block.people.forEach(function (p) {
+    // Себя отмечаем сразу, если ты на смене; один человек — он и делает
+    if ((p.id === me && (p.on_shift || !shift)) || block.people.length === 1) block.chosen[p.id] = true;
+  });
+  block.picked = {};
+  block.more = false;
+  block.query = '';
+  return block;
+}
+
+function chosenPeople(block) {
+  return block.people.filter(function (p) { return block.chosen[p.id]; }).map(function (p) { return p.id; });
+}
+
+function drawWork() {
+  var mode = work.mode;
+  $('title').textContent = mode === 'create' ? work.args.plate : state.order.license_plate;
+  $('who').textContent = mode === 'create' ? 'Шаг 2 из 2 · что делаем' : (mode === 'add' ? 'Добавить услуги' : 'Пост и мастера');
+  $('wkError').hidden = true;
+  drawBlock();
+  show('screenWork', mode === 'create' ? showNew : function () { openOrder(state.order.order_local_id); });
+}
+
+function priceOf(s, picked) { return picked && picked.price != null ? picked.price : s.price; }
+
+function sumOf(block) {
+  return block.services.reduce(function (sum, s) {
+    var p = block.picked[s.id];
+    return p ? sum + priceOf(s, p) * p.qty : sum;
+  }, 0);
+}
+
+function priceText(s, picked) {
+  var price = priceOf(s, picked);
+  if (!price && s.editable) return 'впишите цену';
+  if (picked && picked.qty > 1) return picked.qty + ' × ' + money(price) + ' = ' + money(price * picked.qty);
+  return money(price);
+}
+
+function tileHtml(s, block) {
+  var p = block.picked[s.id];
+  return '<div class="tile' + (p ? ' on' : '') + '"><button type="button" data-svc="' + s.id + '" aria-pressed="' + !!p + '">'
+    + escape(s.name) + '<span>' + priceText(s, p) + (p && p.wheels ? ' · ' + escape(p.wheels.join(', ')) : '') + '</span></button>'
+    + (p && !p.wheels ? '<div class="step"><button type="button" data-less="' + s.id + '" aria-label="Меньше">−</button><b>' + p.qty
+       + '</b><button type="button" data-plus="' + s.id + '" aria-label="Больше">+</button></div>' : '') + '</div>';
+}
+
+function postsHtml(block) {
+  return '<div class="posts">' + block.posts.map(function (p) {
+    return '<button type="button" data-post="' + p.post + '" aria-pressed="' + (p.post === block.post) + '">Пост ' + p.post
+      + '<span' + (p.free ? ' class="free"' : '') + '>' + escape(p.text) + '</span></button>';
+  }).join('') + '</div>';
+}
+
+function drawBlock() {
+  var block = work.blocks[work.cur], html = '', mode = work.mode;
+  $('wkTabs').hidden = work.blocks.length < 2;
+  $('wkTabs').innerHTML = work.blocks.map(function (b, i) {
+    var n = Object.keys(b.picked).length;
+    return '<button type="button" data-dir="' + i + '" aria-pressed="' + (i === work.cur) + '">' + escape(b.title) + (n ? ' · ' + n : '') + '</button>';
+  }).join('');
+  // Приехал и на то и на другое: занимаем пост там, с чего начинаем. Второй — при переводе
+  var timed = work.blocks.filter(function (b) { return b.posts.length; });
+  var first = mode === 'create' && timed.length > 1;
+  if (first && timed.indexOf(work.start) < 0) work.start = timed[0];
+  $('wkStart').innerHTML = first ? '<h2 class="section">С чего начинаем</h2><div class="seg" style="margin:0 0 10px">' + timed.map(function (b) {
+    return '<button type="button" data-start="' + work.blocks.indexOf(b) + '" aria-pressed="' + (b === work.start) + '">' + escape(b.title) + '</button>';
+  }).join('') + '</div>' + postsHtml(work.start) + '<h2 class="section">Что делаем</h2>' : '';
+  if (mode !== 'add') {
+    if (block.posts.length && !first) html += '<h2 class="section">Пост</h2>' + postsHtml(block);
+    if (block.people.length) {
+      html += '<h2 class="section">' + escape(block.people_title) + '</h2><div class="chips">' + block.people.map(function (p) {
+        return '<button type="button" data-man="' + p.id + '" aria-pressed="' + !!block.chosen[p.id] + '">' + escape(p.name) + '</button>';
+      }).join('') + '</div>';
+    }
+  }
+  if (mode !== 'place') {
+    var often = block.services.filter(function (s) { return s.often; }).sort(function (a, b) { return a.often - b.often; });
+    var rest = block.services.filter(function (s) { return !s.often; });
+    var extra = rest.filter(function (s) { return block.picked[s.id]; });
+    html += '<div class="svc-head"><h2 class="section">Услуги</h2>' + (block.direction === 'tire'
+      ? '<span>колёс</span><div class="seg" role="group" aria-label="Сколько колёс">' + [1, 2, 4].map(function (n) {
+        return '<button type="button" data-wheels="' + n + '" aria-pressed="' + (n === wheelsCount()) + '">' + n + '</button>';
+      }).join('') + '</div>' : '') + '</div>';
+    html += '<div class="tiles2">' + often.concat(extra).map(function (s) { return tileHtml(s, block); }).join('') + '</div>';
+    if (rest.length) {
+      html += block.more ? '<input type="search" id="wkFind" placeholder="Поиск услуги" aria-label="Поиск услуги" autocomplete="off" value="'
+        + escape(block.query) + '"><div class="card list" id="wkRest" style="margin-top:8px"></div>'
+        : '<button type="button" class="ghost" id="wkMore">Ещё услуги · ' + rest.length + '</button>';
+    }
+  }
+  $('wkBody').innerHTML = html;
+  bindBlock(block);
+  if (block.more && mode !== 'place') drawRest(block);
+  var total = work.blocks.reduce(function (sum, b) { return sum + sumOf(b); }, 0);
+  $('wkGo').textContent = mode === 'place' ? 'Сохранить' : (mode === 'add' ? 'Добавить в наряд' : 'Создать наряд')
+    + (total ? ' · ' + money(total) : '');
+  $('wkGo').disabled = mode === 'add' && !work.blocks.some(function (b) { return Object.keys(b.picked).length; });
+}
+
+function drawRest(block) {
+  var list = block.services.filter(function (s) { return !s.often && !block.picked[s.id] && finds(s.name, block.query); });
+  $('wkRest').innerHTML = list.length ? list.map(function (s) {
+    return '<button type="button" class="item tap" data-svc="' + s.id + '"><span class="nm">' + escape(s.name) + '</span><span class="n">'
+      + priceText(s) + '</span></button>';
+  }).join('') : '<div class="item"><div class="body"><span>Ничего не нашлось</span></div></div>';
+  all($('wkRest'), '[data-svc]').forEach(function (button) {
+    button.addEventListener('click', function () { tapService(block, Number(button.getAttribute('data-svc'))); });
+  });
+}
+
+function bindBlock(block) {
+  function on(name, then) {
+    all($('screenWork'), '[data-' + name + ']').forEach(function (button) {
+      button.addEventListener('click', function () { then(button.getAttribute('data-' + name)); drawBlock(); });
+    });
+  }
+  on('dir', function (v) { work.cur = Number(v); });
+  on('start', function (v) { work.start = work.blocks[v]; work.cur = Number(v); });
+  on('post', function (v) { ($('wkStart').innerHTML ? work.start : block).post = Number(v); });
+  on('man', function (v) { block.chosen[v] = !block.chosen[v]; });
+  on('less', function (v) { if (block.picked[v].qty > 1) block.picked[v].qty -= 1; else delete block.picked[v]; });
+  on('plus', function (v) { block.picked[v].qty = Math.min(99, block.picked[v].qty + 1); });
+  on('wheels', function (v) {
+    try { localStorage.setItem('tire-wheels', v); } catch (e) {}
+    block.services.forEach(function (s) {
+      var p = block.picked[s.id];
+      if (p && !s.wheels && !s.goods && s.often) p.qty = Number(v);
+    });
+  });
+  all($('wkBody'), '.tile [data-svc]').forEach(function (button) {
+    button.addEventListener('click', function () { tapService(block, Number(button.getAttribute('data-svc'))); });
+  });
+  if ($('wkMore')) $('wkMore').addEventListener('click', function () { block.more = true; drawBlock(); $('wkFind').focus(); });
+  if ($('wkFind')) $('wkFind').addEventListener('input', function () { block.query = $('wkFind').value; drawRest(block); });
+}
+
+function tapService(block, id) {
+  var s = block.services.filter(function (x) { return x.id === id; })[0];
+  if (block.picked[id]) { delete block.picked[id]; return drawBlock(); }
+  function put(row) { block.picked[id] = row; closeSheet(); drawBlock(); }
+  function priced(row) {
+    // Цена в прайсе есть — не спрашиваем
+    if (!s.editable || s.price) return put(row);
+    var box = sheet('<h3>' + escape(s.name) + '</h3><label for="shPrice">Цена, ₽</label><input id="shPrice" type="text" inputmode="decimal" value="'
+      + (s.price || '') + '"><div class="acts"><button type="button" data-ok>Добавить</button></div>');
+    $('shPrice').focus();
+    box.querySelector('[data-ok]').addEventListener('click', function () {
+      var price = parseFloat($('shPrice').value.replace(/\s/g, '').replace(',', '.'));
+      if (!(price >= 0)) { $('shPrice').focus(); return; }
+      row.price = price;
+      put(row);
+    });
+  }
+  if (!s.wheels || !block.wheels.length) {
+    return priced({ qty: block.direction === 'tire' && !s.goods && s.often ? wheelsCount() : 1 });
+  }
+  // Где ремонтировали: количество — по числу колёс
+  var chosen = {};
+  var box = sheet('<h3>' + escape(s.name) + ' — какие колёса?</h3><div class="chips">' + block.wheels.map(function (w) {
+    return '<button type="button" data-w="' + escape(w[0]) + '" aria-pressed="false">' + escape(w[1]) + '</button>';
+  }).join('') + '</div>' + (s.editable && s.price ? '<label for="shPrice">Цена за одно, ₽</label><input id="shPrice" type="text" inputmode="decimal" value="'
+    + s.price + '">' : '') + '<div class="acts"><button type="button" data-ok disabled>Добавить</button>'
+    + '<button type="button" class="ghost" data-skip>Пропустить</button></div>');
+  function priceRow(row) {
+    var price = $('shPrice') ? parseFloat($('shPrice').value.replace(/\s/g, '').replace(',', '.')) : NaN;
+    if (price >= 0 && price !== s.price) row.price = price;
+    return row;
+  }
+  function list() { return block.wheels.map(function (w) { return w[0]; }).filter(function (w) { return chosen[w]; }); }
+  all(box, '[data-w]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var key = button.getAttribute('data-w');
+      chosen[key] = !chosen[key];
+      button.setAttribute('aria-pressed', String(chosen[key]));
+      box.querySelector('[data-ok]').disabled = !list().length;
+    });
+  });
+  box.querySelector('[data-ok]').addEventListener('click', function () { priced(priceRow({ qty: list().length, wheels: list() })); });
+  box.querySelector('[data-skip]').addEventListener('click', function () { priced(priceRow({ qty: 1 })); });
+}
+
+function pickedRows(block) {
+  return Object.keys(block.picked).map(function (id) {
+    var p = block.picked[id];
+    return { id: Number(id), qty: p.qty, wheels: p.wheels || null, price: p.price == null ? null : p.price };
+  });
+}
+
+function workError(text) { $('wkError').textContent = text; $('wkError').hidden = false; }
+
+$('wkGo').addEventListener('click', function () {
+  $('wkError').hidden = true;
+  for (var i = 0; i < work.blocks.length && work.mode !== 'add'; i += 1) {
+    if (work.blocks[i].people.length && !chosenPeople(work.blocks[i]).length) {
+      work.cur = i;
+      drawBlock();
+      return workError('Отметьте, кто делает: ' + work.blocks[i].title.toLowerCase());
+    }
+  }
+  if (work.mode === 'create') return createOrder();
+  var id = state.order.order_local_id, call;
+  if (work.mode === 'add') {
+    call = desk('add', { id: id, services: work.blocks.reduce(function (list, b) { return list.concat(pickedRows(b)); }, []) });
+  } else {
+    call = work.blocks.reduce(function (chain, b) {
+      return chain.then(function () {
+        return desk('place', { id: id, direction: b.direction, post: b.post, people: b.people.length ? chosenPeople(b) : null });
+      });
+    }, Promise.resolve());
+  }
+  busy($('wkGo'), call, 'Сохраняем…').then(function (data) {
+    // Просто «Сохранено» — строкой, а «предыдущий не уложился» надо прочитать
+    if (data && data.message === 'Сохранено') toast(data.message);
+    else if (data && data.message) alert(data.message);
+    openOrder(id);
+  }).catch(function (e) { workError(e.message); });
+});
+
+function createOrder() {
+  var args = { plate: work.args.plate, vehicle_type: work.args.vehicle_type, wash_class: work.args.wash_class,
+               diameter: work.args.diameter, photo_id: nw.photoId,
+               blocks: work.blocks.map(function (b) {
+                 return { direction: b.direction, post: b.posts.length && (!work.start || work.start === b) ? b.post : null, people: chosenPeople(b), services: pickedRows(b) };
+               }) };
+  if (nw.form.clients) {
+    args.client_id = nw.client && nw.client.id;
+    args.client_name = $('nwName').value.trim();
+    args.client_phone = $('nwPhone').value.trim();
+  }
+  busy($('wkGo'), desk('create', args), 'Создаём наряд…').then(function (data) {
+    if (data.message) alert('Наряд создан. ' + data.message);
+    else toast('Наряд создан');
+    openOrder(data.id);
+  }).catch(function (e) { workError(e.message); });
+}
+
+// --- Календарь: записи и задачи ---
+
+var cal = { day: '', data: null };
+
+function loadCal(day, quiet) {
+  $('title').textContent = 'Календарь';
+  $('who').textContent = 'Записи и задачи';
+  if (!quiet) {
+    $('calBody').innerHTML = '<p class="note">Загружаем…</p>';
+    $('calAdd').hidden = true;
+    show('screenCal');
+  }
+  desk('cal_day', { day: day }).then(function (data) {
+    if ($('screenCal').hidden) return;
+    cal.day = data.day;
+    cal.data = data;
+    drawCal();
+  }).catch(function (e) {
+    if (e.status === 401) return showStranger();
+    $('calBody').innerHTML = '<p class="note bad">' + escape(e.message) + '</p>';
+  });
+}
+
+function drawCal() {
+  var data = cal.data;
+  $('calTitle').textContent = data.title;
+  $('calDate').value = data.day;
+  $('calAdd').hidden = !(data.can_book || data.can_task);
+  $('calBook').hidden = !data.can_book;
+  $('calTask').hidden = !data.can_task;
+  $('calAdd').className = data.can_book && data.can_task ? 'two' : '';
+  var html = '<h2 class="section">Записи · ' + data.bookings.length + '</h2><div class="card list">'
+    + (data.bookings.length ? data.bookings.map(function (b, i) {
+      var on = b.status === 'scheduled';
+      return '<button type="button" class="item tap' + (on ? '' : ' past') + '" data-b="' + i + '"><b class="at">' + escape(b.begin)
+        + '</b><span class="nm">' + escape(b.plate) + '<small>'
+        + escape([b.dir_title, b.info, on ? '' : b.status_title].filter(Boolean).join(' · ')) + '</small></span></button>';
+    }).join('') : '<div class="item"><div class="body"><span>Записей нет</span></div></div>') + '</div>'
+    + (data.offline ? '<p class="note bad">Нет связи с сервером: записи могли измениться</p>' : '')
+    + '<h2 class="section">Задачи · ' + data.tasks.filter(function (t) { return !t.done && !t.note; }).length + '</h2><div class="card list">'
+    + (data.tasks.length ? data.tasks.map(function (t) {
+      var sub = [t.time, t.cat_title, t.plate, t.sub].filter(Boolean).join(' · ');
+      return '<label class="item task' + (t.done ? ' done' : '') + '">'
+        + (t.note ? '' : '<input type="checkbox" data-t="' + t.id + '"' + (t.done ? ' checked' : '')
+           + (data.can_task && !t.partner ? '' : ' disabled') + '>')
+        + '<span class="nm">' + escape(t.body) + '<small' + (t.late ? ' class="bad"' : '') + '>'
+        + (t.late ? 'просрочено · ' : '') + escape(sub) + '</small></span></label>';
+    }).join('') : '<div class="item"><div class="body"><span>Задач нет</span></div></div>') + '</div>';
+  $('calBody').innerHTML = html;
+  all($('calBody'), '[data-b]').forEach(function (button) {
+    button.addEventListener('click', function () { bookingSheet(data.bookings[Number(button.getAttribute('data-b'))]); });
+  });
+  all($('calBody'), '[data-t]').forEach(function (box) {
+    box.addEventListener('change', function () {
+      box.disabled = true;
+      desk('cal_done', { id: Number(box.getAttribute('data-t')), done: box.checked })
+        .then(function (r) { toast(r.message); loadCal(cal.day, true); })
+        .catch(function (e) { alert(e.message); loadCal(cal.day, true); });
+    });
+  });
+}
+
+$('calPrev').addEventListener('click', function () { if (cal.data) loadCal(cal.data.prev, true); });
+$('calNext').addEventListener('click', function () { if (cal.data) loadCal(cal.data.next, true); });
+$('calDate').addEventListener('change', function () { if ($('calDate').value) loadCal($('calDate').value, true); });
+
+function bookingSheet(b) {
+  var on = b.status === 'scheduled';
+  var box = sheet('<h3>' + escape(b.begin + ' · ' + b.plate) + '</h3><p class="note" style="margin:0 0 12px">'
+    + escape([b.dir_title, b.info, b.status_title].filter(Boolean).join(' · ')) + '</p><div class="acts">'
+    + (b.phone ? '<a class="call-btn" style="margin:0" href="tel:' + escape(dial(b.phone)) + '">Позвонить ' + escape(b.phone) + '</a>' : '')
+    + (canOrders() && on && cal.data.today ? '<button type="button" data-go>Приехал — создать наряд</button>' : '') + '</div>');
+  var go = box.querySelector('[data-go]');
+  if (go) go.addEventListener('click', function () {
+    startNew(null);
+    $('nwPlate').value = b.plate;
+    $('nwPlate').dispatchEvent(new Event('input'));
+  });
+}
+
+// Записать машину: свободное время дня, клиент подтягивается по номеру
+$('calBook').addEventListener('click', function () { bookForm({ day: cal.day }, $('calBook')); });
+
+function bookForm(keep, button) {
+  busy(button, desk('cal_form', { day: keep.day, direction: keep.direction, wheels: keep.wheels })).then(function (f) {
+    var wash = f.direction === 'wash';
+    var box = sheet('<h3>Записать машину</h3>'
+      + (f.directions.length > 1 ? '<div class="seg" style="margin:0 0 12px">' + f.directions.map(function (d) {
+        return '<button type="button" data-d="' + d[0] + '" aria-pressed="' + (d[0] === f.direction) + '">' + escape(d[1]) + '</button>';
+      }).join('') + '</div>' : '')
+      + '<div class="two"><div><label for="bkDay">День</label><input type="date" id="bkDay" value="' + f.day + '"></div>'
+      + '<div><label for="bkTime">Время</label><select id="bkTime">'
+      + optionsHtml(f.slots, keep.time, f.slots.length ? '— выберите —' : 'всё занято') + '</select></div></div>'
+      + '<label for="bkPlate" class="field-gap">Номер машины</label><input type="text" id="bkPlate" autocomplete="off" autocapitalize="characters" maxlength="12">'
+      + '<p class="note" id="bkKnown" style="margin:6px 0 0"></p>'
+      + (wash ? '<label for="bkClass" class="field-gap">Класс машины</label><select id="bkClass">'
+          + optionsHtml(f.wash_classes, keep.wash_class, '— выберите —') + '</select>'
+        : '<label for="bkWheels" class="field-gap">Колёса</label><select id="bkWheels">'
+          + optionsHtml([['unknown', 'Не выяснили'], ['assembled', 'В сборе'], ['tires', 'Только шины']], keep.wheels || 'unknown') + '</select>')
+      + '<label for="bkPhone" class="field-gap">Телефон</label><input type="tel" id="bkPhone" autocomplete="off">'
+      + '<label for="bkName" class="field-gap">Имя</label><input type="text" id="bkName" autocomplete="off" maxlength="100">'
+      + '<p class="note bad" id="bkError" role="alert" hidden></p><div class="acts"><button type="button" data-ok>Записать</button></div>');
+    $('bkPlate').value = keep.plate || '';
+    $('bkPhone').value = keep.phone || '';
+    $('bkName').value = keep.name || '';
+    function now(direction) {
+      return { day: $('bkDay').value, date: $('bkDay').value, time: $('bkTime').value, direction: direction || f.direction,
+               plate: plateText($('bkPlate').value), phone: $('bkPhone').value.trim(), name: $('bkName').value.trim(),
+               wheels: wash ? keep.wheels : $('bkWheels').value, wash_class: wash ? $('bkClass').value : keep.wash_class };
+    }
+    // Другой день или направление — другое свободное время; вписанное остаётся
+    all(box, '[data-d]').forEach(function (b) {
+      b.addEventListener('click', function () { bookForm(now(b.getAttribute('data-d')), b); });
+    });
+    $('bkDay').addEventListener('change', function () { if ($('bkDay').value) bookForm(now(), box.querySelector('[data-ok]')); });
+    $('bkPlate').addEventListener('change', function () {
+      desk('cal_car', { plate: plateText($('bkPlate').value), direction: f.direction }).then(function (car) {
+        if (!$('bkKnown')) return;
+        $('bkKnown').textContent = car.text || '';
+        if (!$('bkPhone').value && car.phone) $('bkPhone').value = car.phone;
+        if (!$('bkName').value && car.name) $('bkName').value = car.name;
+        if ($('bkWheels') && car.wheels) $('bkWheels').value = car.wheels;
+        if ($('bkClass') && car.wash_class && !$('bkClass').value) $('bkClass').value = car.wash_class;
+      }).catch(function () {});
+    });
+    box.querySelector('[data-ok]').addEventListener('click', function (event) {
+      var row = now();
+      function bad(text) { $('bkError').textContent = text; $('bkError').hidden = false; }
+      if (!row.time) return bad('Выберите время');
+      busy(event.target, desk('cal_book', row), 'Записываем…').then(function (r) {
+        closeSheet();
+        toast(r.message);
+        loadCal(row.day, true);
+      }).catch(function (e) { bad(e.message); });
+    });
+  }).catch(function (e) { alert(e.message); });
+}
+
+$('calTask').addEventListener('click', function () {
+  busy($('calTask'), desk('cal_form', { day: cal.day, kind: 'task' })).then(function (f) {
+    var dir = f.direction;
+    var box = sheet('<h3>Задача</h3><label for="tkTitle">Что сделать</label><input type="text" id="tkTitle" maxlength="200" autocomplete="off">'
+      + '<div class="two field-gap"><div><label for="tkDay">День</label><input type="date" id="tkDay" value="' + f.day + '"></div>'
+      + '<div><label for="tkTime">Время</label><input type="time" id="tkTime"></div></div>'
+      + (f.directions.length > 1 ? '<label for="tkDir" class="field-gap">Где</label><select id="tkDir">' + optionsHtml(f.directions, dir) + '</select>' : '')
+      + '<label for="tkCat" class="field-gap">Раздел</label><select id="tkCat"></select>'
+      + '<p class="note bad" id="tkError" role="alert" hidden></p><div class="acts"><button type="button" data-ok>Поставить</button></div>');
+    function cats() { $('tkCat').innerHTML = optionsHtml(f.categories[dir], ''); }
+    cats();
+    if ($('tkDir')) $('tkDir').addEventListener('change', function () { dir = $('tkDir').value; cats(); });
+    $('tkTitle').focus();
+    box.querySelector('[data-ok]').addEventListener('click', function (event) {
+      var row = { title: $('tkTitle').value.trim(), due_date: $('tkDay').value, due_time: $('tkTime').value || null,
+                  direction: dir, category: $('tkCat').value };
+      busy(event.target, desk('cal_task', row), 'Ставим…').then(function (r) {
+        closeSheet();
+        toast(r.message);
+        loadCal(row.due_date, true);
+      }).catch(function (e) { $('tkError').textContent = e.message; $('tkError').hidden = false; });
+    });
+  }).catch(function (e) { alert(e.message); });
+});
+
+// --- Открытый наряд ---
+
+function drawOrderMode() {
+  var on = canOrders(), offer = $('oOffer'), n = state.order.unread || 0;
+  $('oWrite').hidden = !on;
+  $('oBig').className = on ? 'big three' : 'big';
+  $('oVideoText').textContent = on ? 'Видео' : 'Видео · до 60 с';
+  $('oLive').hidden = !on;
+  $('oWhat').hidden = on;
+  // Подпись к снимку свёрнута: на виду услуги
+  $('oCapSum').hidden = !on;
+  $('oCap').open = !on;
+  offer.textContent = on ? 'Согласовать работу с клиентом' : 'Предложить работу клиенту →';
+  if (on) $('oLive').parentNode.insertBefore(offer, $('oLive'));
+  else $('oOffers').parentNode.insertBefore(offer, $('oOffers'));
+  if (on) $('oPress').hidden = true;
+  $('oUnread').hidden = !n;
+  $('oUnread').textContent = n;
+}
+
+function loadLive() {
+  if (!canOrders()) return;
+  var id = state.order.order_local_id;
+  if (!state.live || state.live.id !== id) $('oLive').innerHTML = '<p class="note">Загружаем наряд…</p>';
+  else drawLive(state.live);
+  function current() { return state.order && state.order.order_local_id === id; }
+  desk('order', { id: id }).then(function (live) {
+    if (!current()) return;
+    drawLive(live);
+    if (chat.id === id && !$('screenChat').hidden) chatHead();
+  }).catch(function (e) {
+    if (!current()) return;
+    $('oLive').innerHTML = '<p class="note bad">' + escape(e.message) + '</p>'
+      + '<button type="button" class="ghost" id="oAgain">Попробовать ещё раз</button>';
+    $('oAgain').addEventListener('click', loadLive);
+    // Цех не на связи — «Начал» и «Готово» работают по-старому
+    $('oPress').hidden = state.order.state === 'done';
+  });
+}
+
+function blockLine(b) {
+  var t = b.timing, bits = [];
+  if (b.post) bits.push('Пост ' + b.post);
+  if (b.workers && b.workers.length) bits.push(b.workers.map(function (w) { return w.name; }).join(', '));
+  if (t && t.state === 'preparing') bits.push(t.missing && t.missing.length ? 'не начат, нужно: ' + t.missing.join(', ') : 'начнём в ' + t.begin);
+  else if (t && t.state === 'work') bits.push('до ' + t.end);
+  else if (t && t.state === 'late') bits.push('опаздываем на ' + t.late + ' мин');
+  else if (t && t.state === 'done') bits.push('готово' + (t.done ? ' в ' + t.done : ''));
+  return bits.join(' · ');
+}
+
+function drawLive(live) {
+  state.live = live;
+  if (live.message) toast(live.message);
+  live.message = '';
+  var html = '', timed = false, many = live.blocks.length > 1;
+  var main = live.blocks.filter(function (b) { return b.direction === 'tire' || b.direction === 'wash'; });
+  if (main.length && !$('screenOrder').hidden) $('who').textContent = blockLine(main[0]);
+  live.blocks.forEach(function (b) {
+    var items = live.items.filter(function (i) { return (i.block || i.direction) === b.direction; });
+    html += '<h2 class="section">' + (many ? escape(b.title) : 'Услуги') + '</h2>';
+    if (many && blockLine(b)) html += '<p class="note" style="margin:0 0 8px">' + escape(blockLine(b)) + '</p>';
+    html += '<div class="card list">' + (items.length ? items.map(function (i) {
+      return '<button type="button" class="item tap" data-line="' + i.id + '"' + (live.paid || i.partner ? ' disabled' : '') + '><span class="nm">'
+        + escape(i.name) + (i.discount ? '<small>скидка ' + i.discount + '%</small>' : '') + '</span>'
+        + (i.quantity > 1 ? '<span class="n">× ' + i.quantity + '</span>' : '') + '<b>' + money(i.total) + '</b></button>';
+    }).join('') : '<div class="item"><div class="body"><span>Услуг пока нет</span></div></div>')
+      + (many ? '' : '<div class="item sum"><span>Итого</span><span>' + money(live.total) + '</span></div>') + '</div>';
+  });
+  if (many) html += '<div class="card list"><div class="item sum"><span>Итого</span><span>' + money(live.total) + '</span></div></div>';
+  if (live.warning) html += '<p class="note bad">' + escape(live.warning) + '</p>';
+  if (!live.paid) {
+    html += '<div class="two"><button type="button" class="ghost" id="lvAdd">+ Услуга</button><button type="button" class="ghost" id="lvMore">Ещё</button></div>';
+    main.forEach(function (b) {
+      if (!b.timing) return;
+      timed = true;
+      var both = main.length > 1 ? escape(b.title) : '';
+      if (b.timing.state === 'work' || b.timing.state === 'late') {
+        html += '<button type="button" class="okb field-gap" data-done="' + b.direction + '">'
+          + (both ? both + ' — готово' : 'Готово — сказать клиенту') + '</button>';
+      } else if (b.timing.state === 'done') {
+        html += '<button type="button" class="ghost field-gap" data-reopen="' + b.direction + '">'
+          + (both ? both + ': вернуть в работу' : 'Вернуть в работу') + '</button>';
+      }
+      if (b.timing.move_to && (b.post || b.timing.state !== 'preparing')) {
+        html += '<button type="button" class="ghost field-gap" data-move="' + b.direction + '" data-to="' + b.timing.move_to + '">Перевести на '
+          + (b.timing.move_to === 'wash' ? 'мойку' : 'шиномонтаж') + '</button>';
+      }
+    });
+    html += '<p class="note">Оплату пробивают на компьютере.</p>';
+  }
+  $('oLive').innerHTML = html;
+  // Постов нет — нет и отсчёта: работают прежние «Начал» и «Готово»
+  $('oPress').hidden = timed || live.paid || state.order.state === 'done';
+  bindLive(live);
+}
+
+function change(button, op, args, word) {
+  args.id = state.live.id;
+  return busy(button, desk(op, args), word).then(function (live) { closeSheet(); drawLive(live); })
+    .catch(function (e) { alert(e.message); });
+}
+
+function bindLive(live) {
+  if ($('lvAdd')) $('lvAdd').addEventListener('click', function () { openChoices('add', $('lvAdd')); });
+  if ($('lvMore')) $('lvMore').addEventListener('click', moreSheet);
+  all($('oLive'), '[data-done]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (!confirm('Работа готова? Клиенту сразу уйдёт «Машина готова».')) return;
+      change(button, 'done', { direction: button.getAttribute('data-done') }, 'Отмечаем…');
+    });
+  });
+  all($('oLive'), '[data-reopen]').forEach(function (button) {
+    button.addEventListener('click', function () { change(button, 'reopen', { direction: button.getAttribute('data-reopen') }); });
+  });
+  all($('oLive'), '[data-move]').forEach(function (button) {
+    button.addEventListener('click', function () { moveCar(button.getAttribute('data-move'), button.getAttribute('data-to'), button); });
+  });
+  all($('oLive'), '[data-line]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var id = Number(button.getAttribute('data-line'));
+      lineSheet(live.items.filter(function (i) { return i.id === id; })[0]);
+    });
+  });
+}
+
+function lineSheet(item) {
+  var qty = item.quantity;
+  var box = sheet('<h3>' + escape(item.name) + '</h3>' + (item.wheels ? ''
+    : '<div class="step"><button type="button" data-less aria-label="Меньше">−</button><b>' + qty
+      + '</b><button type="button" data-plus aria-label="Больше">+</button></div>')
+    + '<div class="acts">' + (item.wheels ? '' : '<button type="button" data-save>Сохранить</button>')
+    + '<button type="button" class="ghost bad" data-remove>Убрать из наряда</button></div>');
+  function step(by) { qty = Math.max(1, Math.min(99, qty + by)); box.querySelector('.step b').textContent = qty; }
+  if (!item.wheels) {
+    box.querySelector('[data-less]').addEventListener('click', function () { step(-1); });
+    box.querySelector('[data-plus]').addEventListener('click', function () { step(1); });
+    box.querySelector('[data-save]').addEventListener('click', function (event) { change(event.target, 'qty', { item: item.id, qty: qty }); });
+  }
+  box.querySelector('[data-remove]').addEventListener('click', function (event) { change(event.target, 'remove', { item: item.id }); });
+}
+
+// Посты, люди и услуги открытого наряда — тем же экраном, что и новый
+function openChoices(mode, button) {
+  var dirs = state.live.blocks.map(function (b) { return b.direction; }).filter(function (d) { return d === 'tire' || d === 'wash'; });
+  var blocks = [];
+  busy(button, dirs.reduce(function (chain, d) {
+    return chain.then(function () {
+      return desk('choices', { id: state.live.id, direction: d }).then(function (block) { blocks.push(freshBlock(block)); });
+    });
+  }, Promise.resolve())).then(function () {
+    // Кто в наряде записан, тот и отмечен — себя сами не добавляем
+    blocks.forEach(function (b) {
+      b.chosen = {};
+      b.workers.forEach(function (id) { b.chosen[id] = true; });
+    });
+    closeSheet();
+    work = { mode: mode, cur: 0, blocks: blocks };
+    drawWork();
+  }).catch(function (e) { alert(e.message); });
+}
+
+function moreSheet() {
+  var live = state.live, first = live.blocks[0] && live.blocks[0].direction;
+  var box = sheet('<button type="button" class="opt" data-a="place">Сменить пост или мастера</button>'
+    + '<button type="button" class="opt" data-a="custom">Своя позиция</button>'
+    + live.can_add.map(function (d) {
+      return '<button type="button" class="opt" data-add="' + d.key + '">Добавить: ' + escape(d.title.toLowerCase()) + '</button>';
+    }).join('')
+    + (live.customer && live.customer.can ? '<button type="button" class="opt" data-a="cust">Заказчик'
+       + (live.customer.uid ? ': ' + escape(live.customer.name) : '') + '</button>' : '')
+    + '<div id="shQuick"></div>'
+    + '<button type="button" class="opt" data-a="reco">Рекомендации клиенту</button>'
+    + (live.client && live.client.phone ? '<button type="button" class="opt" data-a="call">Позвонить клиенту</button>' : ''));
+  box.querySelector('[data-a="place"]').addEventListener('click', function (event) { openChoices('place', event.target); });
+  box.querySelector('[data-a="custom"]').addEventListener('click', customSheet);
+  box.querySelector('[data-a="reco"]').addEventListener('click', recoSheet);
+  var cust = box.querySelector('[data-a="cust"]');
+  if (cust) cust.addEventListener('click', function () { custSheet(cust); });
+  var call = box.querySelector('[data-a="call"]');
+  if (call) call.addEventListener('click', function () { closeSheet(); location.href = 'tel:' + dial(live.client.phone); });
+  all(box, '[data-add]').forEach(function (button) {
+    button.addEventListener('click', function () { addDirection(button.getAttribute('data-add'), button); });
+  });
+  desk('quick', { id: live.id, direction: first }).then(function (data) {
+    if (!$('shQuick') || !data.buttons.length) return;
+    $('shQuick').innerHTML = data.buttons.map(function (b, i) {
+      return '<button type="button" class="opt" data-quick="' + i + '">' + escape(b.title) + '</button>';
+    }).join('');
+    all($('shQuick'), '[data-quick]').forEach(function (button) {
+      button.addEventListener('click', function () { quickSheet(data.buttons[Number(button.getAttribute('data-quick'))], data.prefill || {}, first); });
+    });
+  }).catch(function () {});
+}
+
+function dial(phone) {
+  var digits = String(phone || '').replace(/\D/g, '');
+  return '+' + (digits.length === 11 && digits[0] === '8' ? '7' + digits.slice(1) : digits);
+}
+
+function customSheet() {
+  var dirs = state.live.blocks.filter(function (b) { return b.direction === 'tire' || b.direction === 'wash'; });
+  var box = sheet('<h3>Своя позиция</h3><label for="shName">Что сделали</label><input id="shName" type="text" maxlength="100">'
+    + '<label for="shSum" class="field-gap">Цена, ₽</label><input id="shSum" type="text" inputmode="decimal">'
+    + (dirs.length > 1 ? '<label for="shDir" class="field-gap">Куда</label><select id="shDir">'
+       + dirs.map(function (d) { return '<option value="' + d.direction + '">' + escape(d.title) + '</option>'; }).join('') + '</select>' : '')
+    + '<div class="acts"><button type="button" data-ok>Добавить</button></div>');
+  $('shName').focus();
+  box.querySelector('[data-ok]').addEventListener('click', function (event) {
+    change(event.target, 'custom', { name: $('shName').value, price: $('shSum').value,
+                                     direction: $('shDir') ? $('shDir').value : (dirs[0] && dirs[0].direction) });
+  });
+}
+
+// Заказчик-юрлицо: любой контрагент или новый — впишите название
+function custSheet(button) {
+  busy(button, desk('customers', { id: state.live.id })).then(function (data) {
+    var rows = data.rows.concat(data.others);
+    var box = sheet('<h3>Заказчик</h3><input id="shFind" type="text" maxlength="200" autocomplete="off" aria-label="Найти или вписать нового" placeholder="Найти или вписать нового">'
+      + '<div id="shList" class="field-gap"></div>'
+      + (data.current ? '<div class="acts"><button type="button" class="ghost" data-none>Без заказчика</button></div>' : ''));
+    function pick(target, args) { change(target, 'customer', args); }
+    function draw() {
+      var text = $('shFind').value.trim(), low = text.toLowerCase();
+      var found = rows.filter(function (r) { return r.name.toLowerCase().indexOf(low) >= 0; }).slice(0, 20);
+      var same = rows.some(function (r) { return r.name.toLowerCase() === low; });
+      $('shList').innerHTML = found.map(function (r) {
+        return '<button type="button" class="opt" data-uid="' + escape(r.uid) + '">' + (r.uid === data.current ? '✓ ' : '')
+          + escape(r.name) + (r.balance ? ' · ' + escape(r.balance_text) : '') + '</button>';
+      }).join('') + (text && !same ? '<button type="button" class="opt" data-new>Добавить «' + escape(text) + '»</button>' : '')
+        + (!found.length && !text ? '<p class="note">Контрагентов пока нет — впишите название</p>' : '');
+      all($('shList'), '[data-uid]').forEach(function (b) { b.addEventListener('click', function () { pick(b, { uid: b.getAttribute('data-uid') }); }); });
+      var add = $('shList').querySelector('[data-new]');
+      if (add) add.addEventListener('click', function () { pick(add, { name: text }); });
+    }
+    $('shFind').addEventListener('input', draw);
+    draw();
+    var none = box.querySelector('[data-none]');
+    if (none) none.addEventListener('click', function () { pick(none, {}); });
+  }).catch(function (e) { alert(e.message); });
+}
+
+function recoSheet() {
+  var box = sheet('<h3>Рекомендации клиенту</h3><textarea id="shText" rows="4" maxlength="1000" aria-label="Рекомендации"></textarea>'
+    + '<div class="acts"><button type="button" data-ok>Сохранить</button></div>');
+  $('shText').value = state.live.recommendations || '';
+  $('shText').focus();
+  box.querySelector('[data-ok]').addEventListener('click', function (event) { change(event.target, 'reco', { text: $('shText').value }); });
+}
+
+// Перевести машину: куда поставить, а если направления в наряде не было — класс или диаметр
+function moveCar(source, target, button) {
+  var live = state.live, has = live.blocks.some(function (b) { return b.direction === target; }), wash = target === 'wash';
+  var ask = !has && !(wash && live.known_class);
+  busy(button, desk('move_posts', { id: live.id, target: target }).then(function (data) {
+    return ask ? desk('extra').then(function (more) { data.more = more; return data; }) : data;
+  })).then(function (data) {
+    var list = ask ? (wash ? data.more.wash_classes : data.more.diameters.map(function (d) { return [d, d]; })) : [];
+    var box = sheet('<h3>Перевести на ' + (wash ? 'мойку' : 'шиномонтаж') + '</h3>'
+      + (ask ? '<label for="shKind">' + (wash ? 'Класс машины' : 'Диаметр') + '</label><select id="shKind"><option value="">— выберите —</option>'
+        + list.map(function (c) { return '<option value="' + escape(c[0]) + '">' + escape(c[1]) + '</option>'; }).join('') + '</select>' : '')
+      + (data.posts.length ? '<h2 class="section">Куда ставим</h2><div class="posts">' + data.posts.map(function (p) {
+        return '<button type="button" data-to-post="' + p.post + '">Пост ' + p.post + '<span' + (p.tone === 'free' ? ' class="free"' : '') + '>'
+          + escape(p.status) + '</span></button>';
+      }).join('') + '</div>' : '<div class="acts"><button type="button" data-to-post="">Перевести</button></div>')
+      + '<p class="note">Прежний пост освободится. Клиенту уйдёт «Перевели машину на ' + (wash ? 'мойку' : 'шиномонтаж') + '».</p>');
+    all(box, '[data-to-post]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var kind = ask ? $('shKind').value : (wash ? live.known_class : null);
+        if (ask && !kind) { $('shKind').focus(); return; }
+        var args = { source: source, target: target, post: b.getAttribute('data-to-post') };
+        if (kind) args[wash ? 'wash_class' : 'diameter'] = kind;
+        change(b, 'move', args, 'Переводим…');
+      });
+    });
+  }).catch(function (e) { alert(e.message); });
+}
+
+function addDirection(direction, button) {
+  var wash = direction === 'wash';
+  // Класс машины знаем — не спрашиваем
+  if (wash && state.live.known_class) return change(button, 'direction', { direction: direction, wash_class: state.live.known_class });
+  busy(button, desk('extra')).then(function (data) {
+    var box = sheet('<h3>' + (wash ? 'Класс машины' : 'Диаметр') + '</h3><div class="chips">' + (wash ? data.wash_classes : data.diameters).map(function (row) {
+      var key = row instanceof Array ? row[0] : row;
+      return '<button type="button" data-k="' + escape(key) + '">' + escape(row instanceof Array ? row[1] : row) + '</button>';
+    }).join('') + '</div>');
+    all(box, '[data-k]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var args = { direction: direction };
+        args[wash ? 'wash_class' : 'diameter'] = b.getAttribute('data-k');
+        change(b, 'direction', args);
+      });
+    });
+  }).catch(function (e) { alert(e.message); });
+}
+
+// «Забрать на покраску» и другие быстрые кнопки точки
+function quickSheet(button, fill, direction) {
+  var asks = button.ask || [], qty = '';
+  function has(name) { return asks.indexOf(name) >= 0; }
+  var box = sheet('<h3>' + escape(button.title) + '</h3>'
+    + (has('size') ? '<label for="qkSize">Размер</label><input id="qkSize" type="text" maxlength="40" value="' + escape(fill.size || '') + '">' : '')
+    + (has('qty') ? '<label class="field-gap">Сколько</label><div class="seg" style="margin:0">' + [1, 2, 3, 4].map(function (n) {
+      return '<button type="button" data-q="' + n + '" aria-pressed="false">' + n + '</button>'; }).join('') + '</div>' : '')
+    + (has('note') ? '<label for="qkNote" class="field-gap">Комментарий</label><input id="qkNote" type="text" maxlength="300">' : '')
+    + '<div class="acts"><button type="button" data-ok>Отправить</button></div>');
+  all(box, '[data-q]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      qty = b.getAttribute('data-q');
+      all(box, '[data-q]').forEach(function (other) { other.setAttribute('aria-pressed', String(other === b)); });
+    });
+  });
+  box.querySelector('[data-ok]').addEventListener('click', function (event) {
+    busy(event.target, desk('quick_fire', { id: button.id, mode: direction, plate: state.live.plate, qty: qty,
+                                            size: $('qkSize') ? $('qkSize').value : (fill.size || ''),
+                                            note: $('qkNote') ? $('qkNote').value : '' }))
+      .then(function (data) { closeSheet(); toast(data.message); }).catch(function (e) { alert(e.message); });
+  });
+}
+
+// --- Переписка с клиентом ---
+
+var QUICK_SAY = ['Подойдите, пожалуйста, к машине', 'Нужен ключ от секреток', 'Задержимся на 15 минут', 'Машина готова, можно забирать'];
+
+function openChat(id) {
+  clearInterval(chat.timer);
+  chat = { id: id, timer: null, shown: '', linkOpen: false };
+  $('chFeed').innerHTML = '';
+  $('chLink').hidden = true;
+  $('chShow').hidden = true;
+  chatHead();
+  show('screenChat', function () { openOrder(id); });
+  loadChat();
+  chat.timer = setInterval(function () {
+    if ($('screenChat').hidden) { clearInterval(chat.timer); return; }
+    if (!document.hidden) loadChat();
+  }, 8000);
+}
+
+function chatHead() {
+  var live = state.live && state.live.id === chat.id ? state.live : null;
+  var client = (live && live.client) || state.order.client || {};
+  $('title').textContent = client.name || 'Клиент';
+  $('who').textContent = state.order.license_plate + ' · сообщения';
+  $('chCall').hidden = !client.phone;
+  if (client.phone) $('chCall').href = 'tel:' + dial(client.phone);
+}
+
+$('chQuick').innerHTML = QUICK_SAY.map(function (text) { return '<button type="button">' + escape(text) + '</button>'; }).join('');
+all($('chQuick'), 'button').forEach(function (button) {
+  button.addEventListener('click', function () { sendChat(button.textContent, button); });
+});
+$('chSend').addEventListener('click', function () { if ($('chText').value.trim()) sendChat($('chText').value, $('chSend')); });
+$('chText').addEventListener('keydown', function (event) { if (event.key === 'Enter') $('chSend').click(); });
+
+function loadChat() {
+  var id = chat.id;
+  return api('/m/order/' + id + '/chat').then(function (data) {
+    if (id === chat.id && !$('screenChat').hidden) drawChat(data);
+  }).catch(function (e) {
+    if (e.status === 401) return showStranger();
+    if (!chat.shown) $('chFeed').innerHTML = '<p class="note bad">' + escape(e.message) + '</p>';
+  });
+}
+
+function drawChat(data) {
+  chat.data = data;
+  var order = state.order;
+  var rows = data.messages.map(function (m) {
+    var mine = m.side === 'shop';
+    return [m.created_at, '<div class="say' + (mine ? ' mine' : '') + '">' + escape(m.text) + '<small>' + timeText(m.created_at)
+      + (mine && m.author ? ' · ' + escape(m.author) : '') + (mine && m.read ? ' · прочитал' : '') + '</small></div>'];
+  }).concat((order.media || []).map(function (m) {
+    return [m.created_at, '<div class="say mine">' + (m.media === 'video' ? 'Видео' : 'Фото') + (m.comment ? ': ' + escape(m.comment) : '')
+      + '<small>' + timeText(m.created_at) + (m.viewed ? ' · посмотрел' : '') + '</small></div>'];
+  })).concat((order.offers || []).map(function (o) {
+    return [o.created_at || '', '<div class="say mine">' + escape(o.items.map(function (i) { return i.name; }).join(', ')) + ' — ' + money(o.total)
+      + '<small>' + (OFFER_WORDS[o.state] || '') + '</small></div>'];
+  }));
+  rows.sort(function (a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
+  var html = rows.map(function (r) { return r[1]; }).join('') || '<p class="note" style="margin-bottom:10px">Сообщений пока нет.</p>';
+  if (html !== chat.shown) { $('chFeed').innerHTML = html; chat.shown = html; }
+  // Клиент ещё не открывал страницу — сначала дать ему ссылку
+  if (!data.opened && !chat.linkOpen) showLink();
+  else if (data.opened && chat.linkOpen === 'auto') { $('chLink').hidden = true; toast('Клиент открыл страницу'); chat.linkOpen = 'done'; }
+  $('chShow').hidden = !$('chLink').hidden;
+}
+
+$('chShow').addEventListener('click', function () { showLink(true); window.scrollTo(0, 0); });
+
+function showLink(asked) {
+  var data = chat.data, id = chat.id;
+  var url = data.link.charAt(0) === '/' ? location.origin + data.link : data.link;
+  var live = state.live && state.live.id === id ? state.live : null;
+  var phone = live && live.client && live.client.phone ? dial(live.client.phone) : '';
+  var text = encodeURIComponent((data.shop ? data.shop + '. ' : '') + 'Ваша машина ' + state.order.license_plate
+    + ': фото, вопросы и готовность — по ссылке ' + url);
+  chat.linkOpen = asked ? 'asked' : 'auto';
+  $('chShow').hidden = true;
+  $('chLink').innerHTML = '<b>' + (data.opened ? 'Ссылка для клиента' : 'Клиент ещё не открыл страницу') + '</b>'
+    + '<p class="note" style="margin:4px 0 12px">Пусть наведёт камеру на код: увидит фото, вопросы и сможет ответить. Или отправьте ссылку.</p>'
+    + '<canvas class="qr" id="chQr" hidden></canvas><div class="links">'
+    + (phone ? '<a target="_blank" rel="noopener" href="https://wa.me/' + phone.slice(1) + '?text=' + text + '">WhatsApp</a>'
+       + '<a href="sms:' + phone + '?&amp;body=' + text + '">SMS</a>' : '')
+    + '<button type="button" id="chShare">' + (navigator.share ? 'Поделиться' : 'Скопировать ссылку') + '</button></div>';
+  $('chLink').hidden = false;
+  $('chShare').addEventListener('click', function () {
+    if (navigator.share) navigator.share({ text: decodeURIComponent(text) }).catch(function () {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('Ссылка скопирована'); });
+    else prompt('Ссылка для клиента', url);
+  });
+  desk('qr', { text: url }).then(function (answer) {
+    if (id === chat.id && $('chQr')) drawQr($('chQr'), answer.matrix);
+  }).catch(function () {});
+}
+
+function drawQr(canvas, matrix) {
+  var n = matrix.length, size = Math.max(4, Math.floor(660 / n)), ctx = canvas.getContext('2d');
+  canvas.width = canvas.height = n * size;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#000';
+  for (var y = 0; y < n; y += 1) {
+    for (var x = 0; x < n; x += 1) if (String(matrix[y][x]) === '1') ctx.fillRect(x * size, y * size, size, size);
+  }
+  canvas.hidden = false;
+}
+
+function sendChat(text, button) {
+  busy(button, api('/m/order/' + chat.id + '/chat', { method: 'POST', json: { text: text } })).then(function (answer) {
+    if (button === $('chSend')) $('chText').value = '';
+    if (!answer.channel) toast('Клиент увидит, когда откроет ссылку');
+    loadChat();
+  }).catch(function (e) { alert(e.message); });
+}
+
+$('oWrite').addEventListener('click', function () { openChat(state.order.order_local_id); });
+
+// Список обновляется сам: новая машина, сообщение клиента
+setInterval(function () {
+  if (canOrders() && !document.hidden && !$('screenCars').hidden) loadCars(true);
+}, 20000);
 
 // --- Запуск ----------------------------------------------------------------
 

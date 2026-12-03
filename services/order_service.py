@@ -47,6 +47,12 @@ class OrderService:
             if vehicle_type is None:
                 vehicle_type = (car.vehicle_type if car is not None and car.vehicle_type
                                 else 'car')
+            # Классы машин — свои у точки (03.12.2026): прежний или убранный
+            # класс становится действующим; в общем режиме класс один на всё
+            from services import vehicle_classes
+            known = car.wash_class if car is not None else None
+            vehicle_type, wash_class = vehicle_classes.pair(self.db, vehicle_type, wash_class, known)
+            known = vehicle_classes.wash_class(self.db, known)
             if not car:
                 car = Car(license_plate=plate, vehicle_type=vehicle_type,
                           wheel_diameter=wheel_diameter or None)
@@ -65,7 +71,7 @@ class OrderService:
             if wash_class:
                 car.wash_class = wash_class
                 self.db.flush()
-            if _directions.WASH in chosen and not (wash_class or car.wash_class):
+            if _directions.WASH in chosen and not (wash_class or known):
                 raise ValueError("Для мойки выберите класс машины")
 
             if car_brand is not None:
@@ -109,10 +115,11 @@ class OrderService:
             # Администратор шиномонтаж не делит — у него свой процент со
             # всего наряда (решение владельца 08.11.2026). Работал руками —
             # его отмечают в «Мастерах наряда»
-            from services.employee_role_service import EmployeeRoleService
+            from services.employee_role_service import EmployeeRoleService, works_in
             roles = EmployeeRoleService(self.db)
             employee_ids_list = [str(shift.employee_id) for shift in active_shifts
-                                 if not roles.is_admin(shift.employee)]
+                                 if not roles.is_admin(shift.employee)
+                                 and (shift.employee is None or works_in(shift.employee, 'tire'))]
             if _directions.tire_assign(self.db):
                 employee_ids_list = []
             employee_ids_str = ','.join(employee_ids_list) if employee_ids_list else None
@@ -131,7 +138,7 @@ class OrderService:
                 employee_ids=employee_ids_str,
                 shift_id=shift_id,
                 directions=_directions.join(chosen),
-                wash_class=wash_class or car.wash_class
+                wash_class=wash_class or known
             )
             self.db.add(order)
             self.db.commit()
@@ -352,7 +359,7 @@ class OrderService:
         if getattr(service, 'direction', None) == 'wash':
             if not wash_class:
                 return 0.0
-            return getattr(service, f'price_{wash_class}', 0.0) or 0.0
+            return service.wash_price(wash_class)
 
         return getattr(service, f'price_{(diameter or "").lower()}', 0.0) or 0.0
 
@@ -805,7 +812,9 @@ class OrderService:
         if direction in have:
             return order
         if direction == _directions.WASH:
-            wash_class = wash_class or order.wash_class or (order.car.wash_class if order.car else None)
+            from services import vehicle_classes
+            wash_class = vehicle_classes.wash_class(
+                self.db, wash_class or order.wash_class or (order.car.wash_class if order.car else None))
             if not wash_class:
                 raise ValueError("Для мойки выберите класс машины")
             order.wash_class = wash_class

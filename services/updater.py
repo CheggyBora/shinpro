@@ -30,7 +30,7 @@ from logger import log
 KEY = 'update_info'
 # Номер последней поставленной кнопкой версии: старее не ставим (откат)
 VERSION_KEY = 'program_version'
-CHECK_EVERY_SECONDS = 3 * 3600
+CHECK_EVERY_SECONDS = 24 * 3600
 NEW_SUFFIX = '.new.exe'
 OLD_SUFFIX = '.old.exe'
 
@@ -133,7 +133,7 @@ def banner(db):
         return None
     day = (info.get('uploaded_at') or '')[:10]
     when = f' от {day[8:10]}.{day[5:7]}' if len(day) == 10 else ''
-    return {'title': f'Вышла новая версия программы{when}', 'note': info.get('note') or ''}
+    return {'id': info['sha256'][:16], 'title': f'Вышла новая версия программы{when}', 'note': info.get('note') or ''}
 
 
 def download(db):
@@ -263,7 +263,7 @@ def cleanup():
 
 
 def start_background():
-    """Проверять раз в 3 часа (и сразу после запуска) — в своём потоке."""
+    """Проверять раз в день (и сразу после запуска) — в своём потоке."""
     if not is_frozen():
         return
 

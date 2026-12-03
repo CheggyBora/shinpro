@@ -61,6 +61,40 @@ def me(request: Request, response: Response, db: Session = Depends(get_db)):
     return master.me(db, device, _shop(db, device))
 
 
+@router.get('/places', summary='Точки, к которым подключён телефон')
+def get_places(request: Request, db: Session = Depends(get_db)):
+    """
+    Человек работает в двух местах — между ними переключаются. Отдельно от
+    /me и без тарифа: у второй точки кабинета может не быть, а к первой
+    вернуться надо.
+    """
+    from app.api.photos import _token_of, places
+    from app.services import shop_settings
+    rows = [(d, shop_settings.title(db, shop), shop) for d, shop in places(request, db) if shop is not None]
+    names = [title for _d, title, _shop in rows]
+    now = _token_of(request)
+    result = [{'id': d.id, 'current': d.token == now,
+               # Две точки одной сети называются одинаково — различаем адресом
+               'title': title if names.count(title) == 1
+               else f'{title}, {shop_settings.address(db, shop) or shop.name}'}
+              for d, title, shop in rows]
+    return {'places': sorted(result, key=lambda row: row['title'].lower())}
+
+
+class PlaceIn(BaseModel):
+    id: int
+
+
+@router.post('/place', summary='Перейти в другую точку, где работает этот же человек')
+def switch_place(payload: PlaceIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    from app.api.photos import _keep, places
+    for device, _shop_row in places(request, db):
+        if device.id == payload.id:
+            _keep(response, device.token, request)
+            return {'key': device.token}
+    raise HTTPException(status.HTTP_404_NOT_FOUND, detail='Телефон к этой точке не подключён. Отсканируйте QR-код в цеху')
+
+
 @router.post('/login', summary='Войти своим именем и ПИН')
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
     device = _device(request, db, features=('plates', 'master'))

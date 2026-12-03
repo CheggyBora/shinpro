@@ -116,6 +116,9 @@ class MainWindow:
         self.live_running = None
         self.live_result = 0
         self.root.after(5 * 1000, self._live_tick)
+        # Наряды с телефона — ждём команды в своём потоке (03.12.2026)
+        from services import phone_desk
+        phone_desk.start()
 
         self.draw_mode_switch()
         if self.orders_tab.mode != 'tire':

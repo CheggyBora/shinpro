@@ -342,10 +342,7 @@ $('newBtn').addEventListener('click', () => cardDialog(null));
 
 async function removeCard(id, name) {
   size(false);
-  if (!await confirmModal('Скрыть товар', `Скрыть «${name}» из магазина? Вернуть можно в «Скрытых». Проданное останется в истории.`, 'Скрыть')) {
-    cardDialog(id);
-    return;
-  }
+  if (!await confirmModal('Скрыть товар', `Скрыть «${name}» из магазина? Вернуть можно в «Скрытых». Проданное останется в истории.`, 'Скрыть')) return;
   const res = await act(() => api('DELETE', `/api/shop/card/${id}`));
   if (res) toast(res.message);
   loadShop();
@@ -354,10 +351,7 @@ async function removeCard(id, name) {
 // Удалить насовсем и «Скрытые» (владелец 29.11.2026: скрыть, добавить, удалить — везде)
 async function deleteCard(id, name, after) {
   size(false);
-  if (!await confirmModal('Удалить товар', `Удалить «${name}» насовсем? Вернуть будет нельзя. Если его уже продавали — в старых продажах он останется. Чтобы убрать на время, лучше «Скрыть».`, 'Удалить', true)) {
-    if (after) after(); else cardDialog(id);
-    return;
-  }
+  if (!await confirmModal('Удалить товар', `Удалить «${name}» насовсем? Вернуть будет нельзя. Если его уже продавали — в старых продажах он останется. Чтобы убрать на время, лучше «Скрыть».`, 'Удалить', true)) return;
   const res = await act(() => api('POST', `/api/shop/card/${id}/delete`, {}));
   if (res) toast(res.message);
   loadShop();

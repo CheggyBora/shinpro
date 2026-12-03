@@ -77,6 +77,12 @@ DEFAULTS = {
     # Запись шиномонтажа «по сезону» (решение владельца 02.12.2026): вне
     # сезона кабинет её не предлагает. Даты — те же, что у сезона в цеху
     'booking_season': '0',
+    # Классы машин точки (03.12.2026): [{"key", "title"}]. Присылает цех;
+    # пусто — старая программа, классы из коробки
+    'wash_classes': '',
+    'tire_classes': '',
+    # Закрыли пост (заболел, ремонт) — клиентам меньше окон (03.12.2026)
+    'posts_limits': '',
     # Записаться на шиномонтаж — не раньше чем за столько часов (02.12.2026)
     'booking_lead_hours': '2',
     'live_queue_autumn_from': '01.10',
@@ -221,6 +227,31 @@ def is_on(value):
 def live_queue_on(db, shop):
     """Ведёт ли точка посты и живую очередь (сезон)."""
     return is_on(get(db, 'live_queue_enabled', shop=shop))
+
+
+def class_titles(db, shop, direction):
+    """Классы машин точки по порядку: {ключ: название}; цех не присылал — {}."""
+    import json
+    try:
+        rows = json.loads(get(db, 'wash_classes' if direction == 'wash' else 'tire_classes', shop=shop) or '[]')
+    except ValueError:
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    return {str(r['key'])[:16]: str(r.get('title') or r['key'])[:30]
+            for r in rows if isinstance(r, dict) and r.get('key')}
+
+
+def posts_limit(db, shop, direction, day):
+    """Сколько постов под запись осталось в этот день; None — закрытых нет."""
+    import json
+    from app.utils import now
+    try:
+        days = json.loads(get(db, 'posts_limits', shop=shop) or '{}').get(direction) or {}
+        value = days.get(day.isoformat(), days.get('*') if day > now().date() else None)
+        return None if value is None else max(0, int(value))
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def wash_on(db, shop):

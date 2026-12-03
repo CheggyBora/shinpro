@@ -24,19 +24,19 @@ BOOKING_KEY = 'wash_post_booking'    # {"5": false} — пост не прини
 BLOCKS_KEY = 'wash_post_blocks'      # {"2026-11-27": {"5": "заболел"}}
 DEFAULT_OPEN, DEFAULT_CLOSE = '09:00', '21:00'
 BLOCK_REASONS = ('заболел', 'выходной', 'ремонт', 'другое')
+ALWAYS = 'always'                    # в *_post_blocks: закрыт, пока не откроют
+DAY_HOURS = '_day'                   # *_post_hours_day: часы поста на одну смену
+NOT_TODAY = 'не работает'            # при открытии смены сказали, что постов меньше
 
 # Цвета услуг на графике (как в макете): новой услуге — по номеру
 PALETTE = ('#2563eb', '#7c3aed', '#15803d', '#b45309', '#0f766e', '#334155', '#be185d')
-
-MINUTES_FIELDS = {cls: f'minutes_{cls}' for cls in directions.WASH_CLASSES}
 
 
 def service_minutes(service, wash_class):
     """Минуты услуги для класса машины по прайсу; класс не выбран — седан."""
     if service is None:
         return 0
-    field = MINUTES_FIELDS.get(wash_class or 'sedan', 'minutes_sedan')
-    return int(getattr(service, field, 0) or 0)
+    return service.wash_minutes(wash_class or 'sedan')
 
 
 def service_color(service):
@@ -177,23 +177,56 @@ class WashTiming:
         return (self.settings.get('wash_work_opens_at') or DEFAULT_OPEN,
                 self.settings.get('wash_work_closes_at') or DEFAULT_CLOSE)
 
-    def hours(self, post):
-        """Часы поста: ('08:00', '22:00'). Не задано — общие часы мойки."""
+    def hours(self, post, day=None):
+        """
+        Часы поста: ('08:00', '22:00'). Не задано — общие часы мойки.
+        day — с часами, которые на эту смену поменяли при её открытии.
+        """
+        if day is not None:
+            changed = self._json(self.HOURS_KEY + DAY_HOURS)
+            own = (changed.get(self._block_day(day).isoformat()) or {}).get(str(post)) if changed else None
+            if own:
+                return str(own[0]), str(own[1])
         saved = self._json(self.HOURS_KEY).get(str(post))
         if isinstance(saved, (list, tuple)) and len(saved) == 2:
             return str(saved[0]), str(saved[1])
         return self._default_hours()
 
-    def set_hours(self, post, opens, closes):
+    @staticmethod
+    def clean_hours(post, opens, closes):
+        """Часы, как их вписали → ['08:00', '22:00'] или ValueError."""
         opens_t, closes_t = _strict_hm(opens), _strict_hm(closes)
         if opens_t is None or closes_t is None:
             raise ValueError(f'Пост {post}: часы — как «08:00» и «22:00»')
         if closes_t <= opens_t:
             raise ValueError(f'Пост {post}: закрывается раньше, чем открывается')
+        return [opens_t.strftime('%H:%M'), closes_t.strftime('%H:%M')]
+
+    def set_hours(self, post, opens, closes):
         data = self._json(self.HOURS_KEY)
-        data[str(post)] = [opens_t.strftime('%H:%M'), closes_t.strftime('%H:%M')]
+        data[str(post)] = self.clean_hours(post, opens, closes)
         self.settings.set(self.HOURS_KEY, json.dumps(data))
+        # Поменяли постоянные часы — действуют сразу, и сегодня тоже
+        self._set_day_hours({post: None})
         return data[str(post)]
+
+    def _set_day_hours(self, hours):
+        """Часы на текущую смену: {пост: ['10:00', '20:00'] или None — как в настройках}."""
+        key = self.HOURS_KEY + DAY_HOURS
+        day = self._block_day(as_naive(get_moscow_time()).date())
+        data = self._json(key)
+        mine = dict(data.get(day.isoformat()) or {})
+        for post, value in hours.items():
+            if value is None or tuple(value) == tuple(self.hours(post)):
+                mine.pop(str(post), None)
+            else:
+                mine[str(post)] = list(value)
+        edge = (day - timedelta(days=30)).isoformat()
+        fresh = {k: v for k, v in data.items() if k >= edge and k != day.isoformat()}
+        if mine:
+            fresh[day.isoformat()] = mine
+        if fresh != data:
+            self.settings.set(key, json.dumps(fresh))
 
     def takes_booking(self, post):
         return self._json(BOOKING_KEY).get(str(post), True) is not False
@@ -208,11 +241,12 @@ class WashTiming:
         self.settings.set(BOOKING_KEY, json.dumps(data))
         return self.sync_booking_posts(data)
 
-    def booking_posts(self, data=None):
-        """Номера постов, которые принимают запись: [1, 2, 4]."""
+    def booking_posts(self, data=None, day=None):
+        """Номера постов, которые принимают запись: [1, 2, 4]. day — без закрытых в этот день."""
         data = self._json(BOOKING_KEY) if data is None else data
+        closed = self.blocks(day) if day is not None else ()
         return [n for n in range(1, self.total() + 1)
-                if data.get(str(n), True) is not False]
+                if data.get(str(n), True) is not False and n not in closed]
 
     def sync_booking_posts(self, data=None):
         """Число постов под запись для сервера — по галочкам постов."""
@@ -222,36 +256,91 @@ class WashTiming:
 
     def window(self, post, day):
         """Когда пост работает в этот день: (открытие, закрытие) как datetime."""
-        opens, closes = self.hours(post)
+        opens, closes = self.hours(post, day)
         start = datetime.combine(day, _parse_hm(opens, DEFAULT_OPEN))
         end = datetime.combine(day, _parse_hm(closes, DEFAULT_CLOSE))
         if end <= start:
             end = start + timedelta(hours=12)
         return start, end
 
+    def _block_day(self, day):
+        """
+        Под каким днём лежат закрытые посты. Рабочий день — смена: работаем
+        за полночь — закрытый вечером пост закрыт до конца смены.
+        """
+        if day == as_naive(get_moscow_time()).date():
+            from services.shift_service import ShiftService
+            shift = ShiftService(self.db).get_current_shift()
+            if shift is not None and shift.start_time is not None:
+                return min(day, as_naive(shift.start_time).date())
+        return day
+
     def blocks(self, day):
-        """Закрытые на день посты: {номер: причина}."""
-        raw = self._json(self.BLOCKS_KEY).get(day.isoformat()) or {}
+        """Закрытые в этот день посты: {номер: причина}."""
+        data = self._json(self.BLOCKS_KEY)
+        if not data:
+            return {}
+        # «Пока не открою» (03.12.2026) — с сегодня и дальше, прошлого не касается
+        raw = dict(data.get(ALWAYS) or {}) if day >= as_naive(get_moscow_time()).date() else {}
+        raw.update(data.get(self._block_day(day).isoformat()) or {})
         return {int(k): v for k, v in raw.items() if str(k).isdigit()}
 
-    def block(self, post, day, reason):
-        """Закрыть пост на весь день: заболел, выходной, ремонт."""
+    def blocked_for_good(self):
+        """Посты, закрытые «пока не откроют»."""
+        return {int(k) for k in (self._json(self.BLOCKS_KEY).get(ALWAYS) or {}) if str(k).isdigit()}
+
+    def configured(self):
+        """Сколько постов в настройках."""
+        return directions.wash_posts(self.db)
+
+    def working(self, day=None):
+        """Посты, которые сегодня работают."""
+        closed = self.blocks(day or as_naive(get_moscow_time()).date())
+        return [n for n in range(1, self.total() + 1) if n not in closed]
+
+    def set_working(self, count):
+        """
+        При открытии смены сказали, сколько постов работает (03.12.2026):
+        лишние закрываем до конца смены, недостающие открываем.
+        count — число или {пост: ['10:00', '20:00']}: какие именно и до скольки.
+        """
+        day = as_naive(get_moscow_time()).date()
+        closed = self.blocks(day)
+        if isinstance(count, dict):
+            for post in range(1, max(self.configured(), *count) + 1):
+                if post in count and post in closed:
+                    self.unblock(post, day)
+                elif post not in count and post not in closed:
+                    self.block(post, day, NOT_TODAY)
+            self._set_day_hours(count)
+            return
+        posts = [n for n in range(1, max(self.configured(), count) + 1)]
+        free = [n for n in posts if n not in closed]
+        for post in free[count:]:
+            self.block(post, day, NOT_TODAY)
+        for post in [n for n in posts if n in closed][:max(0, count - len(free))]:
+            self.unblock(post, day)
+
+    def block(self, post, day, reason, always=False):
+        """Закрыть пост: на день или, always, пока не откроют. Заболел, выходной, ремонт."""
         reason = (reason or '').strip() or 'закрыт'
+        day = self._block_day(day)
         data = self._json(self.BLOCKS_KEY)
         # Старше недели — не нужно никому
         edge = (day - timedelta(days=7)).isoformat()
         data = {k: v for k, v in data.items() if k >= edge}
-        data.setdefault(day.isoformat(), {})[str(post)] = reason[:100]
+        for key in (day.isoformat(), ALWAYS):
+            (data.get(key) or {}).pop(str(post), None)
+        data.setdefault(ALWAYS if always else day.isoformat(), {})[str(post)] = reason[:100]
         self.settings.set(self.BLOCKS_KEY, json.dumps(data, ensure_ascii=False))
 
     def unblock(self, post, day):
         data = self._json(self.BLOCKS_KEY)
-        day_blocks = data.get(day.isoformat()) or {}
-        day_blocks.pop(str(post), None)
-        if day_blocks:
-            data[day.isoformat()] = day_blocks
-        else:
-            data.pop(day.isoformat(), None)
+        for key in (self._block_day(day).isoformat(), ALWAYS):
+            rest = {k: v for k, v in (data.get(key) or {}).items() if k != str(post)}
+            data[key] = rest
+            if not rest:
+                data.pop(key)
         self.settings.set(self.BLOCKS_KEY, json.dumps(data, ensure_ascii=False))
 
     def is_blocked(self, post, day=None):
@@ -403,9 +492,17 @@ class WashTiming:
         # Пост занят машиной перед этой — отсчёт пойдёт, когда та «Готово»
         if self.ahead(order):
             return False
+        self._begin(order)
+        return True
+
+    def _begin(self, order):
+        """Отсчёт пошёл — клиенту «начали работу» (только в первый раз)."""
+        from services import client_status
+        first = order.started_at is None and order.wash_started_at is None
         self._set_start(order, get_moscow_time())
         self.db.commit()
-        return True
+        if first:
+            client_status.say(self.db, order, client_status.START, self.DIRECTION)
 
     def start_next(self, post):
         """
@@ -418,8 +515,7 @@ class WashTiming:
             if self._start(order) is not None:
                 return None          # кто-то уже моется
             if (order.planned_minutes or 0) > 0 and not self.missing(order):
-                self._set_start(order, get_moscow_time())
-                self.db.commit()
+                self._begin(order)
                 return order
             return None
         return None
@@ -523,8 +619,11 @@ class TireTiming(WashTiming):
     def takes_booking(self, post):
         return True
 
-    def booking_posts(self, data=None):
-        return list(range(1, self.total() + 1))
+    def configured(self):
+        return max(1, self.settings.get_int('default_posts', 2))
+
+    def booking_posts(self, data=None, day=None):
+        return self.working(day) if day is not None else list(range(1, self.total() + 1))
 
     def sync_booking_posts(self, data=None):
         return len(self.booking_posts())
@@ -533,6 +632,30 @@ class TireTiming(WashTiming):
 def timing_for(db, direction):
     """Время постов направления: шиномонтаж или мойка."""
     return TireTiming(db) if direction == directions.TIRE else WashTiming(db)
+
+
+def booking_limit(db, day, direction):
+    """Сколько постов осталось под запись, если в этот день есть закрытые; None — все на месте."""
+    timing = timing_for(db, direction)
+    if not timing.total() or not timing.blocks(day):
+        return None
+    return len(timing.booking_posts(day=day))
+
+
+def booking_limits(db):
+    """
+    Для сервера: {'wash': {'2026-12-03': 1, '*': 2}} — сегодня и дальше
+    («*» — пост закрыт, пока не откроют). Закрытых нет — пусто.
+    """
+    today = as_naive(get_moscow_time()).date()
+    result = {}
+    for direction in (directions.TIRE, directions.WASH):
+        days = {key: booking_limit(db, day, direction)
+                for key, day in ((today.isoformat(), today), ('*', today + timedelta(days=1)))}
+        days = {k: v for k, v in days.items() if v is not None}
+        if days:
+            result[direction] = days
+    return result
 
 
 def lanes(db):
@@ -653,10 +776,11 @@ class WashBoard:
 
     def _bookings(self, timing, day, appointments):
         from models import Appointment
+        from services import vehicle_classes
         cards = []
         # Сервер раскладывает записи по постам «под запись» по порядку:
         # колонка 0 — первый пост с галочкой «Принимает запись»
-        taking = timing.booking_posts()
+        taking = timing.booking_posts(day=day)
         for appointment, column in appointments:
             if (getattr(appointment, 'direction', None) or 'tire') != timing.DIRECTION:
                 continue
@@ -676,7 +800,7 @@ class WashBoard:
                 'segments': [{'name': appointment.services_note or 'Запись', 'short': 'Запись',
                               'minutes': minutes, 'color': '#93c5fd'}],
                 'from_prev': False, 'to_next': False,
-                'class_title': directions.class_title(appointment.wash_class)
+                'class_title': vehicle_classes.title(timing.db, appointment.wash_class, directions.WASH)
                 if getattr(appointment, 'wash_class', None) else (appointment.wheel_diameter or ''),
             })
         return cards
@@ -748,7 +872,7 @@ class WashBoard:
                 card['draw_begin'] = max(card['begin'], start)
                 card['draw_finish'] = min(card['finish'], end)
                 card['caption'] = self.caption(card, day)
-            opens, closes = timing.hours(n)
+            opens, closes = timing.hours(n, day)
             status, tone = f'{opens}–{closes}', 'muted'
             if n in blocks:
                 status = f'закрыт · {blocks[n]}'

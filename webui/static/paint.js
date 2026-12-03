@@ -7,24 +7,17 @@
 
 // Покраска — только в шиномонтаже: направление в шапке всегда «Шиномонтаж»
 const pt = {form: null, diameter: null, wheels: 4, picked: new Set(), quote: null, seq: 0,
-  owner: {name: '', phone: ''}, afterClose: null, resize: null};
+  owner: {name: '', phone: ''}, resize: null};
 
-// --- Окна: обычное и пошире; закрыли любым способом — afterClose ----------------
-function win(title, body, size, afterClose) {
+// --- Окна: обычное и пошире; back — куда вернуться ---------------------
+function win(title, body, size, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('pt-mid', size === 'mid');
   box.classList.toggle('pt-wide', size === 'wide');
-  pt.afterClose = afterClose || null;
-  openModal(title, body);
+  openModal(title, body, back);
   // Фокус на поле — да; на кнопке — нет: обводка выглядит как «выделенная»
   if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
 }
-new MutationObserver(() => {
-  if (!$('modal').hidden || !pt.afterClose) return;
-  const after = pt.afterClose;
-  pt.afterClose = null;
-  after();
-}).observe($('modal'), {attributes: true, attributeFilter: ['hidden']});
 
 function picks(cls, items, value, onPick, label) {
   const box = h('div', {class: cls, role: 'radiogroup', 'aria-label': label || null});
@@ -200,7 +193,7 @@ async function openPrices() {
       h('td', {class: 'pt-del'}, h('button', {type: 'button', class: 'del', 'aria-label': `Удалить «${o.name}»`,
         title: 'Удалить', onclick: async () => {
           if (!await confirmModal('Удалить дополнение', `Удалить «${o.name}» насовсем? В уже выданных счетах оно останется.`,
-            'Удалить', true)) { openPrices(); return; }
+            'Удалить', true)) return;
           const res = await act(() => api('DELETE', `/api/paint/options/${o.id}`));
           if (res) toast(res.message);
           openPrices();
@@ -219,8 +212,8 @@ async function openPrices() {
     rows.length ? null : h('p', {class: 'muted pt-none'}, 'Дополнений нет')),
     h('div', {class: 'pt-mfoot'},
       h('button', {type: 'button', class: 'btn lg', onclick: addOption}, '+ Дополнение'),
-      h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'))],
-  'wide', async () => { if (await loadForm()) recalc(); });
+      h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'))], 'wide');
+  onGone(async () => { if (await loadForm()) recalc(); });
   // Курсор в цене R13 — лишний: случайная цифра поменяла бы цену
   if (document.activeElement) document.activeElement.blur();
 }
@@ -247,7 +240,7 @@ function addOption() {
   h('label', {}, 'Считается'), how,
   h('label', {}, 'Пояснение'), note,
   h('div', {class: 'acts2 full', style: 'margin-top:6px'},
-    h('button', {type: 'button', class: 'btn lg', onclick: openPrices}, 'Назад'), save)));
+    h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Назад'), save)), null, openPrices);
   name.focus();
 }
 
@@ -358,11 +351,10 @@ async function viaPartner() {
 
 // Оформили — что дальше; карточка работы живёт в «Кассе» → «Оплата партнёрам»
 function jobDone(res) {
-  const card = `/cash#token=${encodeURIComponent(TOKEN)}&open=card-${res.id}`;
   win('Покраска у партнёра', [
     h('p', {class: 'pt-note'}, res.message),
     h('div', {class: 'acts2 pt-formacts'},
-      h('a', {class: 'btn lg', href: card}, 'Карточка работы'),
+      h('button', {type: 'button', class: 'btn lg', onclick: () => { closeModal(); framePopup('/cash', `open=card-${res.id}`); }}, 'Карточка работы'),
       h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Готово'))]);
 }
 

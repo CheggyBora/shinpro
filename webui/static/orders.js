@@ -6,34 +6,25 @@
 'use strict';
 
 const TITLES = DIRECTION_TITLES;
-const CLASSES = [['sedan', 'Седан'], ['crossover', 'Кроссовер'], ['jeep', 'Джип'], ['minivan', 'Минивэн']];
 const DIAMETERS = ['R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22', 'R23', 'R24'];
-const state = {enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', tabs: [],
+const state = {enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', tabs: [], total: 0,
   orderId: Number(PARAMS.get('order')) || Number(localGet('order')) || null, order: null,
   collapsed: {}, autosave: {key: null, timer: null}};
 const enc = encodeURIComponent;
 const go = (path, extra) => { location.href = `/${path}#token=${enc(TOKEN)}` + (extra ? '&' + extra : ''); };
 
-// --- Окна: размер и «закрыли» ---------------------------------------------
-let modalSeq = 0;
+// --- Окна ---------------------------------------------
 function win(title, body, size) {
-  modalSeq += 1;
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('o-mid', size === 'mid');
   box.classList.toggle('o-wide', size === 'wide');
+  box.classList.toggle('o-cards', size === 'cards');
   openModal(title, body);
-  return modalSeq;
 }
-// Окно закрыли крестиком, Esc или щелчком мимо — fn (если не открыли другое)
-function onClosed(seq, fn) {
-  const timer = setInterval(() => {
-    if (modalSeq !== seq) { clearInterval(timer); return; }
-    if ($('modal').hidden) { clearInterval(timer); fn(); }
-  }, 250);
-}
-function ask(title, text, okText, danger) {
-  win(title, []);
-  return confirmModal(title, text, okText, danger);
+const ask = confirmModal;
+// Другой раздел — окном поверх наряда: закрыли — наряд на месте, уже свежий
+function over(path, params) {
+  framePopup('/' + path, `${params}&mode=${state.mode}`, () => { loadTop(); if (state.orderId) openOrder(state.orderId); });
 }
 
 // QR квадратиками на белом — камера читает и в ночной теме
@@ -68,7 +59,7 @@ async function loadTop() {
   $('qrBtn').hidden = !data.qr;
   $('timelineBtn').hidden = !data.board;
   const chips = data.tasks.map((t) => h('button', {type: 'button', class: 'task-chip ' + t.state, style: `--c:${t.color}`,
-    title: t.text, onclick: () => (t.partner ? go('cash', `open=card-${t.id}`) : go('calendar', `open=task-${t.id}`))}, t.text));
+    title: t.text, onclick: () => (t.partner ? over('cash', `open=card-${t.id}`) : over('calendar', `open=task-${t.id}`))}, t.text));
   state.top = data;
   fitStrip(chips, data.more);
 }
@@ -96,6 +87,7 @@ async function loadTabs(keep) {
   const data = await act(() => api('GET', '/api/orders'));
   if (!data) return;
   // Как в старом экране: вкладки своего направления
+  state.total = data.orders.filter((o) => !o.sale).length;
   state.tabs = data.orders.filter((o) => !o.directions.length || o.directions.includes(state.mode));
   const kept = keep && state.orderId === keep;
   if (!kept && !state.tabs.some((o) => o.id === state.orderId)) state.orderId = state.tabs.length ? state.tabs[0].id : null;
@@ -110,12 +102,40 @@ async function loadTabs(keep) {
   if (!state.orderId || !state.order) showEmpty();
 }
 
+// Вкладки — строкой, все машины сразу — «Все наряды» (решение владельца 03.12.2026)
 function drawTabs() {
-  $('tabs').replaceChildren(h('span', {class: 'count'}, `Открыто: ${state.tabs.length}`),
+  $('allBtn').textContent = `Все наряды · ${state.total}`;
+  $('allBtn').hidden = !state.total;
+  $('tabs').replaceChildren(...(state.tabs.length ? [] : [h('span', {class: 'count'}, 'Открытых нет')]),
     ...state.tabs.map((o) => h('button', {type: 'button', class: 'tab', role: 'tab',
       'aria-selected': String(o.id === state.orderId), onclick: () => openOrder(o.id)},
       o.thumb ? h('img', {src: o.thumb, alt: '', class: 'tab-img'}) : null, o.plate)));
+  const on = $('tabs').querySelector('[aria-selected="true"]');
+  if (on) on.scrollIntoView({block: 'nearest', inline: 'nearest'});
 }
+
+async function allOrders() {
+  const data = await act(() => api('GET', '/api/orders/cards'));
+  if (!data) return;
+  const groups = [['all', 'Все', () => true], ['work', 'В работе', (c) => c.kind !== 'pay'], ['pay', 'К оплате', (c) => c.kind === 'pay']];
+  let group = 'all';
+  const grid = h('div', {class: 'ord-cards'});
+  const seg = h('div', {class: 'seg', role: 'group', 'aria-label': 'Какие наряды'});
+  const draw = () => {
+    seg.replaceChildren(...groups.map(([k, t, fit]) => h('button', {type: 'button', 'aria-pressed': String(k === group),
+      onclick: () => { group = k; draw(); }}, `${t} · ${data.cards.filter(fit).length}`)));
+    const rows = data.cards.filter(groups.find((g) => g[0] === group)[2]);
+    grid.replaceChildren(...(rows.length ? rows.map((c) => h('button', {type: 'button', class: 'ord-card' + (c.id === state.orderId ? ' on' : ''),
+      onclick: () => { closeModal(); openOrder(c.id); }},
+      c.photo ? h('img', {src: c.photo, alt: ''}) : h('span', {class: 'no-photo'}, 'нет фото'),
+      h('span', {class: 'body'}, h('b', {}, c.plate), h('small', {class: 'is-' + c.kind}, c.text),
+        h('small', {class: 'who'}, h('span', {}, c.client || 'Без клиента'), h('b', {}, money(c.total))))))
+      : [h('p', {class: 'muted'}, 'Таких нарядов нет')]));
+  };
+  draw();
+  win('Все наряды', [seg, grid], 'cards');
+}
+$('allBtn').addEventListener('click', allOrders);
 
 function showEmpty() {
   state.order = null;
@@ -177,7 +197,7 @@ function pickWheels(o, name, initial, already) {
     let done = false;
     const picked = [...(initial || [])];
     const finish = (value) => { if (!done) { done = true; closeModal(); resolve(value); } };
-    const lay = wheelLayout(o.vehicle_type === 'truck');
+    const lay = wheelLayout(o.truck);
     const order = [...lay.wheels.map((w) => w[0]), 'Зап'];
     const car = h('div', {class: 'car', style: `height:${lay.h}px`},
       h('span', {class: 'car-end front'}, '▲ ПЕРЕД'), h('span', {class: 'car-end back'}, 'ЗАД'),
@@ -205,13 +225,13 @@ function pickWheels(o, name, initial, already) {
       ok.disabled = !list.length;
     }
     redraw();
-    const seq = win('Какое колесо', [h('p', {class: 'muted', style: 'margin:0'}, `${name} · нажмите на колёса, на которых делали работу`),
+    win('Какое колесо', [h('p', {class: 'muted', style: 'margin:0'}, `${name} · нажмите на колёса, на которых делали работу`),
       car, buttons['Зап'], already ? h('p', {class: 'muted small', style: 'margin:0'}, 'Уже в наряде: ' + already) : null, summary,
       h('div', {class: 'acts3'},
         h('button', {type: 'button', class: 'btn lg', onclick: () => finish(null)}, 'Отмена'),
         h('button', {type: 'button', class: 'btn lg', title: 'Не знают, на каком колесе, — услуга всё равно в наряде',
           onclick: () => finish([])}, 'Пропустить'), ok)]);
-    onClosed(seq, () => { if (!done) { done = true; resolve(null); } });
+    onGone(() => { if (!done) { done = true; resolve(null); } });
   });
 }
 async function editWheels(o, line) {
@@ -257,10 +277,12 @@ function showOrder(o, message) {
 
 function drawHead(o) {
   const head = h('div', {class: 'o-head'});
-  const row = h('div', {class: 'o-row'},
+  const rows = h('div', {class: 'rows'});
+  head.append(h('div', {class: 'o-top'},
     // Обложка — снимок машины с телефона: видно, та ли машина на посту
     o.cover ? h('button', {type: 'button', class: 'cover', title: 'Фото машины крупно', onclick: () => coverBig(o)},
-      h('img', {src: o.cover, alt: 'Фото машины'})) : null,
+      h('img', {src: o.cover, alt: 'Фото машины'})) : null, rows));
+  const row = h('div', {class: 'o-row'},
     h('h1', {}, o.plate),
     o.car_title ? h('span', {class: 'car-title'}, o.car_title) : null,
     h('span', {class: 'meta'}, `Наряд №${o.id} · ${o.stamp}`),
@@ -272,10 +294,10 @@ function drawHead(o) {
         : (o.paid ? null : h('button', {type: 'button', class: 'btn', title: 'Прикрепить клиента к наряду',
           onclick: () => clientDialog(o)}, '+ Клиент')),
       moreButton(o)));
-  head.append(row);
+  rows.append(row);
   if (o.client) {
     const c = o.client;
-    head.append(h('div', {class: 'o-row client'},
+    rows.append(h('div', {class: 'o-row client'},
       h('span', {class: c.auto_discount ? 'who ok' : 'who'},
         [c.name, c.phone].filter(Boolean).join(' · ') || 'клиент без имени', c.auto_discount ? '  (автоскидка 5%)' : ''),
       // Группа клиента — только код, что он значит — в Настройках
@@ -283,11 +305,13 @@ function drawHead(o) {
         c.group ? h('b', {}, c.group) : null, '⋯'),
       o.told ? h('span', {class: 'told'}, `сообщили в ${o.told}`) : null));
   }
-  if (o.customer) head.append(customerRow(o));
+  // Заказчик, быстрые кнопки и рекомендации — одной строкой: место — позициям
+  const tools = h('div', {class: 'o-row tools'}, o.customer ? customerRow(o) : null);
+  rows.append(tools);
   for (const t of o.tasks) {
     head.append(h('div', {class: 'o-task', style: `--c:${t.color}`},
       h('button', {type: 'button', class: 'link', title: 'Открыть', onclick: () =>
-        (t.partner ? go('cash', `open=card-${t.id}&order=${o.id}`) : go('calendar', `open=task-${t.id}`))}, t.text),
+        (t.partner ? over('cash', `open=card-${t.id}&order=${o.id}`) : over('calendar', `open=task-${t.id}`))}, t.text),
       t.partner ? null : h('button', {type: 'button', class: 'btn sm', onclick: () => taskDone(t)}, 'Сделано')));
   }
   // Пост держит запись (02.12.2026): не успевает до записи или поста нет
@@ -295,14 +319,13 @@ function drawHead(o) {
   // Быстрые кнопки (02.12.2026): «Забрать на покраску» — номер и размер из наряда
   const quick = (state.quick || []).filter(() => !o.paid);
   if (quick.length) {
-    head.append(h('div', {class: 'qk-row'}, h('span', {class: 'qk-t'}, 'Быстро:'),
-      quick.map((b) => h('button', {type: 'button', class: 'chip', title: `Задача в «${b.section_title}» и в Telegram`,
+    tools.append(...quick.map((b) => h('button', {type: 'button', class: 'chip', title: `Задача в «${b.section_title}» и в Telegram`,
         onclick: async () => {
           const data = await act(() => api('GET', `/api/quick?mode=${state.mode}&order=${o.id}`));
           if (!data) return;
           const fresh = data.buttons.find((x) => x.id === b.id) || b;
           quickDialog(fresh, Object.assign({mode: state.mode, cars: data.cars}, data.prefill || {}), () => loadTop());
-        }}, b.title))));
+        }}, b.title)));
   }
   // Рекомендации — одной строкой, подсказка внутри поля; сохраняются сами
   const reco = h('input', {class: 'field reco', value: o.recommendations, maxlength: 2000,
@@ -315,39 +338,74 @@ function drawHead(o) {
   };
   reco.addEventListener('blur', saveReco);
   reco.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); reco.blur(); } });
-  head.append(reco);
+  tools.append(reco);
   return head;
 }
 
 // Заказчик-юрлицо (решение владельца 29.11.2026): его депозит и скидка видны сразу
 function customerRow(o) {
   const c = o.customer;
-  if (!c.uid) return h('div', {class: 'o-row cust none'},
-    h('button', {type: 'button', class: 'chip', title: 'Машина юрлица: его скидка и оплата с депозита',
-      onclick: () => pickCustomer(o)}, 'Заказчик: — ▾'));
-  return h('div', {class: 'o-row cust'},
+  if (!c.uid) return h('button', {type: 'button', class: 'chip', title: 'Машина юрлица: его скидка и оплата с депозита',
+    onclick: () => pickCustomer(o)}, 'Заказчик: — ▾');
+  return h('div', {class: 'cust'},
     c.can ? h('button', {type: 'button', class: 'chip strong', onclick: () => pickCustomer(o)}, `Заказчик: ${c.name} ▾`)
       : h('b', {}, `Заказчик: ${c.name}`),
     h('span', {class: c.balance > 0 ? '' : 'bad'}, 'депозит ', h('b', {}, c.balance_text)),
-    c.discount ? h('span', {}, 'скидка заказчика ', h('b', {}, `${c.discount}%`)) : null,
-    c.open_orders ? h('span', {class: 'muted right-t'}, `открытых нарядов: ${c.open_orders}`) : null);
+    h('button', {type: 'button', class: 'chip', title: 'Настроить скидку заказчика',
+      onclick: () => customerDiscount(o)}, `скидка ${c.discount}%`),
+    c.open_orders > 1 ? h('span', {class: 'muted'}, `открытых нарядов: ${c.open_orders}`) : null);
+}
+
+// Постоянная скидка заказчика: в наряд встаёт сама. Та же, что в его карточке
+function customerDiscount(o) {
+  const c = o.customer;
+  const value = h('input', {class: 'field', inputmode: 'numeric', value: String(c.discount || ''), placeholder: '0', maxlength: 3, 'aria-label': 'Скидка, %'});
+  const pin = h('input', {class: 'field', type: 'password', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'ПИН настроек'});
+  win(`${c.name} — скидка`, h('form', {class: 'paybox', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => api('POST', '/api/settings/party/discount', {uid: c.uid, discount: value.value || 0, pin: pin.value}));
+    if (!res) return;
+    closeModal(); toast(res.message); openOrder(o.id);
+  }}, h('div', {class: 'row'}, h('label', {class: 'col'}, h('span', {class: 'muted'}, 'Скидка, %'), value),
+    h('label', {class: 'col'}, h('span', {class: 'muted'}, 'ПИН настроек'), pin)),
+  h('span', {class: 'muted small'}, 'Сама встаёт во все наряды этого заказчика, в открытые — сразу.'),
+  h('button', {type: 'submit', class: 'btn accent lg'}, 'Сохранить')), 'mid');
+  value.focus();
 }
 
 async function pickCustomer(o) {
   const data = await act(() => api('GET', `/api/order/${o.id}/customers`));
   if (!data) return;
-  const choose = async (uid) => {
+  const choose = async (uid, name) => {
+    const res = await refreshAfter(api('POST', `/api/order/${o.id}/customer`, {uid, name}));
+    if (!res) return;
     closeModal();
-    const res = await refreshAfter(api('POST', `/api/order/${o.id}/customer`, {uid}));
-    if (res) toast(uid ? 'Заказчик выбран — его скидка в наряде' : 'Заказчик убран');
+    toast(uid || name ? 'Заказчик выбран' : 'Заказчик убран');
   };
-  const list = h('div', {class: 'cust-list'}, data.rows.map((r) => h('button', {type: 'button', class: 'cust-item',
-    'aria-pressed': String(r.uid === data.current), onclick: () => choose(r.uid)},
-    h('b', {}, r.name), h('span', {class: 'muted small'}, [r.direction_title, r.discount ? `скидка ${r.discount}%` : null].filter(Boolean).join(' · ')),
-    h('span', {class: 'dep' + (r.balance > 0 ? '' : ' bad')}, r.balance_text))));
-  win('Чья машина — заказчик', h('div', {class: 'paybox'},
-    data.rows.length ? list : h('p', {class: 'muted'}, 'Заказчиков нет. Отметьте «Заказчик» в карточке контрагента: «Настройки» → «Контрагенты».'),
+  // Любой контрагент становится заказчиком; нет в списке — добавляем по названию (03.12.2026)
+  const find = h('input', {class: 'field', maxlength: 200, placeholder: 'Найти или вписать нового', 'aria-label': 'Найти или вписать нового'});
+  const list = h('div', {class: 'cust-list'});
+  const draw = () => {
+    const text = find.value.trim().replace(/\s+/g, ' ');
+    const low = text.toLowerCase();
+    const fit = (r) => r.name.toLowerCase().includes(low);
+    const item = (r) => h('button', {type: 'button', class: 'cust-item', 'aria-pressed': String(r.uid === data.current), onclick: () => choose(r.uid)},
+      h('b', {}, r.name), h('span', {class: 'muted small'},
+        [r.direction_title, r.kind, r.discount ? `скидка ${r.discount}%` : null].filter(Boolean).join(' · ')),
+      r.balance_text ? h('span', {class: 'dep' + (r.balance > 0 ? '' : ' bad')}, r.balance_text) : null);
+    const others = data.others.filter(fit);
+    const same = [...data.rows, ...data.others].some((r) => r.name.toLowerCase() === low);
+    list.replaceChildren(...data.rows.filter(fit).map(item),
+      ...(others.length ? [h('span', {class: 'muted small'}, 'Другие контрагенты — станут заказчиками'), ...others.map(item)] : []),
+      ...(text && !same ? [h('button', {type: 'button', class: 'cust-item', onclick: () => choose(null, text)},
+        h('b', {}, `+ Добавить «${text}»`), h('span', {class: 'muted small'}, 'Новый заказчик. Телефон, ИНН и скидку — потом в «Контрагентах»'))] : []),
+      ...(!text && !data.rows.length && !data.others.length ? [h('p', {class: 'muted'}, 'Контрагентов пока нет — впишите название')] : []));
+  };
+  find.addEventListener('input', draw);
+  draw();
+  win('Чья машина — заказчик', h('div', {class: 'paybox'}, find, list,
     data.current ? h('button', {type: 'button', class: 'btn lg', onclick: () => choose(null)}, 'Без заказчика') : null), 'mid');
+  find.focus();
 }
 
 // «+ Своя позиция»: любое название и сумма — строка только этого наряда
@@ -388,7 +446,7 @@ function drawScroll(o) {
       o.sale ? null : h('button', {type: 'button', class: 'btn', title: 'Любое название и сумма — только в этот наряд',
         onclick: () => customDialog(o)}, '+ Своя позиция'),
       o.can_partner ? h('button', {type: 'button', class: 'btn', title: 'Сварка, покраска и другое у партнёра — в этот наряд',
-        onclick: () => go('cash', `open=job&order=${o.id}`)}, '+ Работа у партнёра') : null].filter(Boolean);
+        onclick: () => over('cash', `open=job&order=${o.id}`)}, '+ Работа у партнёра') : null].filter(Boolean);
     if (extra.length) box.append(h('div', {class: 'extra'}, extra));
   }
   return box;
@@ -479,7 +537,7 @@ function drawLines(o, b, lines) {
     h('tbody', {}, lines.map((line) => h('tr', {},
       h('td', {class: 'nm'}, line.partner && line.job_id
         ? h('button', {type: 'button', class: 'link', title: 'Карточка работы у партнёра',
-          onclick: () => go('cash', `open=card-${line.job_id}&order=${o.id}`)}, line.name)
+          onclick: () => over('cash', `open=card-${line.job_id}&order=${o.id}`)}, line.name)
         : (open && line.wheels_ask ? h('button', {type: 'button', class: 'link', title: 'Переотметить колёса',
           onclick: () => editWheels(o, line)}, line.name) : [line.name, line.custom ? h('span', {class: 'tag'}, 'своя позиция') : null])),
       h('td', {}, !open || line.partner ? line.quantity : h('span', {class: 'qty'},
@@ -514,12 +572,12 @@ function drawFoot(o) {
   const discs = h('div', {class: 'discs'},
     // Скидка на диски — только у шиномонтажа: правка литого диска
     o.show_rim ? [h('label', {for: 'rim'}, 'Диски'), select('rim', [0, 10, 20], o.rim_discount, (e) => setRim(o, e.target.value), 'Скидка на диски')] : null,
-    h('label', {for: 'discount'}, 'Скидка'), select('discount', [0, 5, 10, 15, 20], o.general_discount, (e) => setDiscount(o, e.target.value), 'Общая скидка'),
-    o.time_text ? h('span', {class: 'time'}, o.time_text) : null);
+    h('label', {for: 'discount'}, 'Скидка'), select('discount', [0, 5, 10, 15, 20], o.general_discount, (e) => setDiscount(o, e.target.value), 'Общая скидка'));
   const notes = h('div', {class: 'notes'},
+    o.time_text ? h('span', {class: 'time'}, o.time_text) : null,
     o.unsaved ? h('span', {class: 'unsaved'}, '⚠ ' + o.unsaved) : null,
     o.salary_note ? h('span', {class: 'muted'}, o.salary_note) : null);
-  foot.append(h('div', {class: 'left'}, discs, notes.children.length ? notes : null),
+  foot.append(notes.children.length ? notes : '', discs,
     h('div', {class: 'sums'}, h('span', {class: 'total'}, money(o.total)),
       o.full > o.total ? h('span', {class: 'muted small'}, `без скидки ${money(o.full)}`) : null),
     h('div', {class: 'acts'},
@@ -592,32 +650,43 @@ async function pickPost(o, direction) {
 }
 
 // Отметить людей галочками; на смене — первыми
-async function pickPeople(title, hint, chosen, onSave) {
-  const data = await act(() => api('GET', '/api/staff'));
+// direction — сначала только те, кто на нём работает; остальные — по кнопке
+async function pickPeople(title, hint, chosen, onSave, direction) {
+  const data = await act(() => api('GET', '/api/staff' + (direction ? `?direction=${direction}` : '')));
   if (!data) return;
+  let hidden = 0;
   const rows = data.people.map((p) => {
     const box = h('input', {type: 'checkbox', id: 'w' + p.id, checked: chosen.has(p.id)});
     box.dataset.id = p.id;
-    return h('label', {class: 'opt', for: 'w' + p.id}, box, h('span', {}, p.name),
+    const away = !p.here && !chosen.has(p.id);
+    hidden += away ? 1 : 0;
+    return h('label', {class: 'opt', for: 'w' + p.id, hidden: away}, box, h('span', {}, p.name),
       p.on_shift ? null : h('span', {class: 'r muted small'}, 'не на смене'));
   });
+  const more = hidden ? h('button', {type: 'button', class: 'btn', onclick: () => {
+    rows.forEach((r) => { r.hidden = false; });
+    more.remove();
+  }}, 'Показать всех сотрудников') : null;
   win(title, [hint ? h('p', {class: 'muted', style: 'margin:0'}, hint) : null,
-    data.people.length ? rows : h('p', {class: 'muted'}, 'Сотрудников нет'),
+    data.people.length ? rows : h('p', {class: 'muted'}, 'Сотрудников нет'), more,
     h('button', {type: 'button', class: 'btn accent lg', onclick: async () => {
       const ids = rows.map((r) => r.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.dataset.id));
       closeModal();
       await onSave(ids);
     }}, 'Сохранить')]);
 }
-const pickWorkers = (o, block) => pickPeople(block.workers_title + ' — кто делает',
+const pickWorkers = (o, block, then) => pickPeople(block.workers_title + ' — кто делает',
   block.direction === 'wash' ? 'Кто моет эту машину (мойку делят поровну)' : 'Кто работает на этом наряде',
   new Set(block.workers.map((w) => w.id)),
-  (ids) => refreshAfter(api('POST', `/api/order/${o.id}/workers`, {direction: block.direction, ids})));
+  async (ids) => {
+    const data = await refreshAfter(api('POST', `/api/order/${o.id}/workers`, {direction: block.direction, ids}));
+    if (then && data && data.id && ids.length) then(data);
+  }, block.direction);
 
 async function pickLineWho(o, line) {
   if (line.who_edit === 'many') {
     return pickPeople('Кто делал', `«${line.service_name}» — ничего не отметить: как в наряде`, new Set(line.who_ids),
-      (ids) => refreshAfter(api('POST', `/api/order/${o.id}/items/${line.id}/who`, {ids})));
+      (ids) => refreshAfter(api('POST', `/api/order/${o.id}/items/${line.id}/who`, {ids})), line.direction);
   }
   const data = await act(() => api('GET', '/api/staff'));
   if (!data) return;
@@ -636,8 +705,10 @@ async function pickAdmin(o, direction) {
       refreshAfter(api('POST', `/api/order/${o.id}/admin`, {direction, employee_id: p.id})); }}, p.name)));
 }
 
-function askExtra(direction, onOk) {
-  if (direction === 'wash') win('Класс машины', CLASSES.map(([k, t]) =>
+function askExtra(direction, onOk, o) {
+  // Общие классы (03.12.2026): класс уже выбран при создании наряда — не спрашиваем
+  if (direction === 'wash' && o && o.known_class) { onOk({wash_class: o.known_class}); return; }
+  if (direction === 'wash') win('Класс машины', ((state.top && state.top.wash_classes) || []).map(([k, t]) =>
     h('button', {type: 'button', class: 'opt', onclick: () => { closeModal(); onOk({wash_class: k}); }}, t)));
   else win('Диаметр колёс', h('div', {class: 'grid4'},
     DIAMETERS.map((d) => h('button', {type: 'button', class: 'btn', onclick: () => { closeModal(); onOk({diameter: d}); }}, d))));
@@ -646,13 +717,27 @@ function askExtra(direction, onOk) {
 const addDirection = (o, d) => askExtra(d, async (extra) => {
   const data = await refreshAfter(api('POST', `/api/order/${o.id}/direction`, Object.assign({direction: d}, extra)));
   if (data && data.id) pickServices(data, d);
-});
+}, o);
 
+// Перевести: сразу выбираем пост, куда машина едет (03.12.2026)
 async function moveTo(o, source, target) {
   const title = target === 'wash' ? 'мойку' : 'шиномонтаж';
-  if (!await ask('Перевести машину', `Перевести машину на ${title}? ${TITLES[source]}: «Готово», пост освободится.`, 'Перевести')) return;
+  const block = o.blocks.find((b) => b.direction === source);
+  const begun = block && block.timing && block.timing.state !== 'preparing';
+  const about = `${TITLES[source]}: ${begun ? '«Готово», ' : ''}пост освободится. Клиенту уйдёт «Перевели на ${title}».`;
+  const data = await act(() => api('GET', `/api/order/${o.id}/posts?direction=${target}`));
+  if (!data) return;
+  if (!data.posts.length) {
+    if (!await ask('Перевести машину', `Перевести машину на ${title}? ${about}`, 'Перевести')) return;
+    return moveNow(o, source, target, {});
+  }
+  win(`Перевести на ${title}`, [h('p', {class: 'muted', style: 'margin:0'}, about), ...data.posts.map((p) => h('button', {type: 'button', class: 'opt',
+    onclick: () => { closeModal(); moveNow(o, source, target, {post: p.post}); }},
+    h('span', {class: 'dot ' + p.tone}), h('span', {}, `${p.title} · ${p.status}`)))]);
+}
+function moveNow(o, source, target, where) {
   const run = async (extra) => {
-    const data = await refreshAfter(api('POST', `/api/order/${o.id}/move`, Object.assign({source, target}, extra || {})));
+    const data = await refreshAfter(api('POST', `/api/order/${o.id}/move`, Object.assign({source, target}, where, extra || {})));
     if (data && data.id) {
       // Сделанное сворачиваем, куда едет машина — разворачиваем
       state.collapsed[`${o.id}:${source}`] = true;
@@ -661,7 +746,7 @@ async function moveTo(o, source, target) {
     }
   };
   if (o.directions.includes(target)) return run();
-  askExtra(target, run);
+  askExtra(target, run, o);
 }
 
 // Список услуг направления: отметить нужные и добавить (как pick_services)
@@ -861,9 +946,9 @@ function clientDialog(o) {
 }
 
 function orderFromWarehouse(o) {
-  if (o.stored.length === 1) { go('storage', `call=${o.stored[0].id}`); return; }
+  if (o.stored.length === 1) { over('storage', `call=${o.stored[0].id}`); return; }
   win('Заказать со склада — какой комплект', o.stored.map((s) =>
-    h('button', {type: 'button', class: 'opt', onclick: () => go('storage', `call=${s.id}`)}, s.title)));
+    h('button', {type: 'button', class: 'opt', onclick: () => { closeModal(); over('storage', `call=${s.id}`); }}, s.title)));
 }
 
 async function tellReady(o) {
@@ -944,7 +1029,7 @@ async function payDialog(o) {
   if (!check.ok) {
     toast(check.problem, true);
     const block = o.blocks.find((b) => b.direction === check.fix);
-    if (block) pickWorkers(o, block);
+    if (block) pickWorkers(o, block, payDialog);
     return;
   }
   const total = check.total;
@@ -1159,10 +1244,26 @@ async function createDialog(plate, arrivalId) {
   const chosen = new Set(f.chosen.length ? f.chosen : [state.mode]);
   if (f.directions.length > 1) {
     form.append(h('label', {}, 'Направление'), h('div', {class: 'row'}, f.directions.map((d) => {
-      const box = h('input', {type: 'checkbox', checked: chosen.has(d.key), onchange: (e) => { if (e.target.checked) chosen.add(d.key); else chosen.delete(d.key); }});
+      const box = h('input', {type: 'checkbox', checked: chosen.has(d.key), onchange: (e) => { if (e.target.checked) chosen.add(d.key); else chosen.delete(d.key); drawWhere(); }});
       return h('label', {class: 'check'}, box, d.title);
     })));
   }
+  // С чего начинаем и на каком посту: пост сразу занят этой машиной (03.12.2026)
+  let begin = chosen.has(state.mode) ? state.mode : [...chosen][0];
+  const picked = Object.fromEntries(Object.entries(f.posts).map(([d, p]) => [d, p.best]));
+  const where = h('div', {class: 'where'});
+  const drawWhere = () => {
+    const ways = f.directions.filter((d) => chosen.has(d.key) && f.posts[d.key]);
+    if (!ways.some((d) => d.key === begin)) begin = ways.length ? ways[0].key : [...chosen][0];
+    const rows = f.posts[begin] && chosen.has(begin) ? f.posts[begin].rows : [];
+    where.replaceChildren(...(ways.length > 1 ? [h('label', {}, 'С чего начинаем'), h('div', {class: 'seg begin', role: 'group', 'aria-label': 'С чего начинаем'},
+      ways.map((d) => h('button', {type: 'button', 'aria-pressed': String(d.key === begin), onclick: () => { begin = d.key; drawWhere(); }}, d.title)))] : []),
+    ...(rows.length ? [h('label', {}, 'Пост'), h('div', {class: 'row posts-in'}, rows.map((p) => h('button', {type: 'button',
+      class: 'post-in' + (p.free ? ' free' : ''), 'aria-pressed': String(p.post === picked[begin]), onclick: () => { picked[begin] = p.post; drawWhere(); }},
+      h('b', {}, `Пост ${p.post}`), h('small', {}, p.free ? p.text : 'занят ' + p.text))))] : []));
+  };
+  drawWhere();
+  form.append(where);
   const performers = new Set();
   if (f.people.length) {
     form.append(h('label', {}, 'Исполнители'), h('div', {class: 'row'}, f.people.map((p) =>
@@ -1174,10 +1275,12 @@ async function createDialog(plate, arrivalId) {
   const washClass = f.wash_classes.length ? select([['', '— выберите —'], ...f.wash_classes], f.wash_class, 'Класс для мойки') : null;
   if (washClass) form.append(h('label', {}, 'Класс для мойки'), washClass);
   const diameter = select([['', '— выберите —'], ...f.diameters.map((d) => [d, d])], f.diameter, 'Диаметр колеса');
-  const vehicle = select(f.vehicles, f.vehicle_type, 'Тип транспорта');
+  // Общие классы — спрашиваем один раз; раздельные — у мойки свой список выше
+  const classLabel = washClass ? 'Класс для шиномонтажа' : 'Класс машины';
+  const vehicle = select(f.vehicles, f.vehicle_type, classLabel);
   // «Колёса в сборе» в наряде ни на что не влияет — не спрашиваем (решение
   // владельца 02.12.2026); это знает запись и карточка машины
-  form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, 'Тип транспорта'), vehicle);
+  form.append(h('label', {}, 'Диаметр'), diameter, h('label', {}, classLabel), vehicle);
   // Марка и модель — по желанию (02.12.2026): добавили — марка обязательна
   const brand = h('input', {class: 'field', value: f.brand || '', maxlength: 40, placeholder: 'Начните печатать: «то» или «той» — Toyota', 'aria-label': 'Марка'});
   const model = h('input', {class: 'field', value: f.model || '', maxlength: 60, placeholder: 'Выберите или впишите, можно по-русски — можно не писать', 'aria-label': 'Модель'});
@@ -1232,6 +1335,7 @@ async function createDialog(plate, arrivalId) {
     e.preventDefault();
     submit.disabled = true;
     const res = await act(() => api('POST', '/api/orders/create', {plate: f.plate, directions: [...chosen],
+      ...(f.posts[begin] && chosen.has(begin) ? {start: begin, post: picked[begin]} : {}),
       performers: [...performers], wash_class: washClass ? washClass.value : '', diameter: diameter.value,
       vehicle_type: vehicle.value, client_id: clientId, client_phone: phone.value,
       ...(brandOn ? {car_brand: brand.value, car_model: model.value} : {}),
@@ -1241,15 +1345,16 @@ async function createDialog(plate, arrivalId) {
     created = true;
     closeModal();
     $('plate').value = '';
+    if (res.message) toast(res.message, true);
     state.orderId = res.id;
     if (!res.direction || res.direction === state.mode || chosen.has(state.mode)) await loadTabs();
     else { state.mode = res.direction; localSet('mode', state.mode); drawHeader(); loadTop(); await loadTabs(); }
   });
-  const seq = win(`Новый наряд · ${f.plate}` + (f.arrival ? ' · с телефона' : ''), form, 'mid');
+  win(`Новый наряд · ${f.plate}` + (f.arrival ? ' · с телефона' : ''), form, 'mid');
   // Курсор — туда, что спросят первым: у шиномонтажа диаметр, у мойки класс
   (chosen.has('tire') || !washClass ? diameter : washClass).focus();
   // Закрыли окно, не создав, — машина с телефона снимается
-  if (f.arrival) onClosed(seq, () => { if (!created) api('POST', `/api/orders/arrivals/${f.arrival.id}/dismiss`, {}).catch(() => {}); });
+  if (f.arrival) onGone(() => { if (!created) api('POST', `/api/orders/arrivals/${f.arrival.id}/dismiss`, {}).catch(() => {}); });
 }
 
 $('createForm').addEventListener('submit', (e) => {
@@ -1360,8 +1465,22 @@ window.addEventListener('message', (e) => {
   setInterval(() => { if ($('modal').hidden && state.orderId && !typing() && !document.hidden) openOrder(state.orderId); }, 30000);
   setInterval(() => { if (!document.hidden) loadTop(); }, 60000);
   setInterval(checkArrivals, 30000);
+  setInterval(phoneNews, 5000);
   setTimeout(checkArrivals, 3000);
 })();
+// Наряд завели или поменяли с телефона (03.12.2026) — обновить, но не мешать вводу
+let phoneSeq = null;
+async function phoneNews() {
+  if (document.hidden) return;
+  let news;
+  try { news = await api('GET', '/api/orders/phone-news'); } catch (e) { return; }
+  if (phoneSeq === null) { phoneSeq = news.seq; return; }
+  if (news.seq === phoneSeq || !$('modal').hidden || typing()) return;
+  phoneSeq = news.seq;
+  if (news.text) toast(news.text);
+  loadTop();
+  await loadTabs(state.orderId);
+}
 window.addEventListener('resize', () => {
   clearTimeout(state.navTimer);
   state.navTimer = setTimeout(() => { drawNav('Наряды', state.mode); fitStrip(null, state.stripMore); }, 150);

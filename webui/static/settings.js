@@ -43,14 +43,14 @@ function openModal2(title, body) {
 }
 function closeModal2() { $('modal2').hidden = true; }
 $('modal2Close').addEventListener('click', closeModal2);
-$('modal2').addEventListener('click', (e) => { if (e.target === $('modal2')) closeModal2(); });
+clickOutside($('modal2'), closeModal2);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('modal2').hidden) { e.stopImmediatePropagation(); closeModal2(); }
 }, true);
 
 // «Да / нет»: поверх окна — во втором окне, иначе в обычном
 function ask(title, text, okText, danger) {
-  if ($('modal').hidden) { sized(null); return confirmModal(title, text, okText, danger); }
+  if ($('modal').hidden) return confirmModal(title, text, okText, danger);
   return new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (!done) { done = true; closeModal2(); resolve(v); } };
@@ -70,7 +70,7 @@ function askText(title, label, value, okText, note) {
     const input = h('input', {class: 'field', value: value || '', maxlength: 200, autocomplete: 'off', 'aria-label': label});
     const body = h('form', {class: 'form', onsubmit: (e) => { e.preventDefault(); finish(input.value); }},
       h('label', {}, label), input, note ? h('span', {class: 'hint'}, note) : null,
-      h('div', {class: 'acts2 full st-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: () => finish(null)}, 'Отмена'),
+      h('div', {class: 'acts2 full st-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: second ? closeModal2 : closeModal}, 'Отмена'),
         h('button', {type: 'submit', class: 'btn lg accent'}, okText || 'Сохранить')));
     if (second) openModal2(title, body); else { sized(null); openModal(title, body); }
     input.focus(); input.select();
@@ -79,8 +79,8 @@ function askText(title, label, value, okText, note) {
   });
 }
 function info(title, lines) {
-  openSt(title, [h('div', {class: 'st-lines'}, [lines].flat().map((t) => h('p', {class: 'st-text'}, t))),
-    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Понятно'))]);
+  openModal(title, [h('div', {class: 'st-lines'}, [lines].flat().map((t) => h('p', {class: 'st-text'}, t))),
+    h('div', {class: 'acts2 st-acts'}, h('span'), h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Понятно'))], null, true);
 }
 
 // --- Мелкие элементы ----------------------------------------------------------------
@@ -313,7 +313,28 @@ function pageWhat() {
       h('div', {class: 'st-checks'}, [['tire', 'Шиномонтаж'], ['wash', 'Мойка']].filter(([d]) => w[d]).map(([d, t]) =>
         check(`${t}: QR, номер по фото и обложка наряда`, w.photo[d], (v) => sw('photo_' + d, v)))),
       hint('Включено — рядом с «Создать наряд» кнопка «QR»: телефон снимает машину, номер читается сам, наряд получает обложку. Выключено — кнопки нет, телефон это направление не предлагает, обложка не видна.')),
+    card('phone', 'Наряды с телефона',
+      lk.master ? lockLine('Наряды с телефона', lk.master) : phoneBox(w)),
   ];
+}
+// Частые услуги — кнопками на телефоне сразу, остальные под «Ещё услуги»
+function phoneBox(w) {
+  const ph = w.phone;
+  return h('div', {},
+    hint(ph.people.length ? `Включено: ${ph.people.join(', ')}. Менять — «Сотрудники», кнопка «Наряды с телефона».`
+      : 'Пока никому не включено. Выберите человека в «Сотрудниках» и нажмите «Наряды с телефона».'),
+    hint('Ниже — услуги, которые видны на телефоне сразу. Остальные открываются там под «Ещё услуги».'),
+    Object.keys(ph.often).map((d) => {
+      const sk = 'phone_' + d, names = ph.often[d];
+      const need = () => { if (st.sel[sk] && names.includes(st.sel[sk])) return true; toast('Выберите услугу в списке'); return false; };
+      return h('div', {},
+        h('div', {class: 'st-col-t', style: 'margin:14px 0 8px'}, ph.titles[d] + ':'),
+        h('div', {class: 'st-split'}, listBox(names, st.sel[sk], (v) => { st.sel[sk] = v; drawPage(); }, {label: 'Частые услуги', empty: 'Ничего не выбрано'}),
+          h('div', {class: 'st-vbtns'},
+            btn('Добавить из прайса', () => pickFromPrice(`/api/settings/phone/names?direction=${d}`, (add) => run('POST', '/api/settings/phone', {direction: d, add}))),
+            btn('Выше', () => need() && run('POST', '/api/settings/phone', {direction: d, up: st.sel[sk]})),
+            btn('Убрать', () => need() && run('POST', '/api/settings/phone', {direction: d, remove: st.sel[sk]})))));
+    }));
 }
 
 // --- Приём машин -------------------------------------------------------------------
@@ -418,7 +439,8 @@ function pageTireQueue() {
         : 'Постов нет: наряд открывается без поста, время на постах не считается, машину принимают мастера. Запись — «N машин в час».')));
   }
   if (shown('tirehours') && st.d.tire_hours) {
-    out.push(card('tirehours', 'Шиномонтаж — посты', hoursTable(st.d.tire_hours, '/api/settings/tire/hours', false),
+    out.push(card('tirehours', 'Шиномонтаж — посты', grid([['default_posts', numOf('default_posts')]]),
+      askPosts('tire', 'shift_ask_posts'), hoursTable(st.d.tire_hours, '/api/settings/tire/hours', false),
       hint('Не задано — время работы шиномонтажа. Время на посту идёт только в часы поста: ночью пауза.')));
   }
   const noPosts = st.d.no_posts;
@@ -442,19 +464,29 @@ function pageTireQueue() {
   return out;
 }
 
+// Спрашивать посты каждый день или работать по этой таблице (решение владельца 03.12.2026)
+function askPosts(direction, name) {
+  const ask = st.d.ask_posts[direction];
+  return [line('Какие посты работают:', seg([['0', 'Всегда как здесь'], ['1', 'Спрашивать при открытии смены']], ask ? '1' : '0',
+    (v) => run('POST', '/api/settings/switch', {name, value: v === '1'}), 'Какие посты работают')),
+  hint(ask ? 'Каждый день при открытии смены отмечают, какие посты работают и до скольки. Часы ниже подставятся сами.'
+    : 'При открытии смены не спрашиваем: работают все посты по часам ниже. Заболел мастер или ремонт — пост закрывают из цеха: «График постов», кнопка «Закрыть пост…».')];
+}
+function washPostsField() {
+  return h('input', {class: 'field st-num', type: 'number', min: 1, max: 20, value: st.d.wash.posts, 'aria-label': 'Постов мойки',
+    onchange: (e) => run('POST', '/api/settings/wash/posts', {count: e.target.value})});
+}
 // --- Мойка: посты и запись ---------------------------------------------------------
 function pageWash() {
   const out = [];
   const w = st.d.wash;
   if (shown('wash') && w) {
-    const posts = h('input', {class: 'field st-num', type: 'number', min: 1, max: 20, value: w.posts, 'aria-label': 'Постов мойки',
-      onchange: (e) => run('POST', '/api/settings/wash/posts', {count: e.target.value})});
     out.push(card('wash', 'Мойка', workHours('wash', 'Мойка работает'),
       hint('Это часы мойки. К записи на мойку они не относятся — её часы ниже. Сохраняется сразу.'),
-      line('Постов мойки:', posts),
       hint('Прайс мойки — в разделе «Прайс», кнопка «Мойка». Ставки мойки — в «Сотрудниках», «Изменить ставку».')));
-    out.push(card('washhours', 'Мойка — посты', hoursTable(w.hours, '/api/settings/wash/hours', true),
-      hint('Не задано — время работы мойки. Это постоянные часы. Заболел или выходной — пост закрывают на весь день в «Сотрудниках» → «Посты мойки…» или над графиком на «Нарядах».\nПост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
+    out.push(card('washhours', 'Мойка — посты', line('Постов мойки:', washPostsField()),
+      askPosts('wash', 'shift_ask_wash_posts'), hoursTable(w.hours, '/api/settings/wash/hours', true),
+      hint('Не задано — время работы мойки. Пост без галочки «Принимает запись» — только для тех, кто приехал сам: в кабинете клиента его окон нет.\nВремя мойки идёт только в часы поста: ночью пауза.')));
     const wf = (name, label, ph) => [h('label', {}, label), liveField(w.fields[name], (v) => sapi('POST', '/api/settings/wash/booking', {name, value: v}), {'aria-label': label, placeholder: ph || null})];
     out.push(card('washbooking', 'Запись на мойку',
       check('Принимать запись на мойку через личный кабинет', w.booking, (v) => run('POST', '/api/settings/switch', {name: 'wash_booking_enabled', value: v})),
@@ -599,7 +631,7 @@ function pageMasters() {
     h('div', {class: 'st-grid'}, h('span', {class: 'st-glabel'}, 'Администратор'), seg([['revenue', 'от всей суммы наряда'], ['minus', 'от суммы за вычетом расходников']], m.admin_base,
       (v) => sw('salary_base_admin', v), 'Администратор')),
     hint(m.admin_hint)));
-  out.push(card('roles', 'Категории мастеров',
+  out.push(card('roles', 'Категории сотрудников',
     hint('Отмеченные услуги этой категории не начисляются. Их доля делится только между теми в наряде, кому начисляется: правку делал мастер — мастер и получает за неё полный процент. Категорию сотруднику ставят на вкладке «Сотрудники», кнопкой «Категория».'),
     hint('Правки сохраняются сразу и действуют на следующие оплаты. Уже начисленное не пересчитывается.'),
     rolesEditor()));
@@ -617,6 +649,8 @@ function rolesEditor() {
     const names = new Set(role.excluded);
     const save = () => run('POST', `/api/settings/role/${role.id}/excluded`, {names: [...names]}).then(() => loadRole(role.id));
     right.append(...[h('div', {class: 'st-role-t'}, `«${role.title}»: отметьте услуги, с которых НЕ начислять`),
+      role.places.length ? h('div', {class: 'st-grid'}, h('span', {class: 'st-glabel'}, 'Где работают все в этой категории'), seg(role.places, role.place, (v) =>
+        run('POST', `/api/settings/role/${role.id}/flag`, {name: 'place', value: v}).then(() => loadRole(role.id)), 'Где работает')) : null,
       check('Может стоять на смене один (без мастера)', role.alone, (v) => run('POST', `/api/settings/role/${role.id}/flag`, {name: 'alone', value: v})),
       check('Администратор: свой процент с выручки, работу не делит', role.admin, (v) =>
         run('POST', `/api/settings/role/${role.id}/flag`, {name: 'admin', value: v}).then(() => loadRole(role.id))),
@@ -675,7 +709,6 @@ function pageShift() {
       grid([['shift_autoclose_time', time, 'Время закрытия']]),
       h('datalist', {id: 'closeTimes'}, st.d.autoclose_times.map((t) => h('option', {value: t}))),
       flagOf('shift_report_to_telegram', 'Отправлять сводку по смене в Telegram')),
-    card('posts', 'Посты при открытии смены', grid([['default_posts', numOf('default_posts')]])),
     card('cash', 'Статьи кассовых ордеров',
       hint('Из этих списков выбирают статью в приходном и расходном ордере. Убранная статья остаётся у уже проведённых ордеров. Выдача зарплаты всегда идёт статьёй «Зарплата».'),
       h('div', {class: 'st-cols'}, cashBox('out', 'Статьи расхода'), cashBox('in', 'Статьи прихода')),
@@ -942,10 +975,12 @@ function drawPartyForm() {
       form.append(h('span', {class: 'st-label'}, 'Кто он'), h('div', {class: 'st-checks st-row-checks'},
         check('Исполнитель — отдаём ему работу', p.form.is_executor, (v) => { p.form.is_executor = v; drawPartyForm(); }),
         check('Заказчик — привозит машины, платит с депозита', p.form.is_customer, (v) => { p.form.is_customer = v; drawPartyForm(); })));
-      if (p.form.is_customer) form.append(h('label', {for: 'pf-discount'}, 'Скидка заказчику, %'),
+      // Скидка на виду у каждого: вписали — значит, он заказчик (03.12.2026)
+      form.append(h('label', {for: 'pf-discount'}, 'Скидка ему, %'),
         h('div', {class: 'st-inline'}, h('input', {class: 'field st-num', id: 'pf-discount', value: p.form.discount_percent, inputmode: 'numeric',
-          'aria-label': 'Скидка заказчику, %', oninput: (e) => { p.form.discount_percent = e.target.value; }}),
-        h('span', {class: 'muted'}, 'сама встанет в наряд, где выбран этот заказчик')));
+          'aria-label': 'Скидка ему, %', oninput: (e) => { p.form.discount_percent = e.target.value; },
+          onchange: () => { if (Number(p.form.discount_percent) > 0 && !p.form.is_customer) { p.form.is_customer = true; drawPartyForm(); } }}),
+        h('span', {class: 'muted'}, 'сама встаёт в наряд, где он заказчик')));
     }
   }
   const d = p.data;
@@ -1140,7 +1175,8 @@ function printCards() {
 }
 // --- Связь с сервером ---------------------------------------------------------------
 function syncBody() {
-  return {url: st.form.sync_server_url, key: st.form.sync_server_key, enabled: !!st.form.sync_enabled};
+  // sync_key, а не key: key — ключ входа в настройки, иначе он затирался и просило ПИН (03.12.2026)
+  return {url: st.form.sync_server_url, sync_key: st.form.sync_server_key, enabled: !!st.form.sync_enabled};
 }
 function syncStatus(text, ok) {
   const el = $('syncStatus');
@@ -1165,8 +1201,88 @@ function planCard() {
     p.locked.length ? h('div', {class: 'st-checks'}, p.locked.map((x) => lockLine(x.title, x.lock))) : null,
     hint('Тариф меняет владелец в дашборде, раздел «Тариф». Программа узнаёт о нём при каждом обмене. Наряды, касса, прайс, сотрудники и зарплата работают всегда — даже без оплаты и без интернета.'));
 }
+// --- Классы машин (решение владельца 03.12.2026) -------------------------------------
+function pageClasses() {
+  const c = st.d.classes;
+  const go = (body) => run('POST', '/api/settings/classes', body);
+  const out = [];
+  if (c.both) {
+    out.push(card('mode', 'Раздельные или общие',
+      seg([['separate', 'Раздельные'], ['common', 'Общие']], c.common ? 'common' : 'separate', async (m) => {
+        const common = m === 'common';
+        if (common === c.common) return;
+        const ok = await ask(common ? 'Общие классы' : 'Раздельные классы', common
+          ? 'Список классов станет один на шиномонтаж и мойку. Цены шиномонтажа для новых классов возьмём с похожих: у седана — как у легкового, у кроссовера, джипа и минивэна — как у джипа. Проверьте их в прайсе.'
+          : 'У шиномонтажа и мойки снова будут свои списки. Прежние цены шиномонтажа вернутся.', common ? 'Сделать общими' : 'Разделить');
+        if (ok) go({do: 'mode', common}); else drawPage();
+      }, 'Классы машин'),
+      hint(c.common ? 'Класс в наряде выбирают один раз — от него считаются цены и шиномонтажа, и мойки.'
+        : 'У шиномонтажа и мойки свои классы: в наряде их выбирают отдельно.')));
+  }
+  for (const list of c.lists) out.push(classCard(c, list, go));
+  return out;
+}
+function classCard(c, list, go) {
+  const selKey = 'cls-' + list.name;
+  const sel = list.rows.find((r) => r.key === st.sel[selKey]) || list.rows[0];
+  const at = (extra) => Object.assign({list: list.name, class: sel.key}, extra);
+  const title = h('input', {class: 'field', value: sel.title, maxlength: 30, 'aria-label': 'Название класса',
+    onchange: (e) => go(at({do: 'rename', title: e.target.value}))});
+  const form = (head, text, fields, okText, send) => {
+    openSt(head, h('form', {class: 'form', onsubmit: async (e) => {
+      e.preventDefault();
+      const res = await act(() => sapi('POST', '/api/settings/classes', send()));
+      if (!res) return;
+      closeModal();
+      reload();
+    }}, text ? h('p', {class: 'st-text full'}, text) : null, fields,
+    h('div', {class: 'acts2 full st-acts'}, btn('Отмена', closeModal, 'lg'), h('button', {type: 'submit', class: 'btn lg accent'}, okText))));
+  };
+  const pick = (rows, value, label) => h('select', {class: 'field', 'aria-label': label}, rows.map((r) => h('option', {value: r.key, selected: r.key === value}, r.title)));
+  const add = () => {
+    const name = h('input', {class: 'field', maxlength: 30, 'aria-label': 'Название класса'});
+    const like = pick(list.rows, sel.key, 'Цены — как у');
+    form('Новый класс', null, [h('label', {}, 'Название'), name, h('label', {}, 'Цены — как у'), like,
+      h('span', {class: 'hint'}, 'Потом поправите в прайсе')], 'Добавить', () => ({do: 'add', list: list.name, title: name.value, like: like.value}));
+    name.focus();
+  };
+  const remove = () => {
+    const rest = list.rows.filter((r) => r !== sel);
+    const to = pick(rest, rest[0].key, 'Перевести машины в класс');
+    form(`Убрать «${sel.title}»`, 'В старых нарядах и отчётах класс останется. Добавите класс с тем же названием — вернётся со своими ценами.',
+      [h('label', {}, 'Машины этого класса станут'), to], 'Убрать', () => at({do: 'remove', to: to.value}));
+  };
+  return card(list.name, list.title,
+    h('div', {class: 'st-cols'},
+      h('div', {class: 'st-col'}, listBox(list.rows.map((r) => ({value: r.key, text: r.title, sub: r.truck ? 'грузовой' : ''})), sel.key,
+        (v) => { st.sel[selKey] = v; drawPage(); }, {label: list.title}),
+      btns(list.rows.length < c.max ? btn('+ Класс', add) : null, btn('Выше', () => go(at({do: 'move', step: -1}))),
+        btn('Ниже', () => go(at({do: 'move', step: 1}))), list.rows.length > 1 ? btn('Убрать', remove) : null)),
+      h('div', {class: 'st-col'}, line('Название', title),
+        list.truck ? check('Грузовой', sel.truck, (v) => go(at({do: 'truck', on: v}))) : null,
+        hint(list.truck ? 'Грузовой — в прайсе диаметры R15–R19, на схеме спаренные задние колёса.' : 'Цены и время по классам — в прайсе мойки.'))));
+}
+
+// «Проверить обновления» (решение владельца 03.12.2026): сама программа спрашивает раз в день
+function updateCard() {
+  const status = h('p', {class: 'st-status', role: 'status'}, st.d.program_version ? `Стоит версия от ${st.d.program_version}.` : '');
+  const say = (text, ok) => { status.textContent = text; status.className = 'st-status ' + (ok ? 'ok' : 'bad'); };
+  const go = btn('Проверить обновления', async () => {
+    go.disabled = true;
+    status.textContent = 'Спрашиваем сервер…'; status.className = 'st-status';
+    const res = await act(() => api('POST', '/api/update/check', {}));
+    go.disabled = false;
+    if (!res) { say('Проверить не получилось — попробуйте ещё раз', false); return; }
+    if (!res.update) { say('Новых версий нет — у вас последняя', true); return; }
+    sessionStorage.removeItem('update-later');
+    drawUpdateStrip(res.update);
+    say(`${res.update.title} — нажмите «Обновить» вверху`, true);
+  });
+  return card('update', 'Обновление программы',
+    hint('Программа сама проверяет раз в день и при каждом запуске. Есть новая версия — вверху появится «Обновить».'), btns(go), status);
+}
 function pageSync() {
-  return [planCard(), card('main', 'Приложение для клиентов',
+  return [planCard(), updateCard(), card('main', 'Приложение для клиентов',
     hint('Если обмен выключен, программа работает сама по себе — интернет ей не нужен.\nКогда обмен включён, записи переезжают на сервер: их меняют и приёмщик, и клиент из приложения, поэтому храниться они должны в одном месте. Без интернета записать будет нельзя — только посмотреть уже записанных. Наряды, оплата, зарплата и печать чеков интернета не касаются никогда.'),
     flagOf('sync_enabled', 'Обмениваться с сервером приложения'),
     grid([['sync_server_url', fieldOf('sync_server_url', {class: 'field st-wide', maxlength: 300})],
@@ -1438,7 +1554,7 @@ async function callCheck() {
   const watch = setInterval(() => { if ($('modal').hidden) { closed = true; clearTimeout(timer); clearInterval(watch); } }, 300);
 }
 
-const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, payments: pagePayments, masters: pageMasters, clients: pageClients,
+const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, payments: pagePayments, classes: pageClasses, masters: pageMasters, clients: pageClients,
   print: printCards, sync: pageSync, telegram: pageTelegram, verify: pageVerify,
   tire_queue: pageTireQueue, tire_orders: pageTireOrders, tire_storage: pageTireStorage, wash: pageWash, shop: pageShop,
   parties_tire: () => pageParties('tire'), parties_wash: () => pageParties('wash'), parties_shop: () => pageParties('shop')};

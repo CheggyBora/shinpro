@@ -4,18 +4,35 @@ from sqlalchemy import func
 from datetime import datetime
 from utils import get_moscow_time, as_naive
 
+ASK_POSTS = {'tire': 'shift_ask_posts', 'wash': 'shift_ask_wash_posts'}
+
+
+def asks_posts(db, direction='tire'):
+    """
+    Спрашивать ли при открытии смены, какие посты работают (решение
+    владельца 03.12.2026), — у шиномонтажа и у мойки своё. Нет — работают
+    все, как в настройках; пост закрывают в «Графике постов».
+    """
+    from services.settings_service import SettingsService
+    return SettingsService(db).get(ASK_POSTS[direction], '1') != '0'
+
+
+def _count(posts):
+    return len(posts) if isinstance(posts, dict) else posts
+
+
 class ShiftService:
     def __init__(self, db: Session):
         self.db = db
     
-    def open_shift(self, open_posts: int = None, cash_start=None) -> Shift:
+    def open_shift(self, open_posts: int = None, cash_start=None, wash_posts: int = None) -> Shift:
         """
         Открыть новую смену.
 
         open_posts — сколько постов работает сегодня. Если не указано,
         берётся значение по умолчанию из настроек. От этого числа зависит,
         сколько машин обслуживается одновременно, а значит расчёт
-        очереди и записи.
+        очереди и записи. Вместо числа — {пост: [с, до]}: какие именно.
         """
         # Проверяем, нет ли уже открытой смены
         existing_shift = self.db.query(Shift).filter(
@@ -25,21 +42,40 @@ class ShiftService:
         if existing_shift:
             raise ValueError("Уже есть открытая смена. Закройте текущую смену перед открытием новой.")
 
-        if open_posts is None:
-            from services.settings_service import SettingsService
+        from services import directions
+        from services.live_queue_service import LiveQueueService
+        from services.settings_service import SettingsService
+        from services.wash_timing import TireTiming, WashTiming
+        asked = open_posts is not None
+        if not asked:
             open_posts = SettingsService(self.db).get_int('default_posts')
 
-        if open_posts < 1:
+        if _count(open_posts) < 1:
             raise ValueError("В смене должен быть открыт хотя бы один пост")
+        if wash_posts is not None:
+            total = directions.wash_posts(self.db)
+            if not 1 <= _count(wash_posts) <= total:
+                raise ValueError(f'Постов мойки — от 1 до {total}. Постов стало больше — '
+                                 'добавьте в «Настройки» → «Мойка»')
 
         # Создаём новую смену. cash_start — сколько наличных в кассе
         # фактически (docs/cash.md)
-        shift = Shift(status='open', open_posts=open_posts)
+        shift = Shift(status='open', open_posts=_count(open_posts))
         if cash_start is not None:
             from services.cash_service import parse_amount
             shift.cash_start = parse_amount(cash_start)
         self.db.add(shift)
         self.db.commit()
+        # Работают не все посты — остальные закрыты до конца смены
+        queue = LiveQueueService(self.db)
+        if queue.enabled():
+            if asked:
+                TireTiming(self.db).set_working(open_posts)
+            else:
+                shift.open_posts = queue.posts_working()
+                self.db.commit()
+        if wash_posts is not None:
+            WashTiming(self.db).set_working(wash_posts)
         self.db.refresh(shift)
         # Число постов и часы смены меняют расчёт свободных окон:
         # клиент, выбирающий время, должен видеть сегодняшнее
@@ -60,6 +96,10 @@ class ShiftService:
 
         shift.open_posts = open_posts
         self.db.commit()
+        from services.live_queue_service import LiveQueueService
+        from services.wash_timing import TireTiming
+        if LiveQueueService(self.db).enabled():
+            TireTiming(self.db).set_working(open_posts)
         # Число постов и часы смены меняют расчёт свободных окон:
         # клиент, выбирающий время, должен видеть сегодняшнее
         from services import sync_nudge

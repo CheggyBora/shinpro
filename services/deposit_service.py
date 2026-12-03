@@ -207,6 +207,20 @@ class DepositService:
     # Заказчик в наряде
     # ------------------------------------------------------------------
 
+    def refresh_discount(self, party):
+        """Скидку заказчика поменяли — в его открытых нарядах она тоже новая."""
+        from models import WorkOrder
+        from services.order_service import OrderService
+        value = int(party.discount_percent or 0) or None
+        rows = [o for o in self.db.query(WorkOrder).filter(
+            WorkOrder.counterparty_uid == party.uid, WorkOrder.status != 'paid', WorkOrder.is_deleted.isnot(True))
+            if (o.party_discount or None) != value]
+        for order in rows:
+            order.party_discount = value
+            OrderService(self.db)._apply_order_discounts(order)
+        if rows:
+            self.db.commit()
+
     def set_order_customer(self, order, uid):
         """Выбрать заказчика в наряде (или убрать: uid пустой). Скидка заказчика — сама."""
         from services.order_service import OrderService

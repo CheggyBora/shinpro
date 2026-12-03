@@ -69,10 +69,24 @@ def clean_direction(value):
     return value if value in DIRECTIONS else None
 
 
-def clean_wash_class(value):
-    """«sedan» и т.п. — или None, если пусто или не из списка."""
+def wash_classes(db, shop):
+    """Классы мойки этой точки; цех их не присылал — из коробки."""
+    return shop_settings.class_titles(db, shop, WASH) or WASH_CLASSES
+
+
+def clean_wash_class(value, classes=None):
+    """«sedan» и т.п. — или None, если пусто или не из списка классов точки."""
     value = (value or '').strip().lower()
-    return value if value in WASH_CLASSES else None
+    return value if value in (classes or WASH_CLASSES) else None
+
+
+def wash_class_title(appointment):
+    """Название класса записи — как его зовёт точка."""
+    from sqlalchemy.orm import object_session
+    key = appointment.wash_class or ''
+    db = object_session(appointment)
+    own = wash_classes(db, appointment.shop_id) if db is not None and key else {}
+    return own.get(key) or WASH_CLASSES.get(key)
 
 
 class BookingError(Exception):
@@ -141,7 +155,15 @@ class BookingService:
         return shop_settings.get_int(self.db, 'booking_minutes_unknown', shop=self.shop)
 
     def day_settings(self, day):
-        """Посты и рабочие часы дня. Чего цех не прислал — то по умолчанию."""
+        """Посты и рабочие часы дня — без постов, которые цех закрыл (03.12.2026)."""
+        settings = self._day_settings(day)
+        limit = None if self.hourly() else shop_settings.posts_limit(self.db, self.shop, self.direction, day)
+        if limit is not None:
+            settings['posts'] = min(settings['posts'], limit)
+        return settings
+
+    def _day_settings(self, day):
+        """Чего цех не прислал — то по умолчанию."""
         if self.is_wash:
             # У мойки отдельной настройки по дням нет: посты и часы —
             # из её настроек. Дни в booking_days — это посты шиномонтажа,
@@ -427,7 +449,7 @@ class BookingService:
         """
         if not shop_settings.wash_booking_on(self.db, self.shop):
             raise BookingError(WASH_OFF)
-        cleaned = clean_wash_class(wash_class)
+        cleaned = clean_wash_class(wash_class, wash_classes(self.db, self.shop))
         if cleaned is None:
             raise BookingError('Выберите класс машины')
         return cleaned
@@ -713,7 +735,7 @@ def to_public(appointment):
         # куда записан, — «Мойка · Кроссовер» или «Шиномонтаж · R16»
         'direction': appointment.direction or TIRE,
         'wash_class': appointment.wash_class,
-        'wash_class_title': WASH_CLASSES.get(appointment.wash_class or ''),
+        'wash_class_title': wash_class_title(appointment),
         'wheel_diameter': appointment.wheel_diameter,
         # Живая очередь: нажал «Я на месте», позвали ли на пост
         'on_site': appointment.on_site_at is not None,

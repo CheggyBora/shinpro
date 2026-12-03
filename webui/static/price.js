@@ -6,11 +6,9 @@
 'use strict';
 
 const NEED_PIN = 'Введите PIN-код администратора';
-const VEHICLE_TITLES = {car: 'Легковой', suv: 'Джип/Кроссовер', truck: 'Категория С'};
-const TYPE_TABS = [['car', 'Легковой'], ['suv', 'Джип'], ['truck', 'Категория С']];
-const RADII = {car: [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24], suv: [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
-  truck: [15, 16, 17, 18, 19]};
-const pr = {key: null, enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', vehicle: 'car', st: null,
+// Классы машин — свои у точки: «Настройки» → «Классы машин» (03.12.2026)
+const classTabs = () => pr.st.classes.map((c) => [c.key, c.title]);
+const pr = {key: null, enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', vehicle: '', st: null,
   tire: null, wash: null, edits: {}, storageEdits: {}, selected: null, washSelected: null, menuRow: null};
 
 // --- Ключ входа: живёт, пока открыта вкладка ---------------------------------------
@@ -50,8 +48,8 @@ function sized(size) {
   m.classList.remove('pr-md', 'pr-lg');
   if (size) m.classList.add(size);
 }
-function openPr(title, body, size) { sized(size); openModal(title, body); }
-function confirmPr(title, text, okText, danger) { sized(null); return confirmModal(title, text, okText, danger); }
+function openPr(title, body, size, back) { sized(size); openModal(title, body, back); }
+const confirmPr = confirmModal;
 function openModal2(title, body) {
   $('modal2Title').textContent = title;
   $('modal2Body').replaceChildren(...[body].flat(Infinity).filter(Boolean));
@@ -61,7 +59,7 @@ function openModal2(title, body) {
 }
 function closeModal2() { $('modal2').hidden = true; }
 $('modal2Close').addEventListener('click', closeModal2);
-$('modal2').addEventListener('click', (e) => { if (e.target === $('modal2')) closeModal2(); });
+clickOutside($('modal2'), closeModal2);
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('modal2').hidden) { e.stopImmediatePropagation(); closeModal2(); return; }
@@ -153,7 +151,8 @@ function scrollToSelected(bodyId) {
 
 function drawTire() {
   const d = pr.tire;
-  for (const b of $('vehicle').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.vehicle === pr.vehicle));
+  pr.vehicle = d.vehicle;
+  $('vehicle').replaceChildren(...classTabs().map(([k, t]) => h('button', {type: 'button', 'data-vehicle': k, 'aria-pressed': String(k === pr.vehicle)}, t)));
   $('hiddenBtn').textContent = d.hidden ? `Скрытые (${d.hidden})` : 'Скрытые';
   const q = $('tireSearch').value.trim();
   $('pageCount').textContent = q ? `найдено ${d.rows.length} из ${d.total}` : `${d.total} поз.`;
@@ -162,7 +161,7 @@ function drawTire() {
   drawTireRows();
   drawStorage();
   $('tireEmpty').hidden = d.rows.length > 0;
-  $('tireEmpty').textContent = d.total ? 'Ничего не нашлось — попробуйте по-другому' : `Нет услуг для типа машин: ${VEHICLE_TITLES[pr.vehicle]}`;
+  $('tireEmpty').textContent = d.total ? 'Ничего не нашлось — попробуйте по-другому' : 'Нет услуг для этого класса машин';
   updateDirty();
 }
 
@@ -400,18 +399,20 @@ function segOf(items, value, onPick, label) {
 
 $('addService').addEventListener('click', () => { if (!needSaved()) newService(); });
 function newService() {
-  const f = {direction: 'tire', mode: 'radius', kind: 'car', extraTouched: false};
+  const tabs = classTabs();
+  const main = tabs[0][0];
+  const f = {direction: 'tire', mode: 'radius', kind: main, extraTouched: false};
   const name = field({maxlength: 200, 'aria-label': 'Название'});
   const extra = h('input', {type: 'checkbox', checked: true, id: 'nsExtra', onchange: () => { f.extraTouched = true; }});
   name.addEventListener('input', () => { if (!f.extraTouched) extra.checked = !looksMain(name.value); });
   const grids = {};
-  for (const [kind] of TYPE_TABS) {
-    grids[kind] = h('div', {class: 'pr-radii', hidden: kind !== 'car'}, RADII[kind].map((r) => h('label', {class: 'pr-radius'},
-      h('span', {}, 'R' + r), moneyField({'data-r': r, 'aria-label': `${TYPE_TABS.find((t) => t[0] === kind)[1]}, R${r}`}))));
+  for (const c of pr.st.classes) {
+    grids[c.key] = h('div', {class: 'pr-radii', hidden: c.key !== main}, c.radii.map((r) => h('label', {class: 'pr-radius'},
+      h('span', {}, 'R' + r), moneyField({'data-r': r, 'aria-label': `${c.title}, R${r}`}))));
   }
-  const kindSeg = segOf(TYPE_TABS, 'car', (k) => { f.kind = k; for (const [kk] of TYPE_TABS) grids[kk].hidden = kk !== k; }, 'Тип машины');
-  const radiusBox = h('div', {class: 'pr-box'}, kindSeg, grids.car, grids.suv, grids.truck,
-    h('p', {class: 'pr-note'}, 'Цены для джипов и категории С можно не трогать — по умолчанию как у легковых.'));
+  const kindSeg = segOf(tabs, main, (k) => { f.kind = k; for (const [kk] of tabs) grids[kk].hidden = kk !== k; }, 'Класс машины');
+  const radiusBox = h('div', {class: 'pr-box'}, kindSeg, Object.values(grids),
+    tabs.length > 1 ? h('p', {class: 'pr-note'}, `Цены остальных классов можно не трогать — по умолчанию как у «${tabs[0][1]}».`) : null);
   const flat = moneyField({'aria-label': 'Цена, ₽'});
   const flatBox = h('div', {class: 'pr-box pr-inline'}, h('span', {class: 'muted'}, 'Цена, ₽'), flat);
   const editableBox = h('div', {class: 'pr-box'}, h('p', {class: 'pr-note'}, 'Цену мастер вписывает в наряде сам — для «Прочих услуг» и слесарных работ.'));
@@ -438,7 +439,7 @@ function newService() {
   const form = h('form', {class: 'form', onsubmit: async (e) => {
     e.preventDefault();
     const prices = {};
-    for (const [kind] of TYPE_TABS) {
+    for (const [kind] of tabs) {
       prices[kind] = {};
       for (const input of grids[kind].querySelectorAll('input')) if (input.value.trim()) prices[kind][input.dataset.r] = input.value;
     }
@@ -514,8 +515,8 @@ function openProps(focusName) {
     h('div', {class: 'pr-scroll pr-props-box'}, h('table', {class: 'table pr-table pr-props'},
       h('thead', {}, h('tr', {}, PROP_COLUMNS.map(([k, t]) => h('th', {class: k === 'title' || k === 'machines' ? null : 'pr-c'}, t)))),
       h('tbody', {id: 'propsRows'}))),
-    h('div', {class: 'pr-acts'}, h('button', {type: 'button', class: 'btn lg wide', onclick: () => { closeModal(); showPage(); }}, 'Закрыть')),
-  ], 'pr-lg');
+    h('div', {class: 'pr-acts'}, h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть')),
+  ], 'pr-lg', showPage);
   return loadProps('');
 }
 

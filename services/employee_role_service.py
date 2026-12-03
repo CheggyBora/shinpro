@@ -23,6 +23,16 @@ DEFAULT_ROLES = [('Мастер', True), ('Сезонный мастер', True)
                  ('Сезонный съёмщик', False)]
 
 
+# Категории мойки (решение владельца 03.12.2026) — когда мойка включена
+WASH_ROLES = ['Мойщик', 'Детейлер']
+PLACES = ('tire', 'wash')
+
+
+def works_in(employee, direction):
+    """Предлагать ли человека на это направление. Пусто — работает везде."""
+    return direction not in PLACES or (employee.place or direction) == direction
+
+
 class EmployeeRoleService:
     def __init__(self, db: Session):
         self.db = db
@@ -81,10 +91,69 @@ class EmployeeRoleService:
             self.db.commit()
         return role
 
+    PLACES_SEEDED_KEY = 'employee_role_places_seeded'
+    WASH_SEEDED_KEY = 'employee_role_wash_seeded'
+
+    def ensure_places(self):
+        """
+        Где работает категория — один раз каждой стандартной; мойщика и
+        детейлера заводим, когда включена мойка. Своим категориям владельца
+        ничего не проставляем: они, как и были, работают везде.
+        """
+        from services import directions
+        from services.settings_service import SettingsService
+        settings = SettingsService(self.db)
+        changed = False
+        if settings.get(self.PLACES_SEEDED_KEY) != '1':
+            titles = [title for title, _alone in DEFAULT_ROLES]
+            for role in self.db.query(EmployeeRole).filter(EmployeeRole.title.in_(titles)).all():
+                role.place = 'tire'
+            settings.set(self.PLACES_SEEDED_KEY, '1', commit=False)
+            changed = True
+        if directions.wash_on(self.db) and settings.get(self.WASH_SEEDED_KEY) != '1':
+            for title in WASH_ROLES:
+                role = self.db.query(EmployeeRole).filter(EmployeeRole.title == title).first()
+                if role is None:
+                    role = EmployeeRole(title=title, can_work_alone=True)
+                    self.db.add(role)
+                role.place = 'wash'
+            settings.set(self.WASH_SEEDED_KEY, '1', commit=False)
+            changed = True
+        if changed:
+            self.db.commit()
+
     def roles(self):
         self.ensure_defaults()
         self.ensure_admin()
+        self.ensure_places()
         return self.db.query(EmployeeRole).order_by(EmployeeRole.id).all()
+
+    def offered(self):
+        """Категории на выбор: выключенного направления в списке нет."""
+        from services import directions
+        enabled = directions.enabled(self.db)
+        return [r for r in self.roles() if r.is_admin or r.place is None or r.place in enabled]
+
+    def set_place(self, role_id, place):
+        """Где работает категория — сразу у всех, кто в ней."""
+        role = self.get(role_id)
+        if role is None:
+            raise ValueError('Категория не найдена')
+        role.place = place if place in PLACES else None
+        self.db.query(Employee).filter(Employee.role_id == role_id).update(
+            {Employee.place: role.place}, synchronize_session=False)
+        self.db.commit()
+        return role
+
+    def service_groups(self, role):
+        """Услуги галочками «не начислять»: у мойщиков исключать нечего."""
+        from services import directions
+        groups = []
+        if directions.tire_on(self.db) and (role.is_admin or role.place != 'wash'):
+            groups.append(('Шиномонтаж', self.service_names('tire')))
+        if role.is_admin and directions.wash_on(self.db):
+            groups.append(('Мойка', self.service_names('wash')))
+        return groups
 
     def get(self, role_id):
         if role_id is None:
@@ -172,7 +241,7 @@ class EmployeeRoleService:
             raise ValueError('Категория не найдена')
         role.is_admin = bool(value)
         self.db.commit()
-        return role
+        return self.set_place(role_id, None) if value else role
 
     def is_admin(self, employee):
         role = self.role_of(employee)
@@ -207,17 +276,27 @@ class EmployeeRoleService:
             return None
         return self.get(employee.role_id)
 
-    def set_employee_role(self, employee_id, role_id):
+    def set_employee_role(self, employee_id, role_id, place=None):
         employee = self.db.query(Employee).filter(
             Employee.id == employee_id).first()
         if employee is None:
             raise ValueError(f'Сотрудник №{employee_id} не найден')
         if role_id is not None and self.get(role_id) is None:
             raise ValueError('Такой категории уже нет')
+        before, role = employee.role_id, self.get(role_id)
         employee.role_id = role_id
+        # Место выбрали сами — оно; сменили категорию — место этой категории
+        if role is not None and role.is_admin:
+            employee.place = None
+        elif place is not None:
+            employee.place = place if place in PLACES else None
+        elif role_id != before:
+            employee.place = role.place if role is not None else None
         self.db.commit()
         return employee
 
     def role_title(self, employee):
         role = self.role_of(employee)
-        return role.title if role else 'Мастер'
+        if role is None:
+            return 'Мойщик' if employee is not None and employee.place == 'wash' else 'Мастер'
+        return role.title

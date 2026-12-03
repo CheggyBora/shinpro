@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Ваша машина</title>
+<style>
+/*
+  Страница наряда для клиента (решение владельца 03.12.2026): что с машиной,
+  снимки, вопросы о работах и переписка. Без входа: ссылку показывают с
+  телефона сотрудника QR-кодом или присылают сообщением.
+*/
+:root {
+  --ink: #0f172a; --ink-soft: #475569; --line: #e2e8f0; --bg: #f1f5f9;
+  --card: #ffffff; --brand: #2563eb; --ok: #047857; --ok-bg: #dcfce7;
+  --mine: #dbeafe;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #e2e8f0; --ink-soft: #94a3b8; --line: #1e293b; --bg: #0b1220;
+    --card: #111a2e; --ok: #4ade80; --ok-bg: #12301f; --mine: #1e3350;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px; line-height: 1.45;
+  padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 96px); }
+main { max-width: 520px; margin: 0 auto; }
+header { padding: 20px 0 12px; }
+h1 { margin: 0; font-size: 22px; }
+h2 { margin: 18px 0 8px; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+.sub { color: var(--ink-soft); font-size: 15px; margin-top: 2px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  padding: 16px; margin-bottom: 12px; }
+.state b { display: block; font-size: 20px; }
+.state.done { background: var(--ok-bg); border-color: transparent; }
+.state.done b { color: var(--ok); }
+.state span { color: var(--ink-soft); font-size: 15px; }
+.msg { max-width: 88%; padding: 10px 14px; margin-bottom: 8px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg.mine { margin-left: auto; background: var(--mine); border-color: transparent; }
+.msg small { display: block; color: var(--ink-soft); font-size: 13px; margin-top: 3px; white-space: normal; }
+.msg img, .msg video { display: block; width: 100%; max-height: 60vh; object-fit: contain;
+  border-radius: 12px; background: #000; margin-bottom: 6px; }
+.line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.line:last-of-type { border-bottom: 0; }
+.ask { white-space: normal; }
+.ask p { margin: 8px 0 0; color: var(--ink-soft); font-size: 15px; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 14px; cursor: pointer; }
+.ask button { width: 100%; padding: 14px; margin-top: 8px; }
+.yes { background: var(--brand); color: #fff; }
+.call { background: none; color: var(--ink); border: 1.5px solid var(--line); }
+.no { background: none; color: var(--ink-soft); font-weight: 500; }
+button:disabled { opacity: .55; }
+.answer { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+.empty { text-align: center; color: var(--ink-soft); padding: 48px 0; }
+.write { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+  padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px); }
+.write form { max-width: 520px; margin: 0 auto; display: flex; gap: 8px; }
+.write input { flex: 1; min-width: 0; padding: 14px; font: inherit; color: var(--ink); background: var(--bg);
+  border: 1.5px solid var(--line); border-radius: 14px; }
+.write input:focus { outline: none; border-color: var(--brand); }
+.write button { background: var(--brand); color: #fff; padding: 0 18px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="plate">Ваша машина</h1>
+    <div class="sub" id="shop"></div>
+  </header>
+  <div id="view" hidden>
+    <div class="card state" id="state"><b></b><span></span></div>
+    <div id="feed" aria-live="polite"></div>
+  </div>
+  <div class="empty" id="empty" hidden></div>
+</main>
+<div class="write" id="write" hidden>
+  <form id="form" autocomplete="off">
+    <input id="text" maxlength="1000" placeholder="Сообщение мастеру" aria-label="Сообщение мастеру">
+    <button type="submit" id="send">Отправить</button>
+  </form>
+</div>
+<script>
+'use strict';
+(function () {
+  var token = location.pathname.split('/').filter(Boolean)[1] || '';
+  var base = '/public/order/' + encodeURIComponent(token);
+  var shown = '';
+  function $(id) { return document.getElementById(id); }
+  function money(value) { return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ₽'; }
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function time(iso) { return String(iso || '').slice(11, 16); }
+
+  var STATES = {
+    waiting: ['Машина принята', 'Скоро начнём'],
+    work: ['Работаем с машиной', ''],
+    done: ['Машина готова', 'Можно забирать'],
+    gone: ['Заказ закрыт', 'Спасибо, что выбрали нас']
+  };
+  var ANSWERS = {
+    yes: 'Вы согласились. Мастер уже знает.',
+    call: 'Вам позвонят в ближайшие минуты.',
+    no: 'Вы отказались — делать не будем.'
+  };
+
+  function offerNode(offer) {
+    var box = el('div', 'msg ask');
+    offer.items.forEach(function (item) {
+      var row = el('div', 'line');
+      row.appendChild(el('span', '', item.name));
+      row.appendChild(el('b', '', money(item.price)));
+      box.appendChild(row);
+    });
+    if (offer.items.length > 1) box.appendChild(el('b', '', 'Итого ' + money(offer.total)));
+    if (offer.comment) box.appendChild(el('p', '', offer.comment));
+    if (offer.state && offer.state !== 'pending') {
+      box.appendChild(el('div', 'answer', ANSWERS[offer.state] || 'Вы ответили'));
+    } else {
+      [['yes', 'Согласен'], ['call', 'Позвоните мне'], ['no', 'Не надо']].forEach(function (pair) {
+        var button = el('button', pair[0], pair[1]);
+        button.type = 'button';
+        button.addEventListener('click', function () { answer(offer, pair[0], box); });
+        box.appendChild(button);
+      });
+    }
+    box.appendChild(el('small', '', [time(offer.created_at), offer.author ? 'мастер ' + offer.author : '']
+      .filter(Boolean).join(' · ')));
+    return box;
+  }
+
+  function mediaNode(item) {
+    var box = el('div', 'msg');
+    var node = el(item.media === 'video' ? 'video' : 'img');
+    node.src = base + '/media/' + item.id;
+    if (item.media === 'video') { node.controls = true; node.playsInline = true; node.preload = 'metadata'; }
+    else node.alt = item.comment || 'Снимок от мастера';
+    box.appendChild(node);
+    if (item.comment) box.appendChild(document.createTextNode(item.comment));
+    box.appendChild(el('small', '', time(item.created_at)));
+    return box;
+  }
+
+  function textNode(item) {
+    var mine = item.side === 'client';
+    var box = el('div', 'msg' + (mine ? ' mine' : ''), item.text);
+    box.appendChild(el('small', '', [time(item.created_at), mine ? (item.read ? 'прочитали' : 'отправлено') : item.author]
+      .filter(Boolean).join(' · ')));
+    return box;
+  }
+
+  function draw(data) {
+    if (data.color) document.documentElement.style.setProperty('--brand', data.color);
+    $('plate').textContent = data.license_plate;
+    $('shop').textContent = data.shop || '';
+    document.title = data.license_plate + (data.shop ? ' — ' + data.shop : '');
+    var words = STATES[data.state] || STATES.waiting;
+    $('state').className = 'card state ' + data.state;
+    $('state').firstChild.textContent = words[0];
+    $('state').lastChild.textContent = data.ready ? 'Будет готова примерно в ' + data.ready
+      : [words[1], data.state === 'gone' ? '' : (data.services || []).join(', ')].filter(Boolean).join(' · ');
+    $('view').hidden = false;
+    $('write').hidden = !data.can_write;
+
+    // Перерисовываем, только когда что-то новое: иначе обрывалось бы видео
+    var mark = JSON.stringify([data.media, data.offers, data.messages]);
+    if (mark === shown) return;
+    var first = !shown;
+    shown = mark;
+    var rows = data.media.map(function (item) { return [item.created_at, mediaNode(item)]; })
+      .concat(data.offers.map(function (item) { return [item.created_at, offerNode(item)]; }))
+      .concat(data.messages.map(function (item) { return [item.created_at, textNode(item)]; }));
+    rows.sort(function (a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
+    $('feed').innerHTML = '';
+    if (!rows.length) $('feed').appendChild(el('p', 'sub', 'Здесь появятся снимки и вопросы мастера. Можно написать нам.'));
+    rows.forEach(function (row) { $('feed').appendChild(row[1]); });
+    if (!first || rows.length > 2) window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  function fail(text) {
+    $('empty').textContent = text;
+    $('empty').hidden = false;
+    $('view').hidden = true;
+    $('write').hidden = true;
+  }
+
+  function ask(path, body) {
+    return fetch(path, body === undefined ? { cache: 'no-store' } : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (answer) {
+      return answer.json().catch(function () { return {}; }).then(function (data) {
+        if (answer.ok) return data;
+        var error = new Error(data.detail || 'Не получилось');
+        error.status = answer.status;
+        throw error;
+      });
+    });
+  }
+
+  function load(quiet) {
+    return ask(base).then(draw).catch(function (e) {
+      if (e.status === 404) { clearInterval(timer); return fail(e.message); }
+      if (!quiet) fail('Нет связи. Проверьте интернет и откройте ссылку ещё раз');
+    });
+  }
+
+  function answer(offer, value, box) {
+    var buttons = [].slice.call(box.querySelectorAll('button'));
+    buttons.forEach(function (b) { b.disabled = true; });
+    ask('/public/offer/' + encodeURIComponent(offer.token), { answer: value })
+      .then(function () { return load(true); })
+      .catch(function (e) {
+        buttons.forEach(function (b) { b.disabled = false; });
+        alert(e.status ? e.message : 'Нет связи. Попробуйте ещё раз');
+      });
+  }
+
+  $('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var text = $('text').value.trim();
+    if (!text) return;
+    $('send').disabled = true;
+    ask(base, { text: text }).then(function (data) {
+      $('text').value = '';
+      draw(data);
+    }).catch(function (e) {
+      alert(e.status ? e.message : 'Нет связи. Попробуйте ещё раз');
+    }).then(function () { $('send').disabled = false; });
+  });
+
+  var timer = setInterval(function () { if (!document.hidden) load(true); }, 8000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(true); });
+  load();
+})();
+</script>
+</body>
+</html>

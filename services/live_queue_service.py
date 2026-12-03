@@ -130,13 +130,25 @@ class LiveQueueService:
     # ------------------------------------------------------------------
 
     def posts_total(self):
-        """Сколько постов работает сейчас — по открытой смене."""
-        from services.shift_service import ShiftService
+        """
+        Сколько всего постов — вместе с закрытыми сегодня (posts(), «blocked»).
+        Обычно из настроек; при открытии смены могли назвать больше.
+        """
+        from services.shift_service import ShiftService, asks_posts
 
-        shift = ShiftService(self.db).get_current_shift()
-        if shift and shift.open_posts:
-            return int(shift.open_posts)
-        return max(1, self._settings().get_int('default_posts', 2))
+        total = max(1, self._settings().get_int('default_posts', 2))
+        shift = ShiftService(self.db).get_current_shift() if asks_posts(self.db) else None
+        return max(total, int(shift.open_posts or 0)) if shift else total
+
+    def closed_posts(self, now=None):
+        """Закрытые сегодня посты: {номер: причина} (03.12.2026)."""
+        from services.wash_timing import TireTiming
+        return TireTiming(self.db).blocks((now or as_naive(get_moscow_time())).date())
+
+    def posts_working(self):
+        """Сколько постов сейчас работает."""
+        closed = self.closed_posts()
+        return sum(1 for n in range(1, self.posts_total() + 1) if n not in closed)
 
     def _open_orders_on_posts(self):
         """Наряды, которые сейчас стоят на постах: {пост: наряд}."""
@@ -175,7 +187,7 @@ class LiveQueueService:
         Состояние постов: [{'post', 'state', 'free_at', 'order', 'entry'}].
 
         state: 'busy' — стоит машина; 'called' — позвали, едет;
-        'free' — свободен.
+        'free' — свободен; 'blocked' — закрыт сегодня ('reason').
         """
         now = now or as_naive(get_moscow_time())
         busy = self._open_orders_on_posts()
@@ -185,9 +197,14 @@ class LiveQueueService:
         booked = {a.called_post: a for a in self._today_bookings(now)
                   if a.called_post and a.status == Appointment.STATUS_SCHEDULED}
 
+        closed = self.closed_posts(now)
         result = []
         for post in range(1, self.posts_total() + 1):
-            if post in busy:
+            if post in closed and post not in busy:
+                # До завтра сюда никого не поставят
+                result.append({'post': post, 'state': 'blocked', 'order': None, 'entry': None,
+                               'reason': closed[post], 'free_at': now + timedelta(days=1)})
+            elif post in busy:
                 order = busy[post]
                 result.append({'post': post, 'state': 'busy', 'order': order,
                                'entry': None,
@@ -662,7 +679,8 @@ class LiveQueueService:
                 post = self.first_free_post(self.package_minutes(appointment.wheels_assembled)) or own
                 if post is None:
                     free = [p for p, s in states.items() if s['state'] == 'free']
-                    post = free[0] if free else (1 if self.posts_total() else None)
+                    open_posts = [p for p, s in states.items() if s['state'] != 'blocked']
+                    post = (free or open_posts or [None])[0]
         # Без постов машина на пост не встаёт: её принимают мастера, кто свободен
 
         wheels = appointment.wheels_assembled
@@ -778,9 +796,11 @@ class LiveQueueService:
 
     def booking_post(self, appointment):
         """На каком посту стоит запись — там, где её рисует «График постов»."""
+        from services.wash_timing import TireTiming
         column = int(getattr(appointment, 'post_column', 0) or 0)
-        post = column + 1
-        return post if 1 <= post <= self.posts_total() else None
+        # Закрытый пост записей не держит: они раскладываются по работающим
+        posts = TireTiming(self.db).working(as_naive(appointment.scheduled_at).date())
+        return posts[column] if 0 <= column < len(posts) else None
 
     def reserved(self, post, now=None):
         """Записи на этот пост, которые ещё впереди или идут: [(начало, конец, запись)]."""
@@ -851,6 +871,9 @@ class LiveQueueService:
             state = next((s for s in self.posts() if s['post'] == post), None)
             if state is None:
                 raise QueueError(f'Поста {post} нет — работает {self.posts_total()}')
+            reason = self.closed_posts().get(post)
+            if reason and post != order.post_number:
+                raise QueueError(f'Пост {post} сегодня закрыт: {reason}')
             if order.started_at is not None and order.finished_at is None \
                     and order.post_number and post != order.post_number:
                 raise QueueError('Машину уже делают — пост не поменять. Сначала «Готово»')

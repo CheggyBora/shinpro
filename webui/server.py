@@ -26,6 +26,7 @@ _lock = threading.Lock()
 ROUTES = [
     ('GET', ('api', 'board'), lambda p, b, q: api.board()),
     ('GET', ('api', 'orders'), lambda p, b, q: api.open_orders()),
+    ('GET', ('api', 'orders', 'cards'), lambda p, b, q: api.order_cards()),
     ('GET', ('api', 'services'), lambda p, b, q: api.service_buttons(
         q.get('direction', 'tire'), q.get('order'), q.get('q', ''))),
     ('GET', ('api', 'timeline'), lambda p, b, q: api.timeline(q.get('day'))),
@@ -46,13 +47,13 @@ ROUTES = [
     ('GET', ('api', 'order', '{id}', 'posts'), lambda p, b, q: api.posts(p[2], q.get('direction', 'tire'))),
     ('POST', ('api', 'order', '{id}', 'post'), lambda p, b, q: api.set_post(
         p[2], b.get('direction'), b.get('post'))),
-    ('GET', ('api', 'staff'), lambda p, b, q: api.staff(q.get('direction', 'tire'))),
+    ('GET', ('api', 'staff'), lambda p, b, q: api.staff(q.get('direction'))),
     ('POST', ('api', 'order', '{id}', 'workers'), lambda p, b, q: api.set_workers(
         p[2], b.get('direction'), b.get('ids'))),
     ('POST', ('api', 'order', '{id}', 'direction'), lambda p, b, q: api.add_direction(
         p[2], b.get('direction'), b.get('wash_class'), b.get('diameter'))),
     ('POST', ('api', 'order', '{id}', 'move'), lambda p, b, q: api.move(
-        p[2], b.get('source'), b.get('target'), b.get('wash_class'), b.get('diameter'))),
+        p[2], b.get('source'), b.get('target'), b.get('wash_class'), b.get('diameter'), b.get('post'))),
     ('POST', ('api', 'order', '{id}', 'pay'), lambda p, b, q: api.pay(
         p[2], b.get('method'), b.get('cash'), b.get('expected_total'), bool(b.get('review')), b.get('rest'),
         b.get('method_id'), b.get('ref'), b.get('parts'))),
@@ -142,7 +143,7 @@ NAV = {'Наряды': '/orders', 'Запись': '/booking'}
 # ({'Касса': '/cash'}). Файла ещё нет — раздел просто остаётся в старом окне
 SECTION_MODULES = ('staff_api', 'calendar_api', 'clients_api', 'storage_api', 'paint_api', 'shop_api',
                    'stock_api', 'cash_api', 'reports_api', 'price_api', 'settings_api', 'deposit_api',
-                   'welcome_api')
+                   'welcome_api', 'phone_api')
 
 
 def _load_sections():
@@ -243,6 +244,9 @@ def update_state(ask_server):
     db = api._db()
     try:
         if ask_server:
+            from services.sync_service import SyncService
+            if not SyncService(db).get_key():
+                raise api.ApiError('Программа не подключена к серверу — проверить обновления негде')
             try:
                 updater.check(db)
             except Exception as e:
@@ -375,8 +379,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except ConnectionError:   # окно закрыли раньше, чем пришёл ответ
+            log.debug(f'webui: {urlparse(self.path).path} — страницу закрыли')
 
     def _static(self, path):
         # Значок окна (02.12.2026): окно — Edge в режиме приложения, значок в

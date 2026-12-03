@@ -324,11 +324,13 @@ class AppointmentService:
         return self.get_posts_for_day(get_moscow_time().date())
 
     def posts_for(self, day, direction='tire'):
-        """Постов под запись: у мойки свои, из настроек."""
-        if direction == 'wash':
-            from services import directions
-            return directions.wash_booking_posts(self.db)
-        return self.get_posts_for_day(day)
+        """Постов под запись: у мойки свои, из настроек. Закрытые в этот день не считаем."""
+        from services import directions
+        from services.wash_timing import booking_limit
+        day = self._as_date(day)
+        posts = directions.wash_booking_posts(self.db) if direction == 'wash' else self.get_posts_for_day(day)
+        limit = booking_limit(self.db, day, direction)
+        return posts if limit is None else min(posts, limit)
 
     def count_overlapping(self, scheduled_at, duration_minutes, exclude_id=None,
                           direction='tire'):

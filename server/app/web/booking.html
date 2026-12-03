@@ -690,18 +690,6 @@ input.code {
       <div class="field" id="washField" style="margin:14px 0 0" hidden>
         <label>Класс машины</label>
         <div class="choice" id="washClasses">
-          <button type="button" data-wash="sedan" aria-pressed="false">
-            <b>Седан</b><span>легковая</span>
-          </button>
-          <button type="button" data-wash="crossover" aria-pressed="false">
-            <b>Кроссовер</b><span>паркетник</span>
-          </button>
-          <button type="button" data-wash="jeep" aria-pressed="false">
-            <b>Джип</b><span>внедорожник</span>
-          </button>
-          <button type="button" data-wash="minivan" aria-pressed="false">
-            <b>Минивэн</b><span>микроавтобус</span>
-          </button>
         </div>
       </div>
     </div>
@@ -2387,6 +2375,23 @@ api('/public/info').then(function (result) {
   // сервер этих полей не присылает — тогда только шиномонтаж, как было
   state.tireBooking = info.tire_booking !== false;
   state.washBooking = info.wash_booking === true;
+  // Классы машин — свои у точки (03.12.2026); у классов из коробки — пояснение
+  var about = { 'Седан': 'легковая', 'Кроссовер': 'паркетник', 'Джип': 'внедорожник', 'Минивэн': 'микроавтобус' };
+  $('washClasses').replaceChildren.apply($('washClasses'), (info.wash_classes || []).map(function (c) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('data-wash', c.key);
+    button.setAttribute('aria-pressed', 'false');
+    var name = document.createElement('b');
+    name.textContent = c.title;
+    button.appendChild(name);
+    if (about[c.title]) {
+      var note = document.createElement('span');
+      note.textContent = about[c.title];
+      button.appendChild(note);
+    }
+    return button;
+  }));
   if (info.wash_minutes) $('tWash').textContent = '≈ ' + info.wash_minutes + ' мин';
   if (state.washBooking) {
     $('quickTitle').textContent = state.tireBooking

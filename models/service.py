@@ -1,5 +1,10 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean
+import json
+
+from sqlalchemy import Column, Integer, String, Float, Boolean, Text
 from config import Base
+
+# Классы мойки из коробки: у них свои колонки; у заведённых владельцем — class_prices
+BUILTIN_WASH = ('sedan', 'crossover', 'jeep', 'minivan')
 
 class Service(Base):
     __tablename__ = 'services'
@@ -33,6 +38,9 @@ class Service(Base):
     minutes_crossover = Column(Integer, default=0, nullable=False, server_default='0')
     minutes_jeep = Column(Integer, default=0, nullable=False, server_default='0')
     minutes_minivan = Column(Integer, default=0, nullable=False, server_default='0')
+    # Цены и минуты мойки у своих классов машин (решение владельца 03.12.2026):
+    # {"ключ класса": [цена, минуты]} — services/vehicle_classes.py
+    class_prices = Column(Text, nullable=True)
     # Цвет услуги на графике постов мойки: «#2563eb». Пусто — по номеру
     color = Column(String(9), nullable=True)
 
@@ -100,3 +108,33 @@ class Service(Base):
     # иначе смысл ограничения теряется.
     # 100 по умолчанию — то есть без ограничений, пока не задали своё.
     max_discount_percent = Column(Integer, default=100, nullable=False)
+
+    # ------------------------------------------------------------------
+    # Мойка: цена и минуты по классу машины
+    # ------------------------------------------------------------------
+
+    def _class_prices(self):
+        try:
+            value = json.loads(self.class_prices or '{}')
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def wash_price(self, wash_class):
+        if wash_class in BUILTIN_WASH:
+            return float(getattr(self, f'price_{wash_class}') or 0)
+        return float((self._class_prices().get(wash_class or '') or [0, 0])[0] or 0)
+
+    def wash_minutes(self, wash_class):
+        if wash_class in BUILTIN_WASH:
+            return int(getattr(self, f'minutes_{wash_class}') or 0)
+        return int((self._class_prices().get(wash_class or '') or [0, 0])[1] or 0)
+
+    def set_wash(self, wash_class, price, minutes):
+        if wash_class in BUILTIN_WASH:
+            setattr(self, f'price_{wash_class}', price)
+            setattr(self, f'minutes_{wash_class}', minutes)
+            return
+        values = self._class_prices()
+        values[wash_class] = [price, minutes]
+        self.class_prices = json.dumps(values)
