@@ -194,6 +194,10 @@ def _client_status(db, client, plate):
     plates = [c.license_plate for c in summary['cars']]
     other = [p for p in plates if p != plate]
     text = f"Постоянный клиент · визитов: {summary['visits']}"
+    from services import client_discount
+    discount = client_discount.text(client_discount.state(db, client))
+    if discount:
+        text += f' · {discount}'
     if other:
         text += f"\nДругие машины: {', '.join(other)}"
     if plate not in plates:

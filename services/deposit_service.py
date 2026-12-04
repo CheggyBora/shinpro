@@ -97,6 +97,15 @@ class DepositService:
             DepositMove.counterparty_uid).all()
         return {uid: round(float(total or 0), 2) for uid, total in rows}
 
+    def summary(self, since, until):
+        """Депозиты всех заказчиков за время: внесли, списали, вернули; left — остаток сейчас."""
+        sums = dict(self.db.query(DepositMove.kind, func.sum(DepositMove.amount)).filter(
+            DepositMove.created_at >= since, DepositMove.created_at <= until).group_by(DepositMove.kind).all())
+        result = {'topup': sums.get(MOVE_TOPUP), 'spent': -(sums.get(MOVE_ORDER) or 0),
+                  'refunded': sums.get(MOVE_REFUND), 'withdrawn': -(sums.get(MOVE_WITHDRAW) or 0),
+                  'left': sum(self.balances().values())}
+        return {key: round(float(value or 0), 2) for key, value in result.items()}
+
     def moves(self, uid, since=None, until=None):
         query = self.db.query(DepositMove).filter(DepositMove.counterparty_uid == uid)
         if since is not None:
@@ -115,13 +124,15 @@ class DepositService:
     # ------------------------------------------------------------------
 
     def _move(self, party, kind, amount, method=None, order=None, cash_order=None, note=None,
-              employee_id=None):
+              employee_id=None, uid=None):
         row = DepositMove(uid=str(uuid.uuid4()), counterparty_uid=party.uid if party else order.counterparty_uid,
                           kind=kind, amount=round(amount, 2), method=method,
                           work_order_id=order.id if order is not None else None,
                           cash_order_id=cash_order.id if cash_order is not None else None,
                           note=(note or '').strip()[:300] or None, employee_id=employee_id,
                           created_at=get_moscow_time())
+        if uid:
+            row.uid = uid
         self.db.add(row)
         return row
 
@@ -136,7 +147,7 @@ class DepositService:
         except CashError as e:
             raise DepositError(str(e))
 
-    def topup(self, uid, amount, method=METHOD_CASH, note=None, employee_id=None):
+    def topup(self, uid, amount, method=METHOD_CASH, note=None, employee_id=None, move_uid=None):
         """Заказчик внёс деньги — депозит больше, в кассе приходный ордер."""
         party = self.party(uid)
         if not party.is_customer:
@@ -148,7 +159,7 @@ class DepositService:
         try:
             order = self._cash(KIND_IN, TOPUP_CATEGORY, amount, method, text, employee_id)
             move = self._move(party, MOVE_TOPUP, amount, method, cash_order=order, note=note,
-                              employee_id=employee_id)
+                              employee_id=employee_id, uid=move_uid)
             self.db.commit()
         except Exception:
             self.db.rollback()
@@ -157,7 +168,7 @@ class DepositService:
                                    f'{METHOD_TITLES[method]}, остаток {money(self.balance(party.uid))}', party)
         return move
 
-    def withdraw(self, uid, amount, method=METHOD_CASH, note=None, employee_id=None):
+    def withdraw(self, uid, amount, method=METHOD_CASH, note=None, employee_id=None, move_uid=None):
         """Отдали заказчику деньги с депозита — наличными из кассы или безналом."""
         party = self.party(uid)
         amount = _amount(amount)
@@ -170,7 +181,7 @@ class DepositService:
         try:
             order = self._cash(KIND_OUT, WITHDRAW_CATEGORY, amount, method, text, employee_id)
             move = self._move(party, MOVE_WITHDRAW, -amount, method, cash_order=order, note=note,
-                              employee_id=employee_id)
+                              employee_id=employee_id, uid=move_uid)
             self.db.commit()
         except Exception:
             self.db.rollback()

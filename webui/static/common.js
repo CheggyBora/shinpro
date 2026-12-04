@@ -227,6 +227,40 @@ async function act(fn) {
   try { return await fn(); } catch (e) { toast(e.message, true); return null; }
 }
 
+// Действие с деньгами — под ПИНом администратора (04.12.2026). Окошко своё,
+// поверх всего: то, что вписали под ним, остаётся на месте
+async function moneyApi(method, path, body) {
+  if (!(await api('GET', '/api/cash/pin')).need) return api(method, path, body);
+  let wrong = '';
+  for (;;) {
+    const pin = await askPin(wrong);
+    if (!pin) { retryWindow(); return null; }
+    try { return await api(method, path, {...body, pin}); } catch (e) {
+      if (!/ПИН/.test(e.message)) throw e;
+      wrong = e.message;
+    }
+  }
+}
+function askPin(wrong) {
+  return new Promise((resolve) => {
+    const was = document.activeElement;
+    // Цифры ПИНа — не «ушли из окна»: к чему возвращаться, помним
+    const left = wins.left, retry = wins.retry;
+    const input = h('input', {class: 'field', type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'off', 'aria-label': 'ПИН администратора'});
+    const done = (value) => { back.remove(); wins.left = left; wins.retry = retry; if (was && was.isConnected) was.focus(); resolve(value); };
+    const back = h('div', {class: 'modal-back pin-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'ПИН администратора',
+      // Esc и Enter — этому окошку, не тому, что под ним
+      onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') done(null); }},
+    h('form', {class: 'modal pin-win', autocomplete: 'off', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) done(input.value.trim()); }},
+      h('div', {class: 'modal-head'}, h('h2', {}, 'ПИН администратора')),
+      h('div', {class: 'modal-body'}, h('p', {class: wrong ? 'tone-bad' : 'muted', style: 'margin:0'}, wrong || 'Деньги меняет только администратор.'), input,
+        h('div', {class: 'acts2'}, h('button', {type: 'button', class: 'btn lg', onclick: () => done(null)}, 'Отмена'),
+          h('button', {type: 'submit', class: 'btn lg accent'}, 'Подтвердить')))));
+    document.body.append(back);
+    input.focus();
+  });
+}
+
 // --- Окна (решение владельца 03.12.2026: «все закрытия и возвраты — чётко») ------------
 // Правило одно на всю программу: закрыл окно — вернулся туда, откуда его
 // открыли. Крестик, Esc, щелчок мимо и «Отмена» делают одно и то же.

@@ -181,7 +181,7 @@ check('мойка в сводке', summary['by_direction'].get('wash') == 2100 
       str(summary['by_direction']))
 check('шиномонтаж в сводке', summary['by_direction'].get('tire') == 2000, str(summary['by_direction']))
 text = ShiftReportService(db).format_summary(summary)
-check('строки направлений в тексте', 'мойка: 2800' in text, text)
+check('строки направлений в тексте', 'мойка: 2 800' in text, text)
 
 print()
 print('=== Тумблер: мастера шиномонтажа — на наряд ===')

@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session, joinedload
 from typing import Optional
 from services.shift_service import ShiftService
 from services.client_service import ClientService
+from services import client_discount
 from datetime import timedelta
 from utils import normalize_plate, money_round, get_moscow_time, as_naive
 
@@ -105,9 +106,6 @@ class OrderService:
 
             client_id = client.id if client else None
 
-            # Автоскидка положена, когда о клиенте известно и имя, и телефон
-            auto_discount = bool(client and client.name and client.phone)
-
             # Получаем список сотрудников на смене. Если мастеров выбирают
             # на наряд (тумблер в настройках), список пуст — его заполнят
             # в самом наряде теми, кто работает на посту
@@ -133,13 +131,13 @@ class OrderService:
                 client_id=client_id,
                 wheel_diameter=wheel_diameter,
                 vehicle_type=vehicle_type,
-                auto_discount=auto_discount,
                 status='draft',
                 employee_ids=employee_ids_str,
                 shift_id=shift_id,
                 directions=_directions.join(chosen),
                 wash_class=wash_class or known
             )
+            client_discount.put(self.db, order, client)
             self.db.add(order)
             self.db.commit()
             self.db.refresh(order)
@@ -221,9 +219,8 @@ class OrderService:
             # Выбираем максимум из всех доступных скидок
             discount_candidates = [0]
             
-            # Автоскидка 5%
-            if order.auto_discount:
-                discount_candidates.append(5)
+            # Скидка клиента
+            discount_candidates.append(client_discount.of_order(order))
             
             # Общая скидка
             if order.general_discount > 0:
@@ -505,8 +502,8 @@ class OrderService:
         """
         Прикрепить клиента к уже открытому наряду (решение владельца 02.12.2026):
         выбранного (client_id) или по телефону/имени — найдём или заведём.
-        Машина закрепляется за ним, если ещё ничья; автоскидка — как при
-        создании наряда (известны имя и телефон).
+        Машина закрепляется за ним, если ещё ничья; скидка клиента — как при
+        создании наряда.
         """
         order = self.db.query(WorkOrder).filter(WorkOrder.id == order_id).first()
         if order is None or order.is_deleted:
@@ -527,7 +524,7 @@ class OrderService:
         car = order.car
         if car is not None and car.client_id is None:
             car.client_id = client.id
-        order.auto_discount = bool(client.name and client.phone)
+        client_discount.put(self.db, order, client)
         self._apply_order_discounts(order)
         self.db.commit()
         return order
@@ -554,9 +551,8 @@ class OrderService:
 
             candidates = [0]
 
-            # Автоскидка за полные данные клиента
-            if order.auto_discount:
-                candidates.append(5)
+            # Скидка клиента: начальная и накопительная
+            candidates.append(client_discount.of_order(order))
 
             # Общая скидка на наряд
             if order.general_discount and order.general_discount > 0:

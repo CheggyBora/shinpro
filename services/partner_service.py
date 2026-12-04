@@ -93,6 +93,24 @@ def _ids(value):
     return ids_of(value)
 
 
+# Виды работ для отчётов (04.12.2026): шиномонтаж, мойка, покраска… отдельно
+LINE_KINDS = (('tire', 'шиномонтаж'), ('wash', 'мойка'), ('paint', 'покраска'), ('partner', 'работы у партнёров'),
+              ('tires', 'заказ шин'), ('storage', 'хранение шин'), ('shop', 'магазин'))
+
+
+def line_kind(item, task=None):
+    """Вид строки наряда — так же считает дашборд (server/app/services/analytics.py)."""
+    direction = getattr(item, 'direction', None) or 'tire'
+    if direction == 'shop':
+        return 'shop'
+    if task is not None:
+        return {KIND_PAINT: 'paint', KIND_TIRES: 'tires'}.get(task.partner_kind, 'partner')
+    if direction != 'tire':
+        return direction
+    name = (item.service.name if item.service else '').lower()
+    return 'storage' if name.startswith('хранение') else 'paint' if 'покраск' in name else 'tire'
+
+
 def number_of(task):
     return f'П-{task.id}'
 
@@ -183,6 +201,15 @@ class PartnerService:
             query = query.filter(CalendarTask.order_id == order_id)
         return query.order_by(CalendarTask.id).all()
 
+    def of_orders(self, order_ids):
+        """Работы у партнёров по нарядам, без отказов: {наряд: [работа, …]}."""
+        found = {}
+        ids = set(order_ids)
+        for task in (self.jobs() if ids else []):
+            if task.order_id in ids and task.partner_status != ST_REFUSED:
+                found.setdefault(task.order_id, []).append(task)
+        return found
+
     def to_pay(self):
         """Оплата партнёрам: закрытые работы, которые ждут денег."""
         return self.jobs(statuses=[ST_WAIT])
@@ -190,21 +217,25 @@ class PartnerService:
     def create_job(self, counterparty_uid, name, our_price, partner_price=None, kind=KIND_WORK,
                    order_id=None, plate=None, client_name=None, client_phone=None,
                    salary=None, creator_id=None, due_date=None, note=None, needs_client=None,
-                   created_by=None):
+                   created_by=None, own_paint=False):
         """
+        own_paint — «Оформить покраску» в калькуляторе (04.12.2026): наряд
+        есть сразу, а кто красит и сколько ему отдали, вписывают потом.
+
         Оформить работу у партнёра. Из наряда — order_id; отдельно — наряд
         заведётся сам на номер машины (или «ПАРТНЁР», если машины нет).
         Цена партнёра известна (договорились по телефону) — сразу в работу;
         у покраски и шин ещё нужно «да» клиента.
         """
         from services import tariff
-        if not tariff.allowed(self.db, 'partners'):
+        if not own_paint and not tariff.allowed(self.db, 'partners'):
             raise PartnerError('Работ у партнёров нет в вашем тарифе. ' + tariff.lock_text(self.db, 'partners'))
         from services.calendar_service import CalendarService
         from services.order_service import OrderService
 
-        party = self.db.query(Counterparty).filter(Counterparty.uid == counterparty_uid).first()
-        if party is None or party.deleted:
+        party = self.db.query(Counterparty).filter(Counterparty.uid == counterparty_uid).first() \
+            if counterparty_uid else None
+        if not own_paint and (party is None or party.deleted):
             raise PartnerError('Выберите партнёра')
         name = (name or '').strip()
         if not name:
@@ -217,6 +248,7 @@ class PartnerService:
         if needs_client is None:
             needs_client = kind in (KIND_PAINT, KIND_TIRES)
 
+        side = (party.direction if party is not None else None) or 'tire'
         orders = OrderService(self.db)
         if order_id:
             order = self.db.query(WorkOrder).filter(WorkOrder.id == order_id).first()
@@ -228,22 +260,22 @@ class PartnerService:
             order = orders.create_order(plate or NO_PLATE, '', 'car', client_name=client_name,
                                         client_phone=client_phone,
                                         create_client=bool(client_name or client_phone),
-                                        directions=[party.direction or 'tire'])
+                                        directions=[side])
         from services import directions as _directions
         have = _directions.parse(order.directions)
-        line_direction = party.direction if party.direction in have else have[0]
+        line_direction = side if side in have else have[0]
 
-        status = ST_AGREE
+        status = ST_WORK if own_paint else ST_AGREE
         if partner_price is not None:
             status = ST_CLIENT if needs_client else ST_WORK
 
         plate_shown = order.car.license_plate if order.car else (plate or '')
         task = CalendarService(self.db).create(
             title=f'{name} · {plate_shown}'.strip(' ·'), due_date=due_date or date.today(),
-            category=KIND_CATEGORY[kind], direction=party.direction or 'tire', note=note,
+            category=KIND_CATEGORY[kind], direction=side, note=note,
             license_plate=plate_shown if plate_shown != NO_PLATE else None,
             client_name=client_name, client_phone=client_phone,
-            counterparty_uid=party.uid, amount=our_price, source=SOURCE_SHOP,
+            counterparty_uid=party.uid if party is not None else None, amount=our_price, source=SOURCE_SHOP,
             created_by=created_by)
         task.partner_kind = kind
         task.partner_status = status
@@ -263,6 +295,10 @@ class PartnerService:
         item = orders.add_service_to_order(order.id, service.id)
         item.price = our_price
         item.partner_task_uid = task.uid
+        if kind == KIND_PAINT:
+            # Клиенту назвали сумму с калькулятора — она и в наряде, скидка
+            # сама не вычитается. Вручную поставить можно (04.12.2026)
+            item.discount_percent, item.discount_manual = 0, True
         self._touch(task)
         return task
 
@@ -310,6 +346,38 @@ class PartnerService:
             line.price = price
         self._touch(task)
         return task
+
+    def set_rule(self, task, party_uid=None, salary=None, creator_id=None):
+        """
+        Кто делает и кому зарплата — поправили в карточке работы
+        (04.12.2026). Наряд уже оплачен — начисления сведутся к новому правилу.
+        """
+        if task.partner_status in (ST_PAID, ST_REFUSED) and (party_uid or None) != task.counterparty_uid:
+            raise PartnerError('Работа уже закрыта — партнёра не меняем')
+        if party_uid:
+            party = self.db.query(Counterparty).filter(Counterparty.uid == party_uid).first()
+            if party is None or party.deleted:
+                raise PartnerError('Партнёр не найден')
+            task.counterparty_uid = party.uid
+        elif task.partner_kind == KIND_PAINT:
+            task.counterparty_uid = None
+        if salary is not None:
+            if creator_id:
+                task.creator_id = creator_id
+            if salary.get('salary_to') == SAL_CREATOR and not task.creator_id:
+                raise PartnerError('Выберите, кто оформил: ему начисляется')
+            self._apply_salary(task, dict(salary))
+        self._touch(task)
+        self.settle_late(task)
+        return task
+
+    def price_can_wait(self, task):
+        """
+        Покраска (04.12.2026): сколько отдали партнёру, узнают потом — наряд
+        пробивают без этого. Зарплата от маржи — всё-таки ждём цену.
+        """
+        return task.partner_kind == KIND_PAINT and not (
+            (task.salary_to or SAL_NONE) != SAL_NONE and task.salary_mode in (MODE_MARGIN_ALL, MODE_MARGIN_PCT))
 
     def client_answer(self, task, yes):
         """Клиент согласился с ценой — в работу; отказался — работы нет."""

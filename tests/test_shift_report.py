@@ -65,9 +65,45 @@ check('средний чек 1000', summary['average_check'] == 1000.0, str(summ
 
 print('\n=== Текст сводки ===')
 text = report_service.format_summary(summary)
-for fragment in ('Смена', 'Выручка', 'Расходники', 'Зарплата', '№1:',
-                 'Осталось шиномонтажу'):
+for fragment in ('Смена', 'Оборот: <b>2 000 ₽</b>', 'Прибыль', 'расходники', 'зарплата', '№1:'):
     check(f'в тексте есть «{fragment}»', fragment in text, text[:120])
+
+print('\n=== Покраска, партнёры, допродажи, ордера (04.12.2026) ===')
+from services.partner_service import PartnerService, KIND_PAINT
+from services.cash_service import CashService
+job = PartnerService(db).create_job(None, 'Покраска дисков R17 × 4', 14000, kind=KIND_PAINT, plate='К555КК77', own_paint=True)
+db.add(Service(name='Чернение', vehicle_type='car', price_r16=500.0, is_extra=True))
+db.commit()
+order_service.add_service_to_order(job.order_id, db.query(Service).filter_by(name='Чернение').one().id)
+line = [i for i in order_service.get_order_items(job.order_id) if i.service.name == 'Чернение'][0]
+line.price, line.discount_percent = 500.0, 0
+db.commit()
+SalaryService(db).process_payment(job.order_id, 'card', order_service.calculate_total(job.order_id))
+CashService(db).create('in', 'Размен', 5000, check_category=False)
+CashService(db).create('out', 'Вода', 700, check_category=False)
+text = report_service.format_summary(report_service.build_summary(shift))
+for fragment in ('покраска: 14 000 ₽', 'шиномонтаж: 2 500 ₽', 'Допродажи: <b>500 ₽</b> (3% оборота)', '<b>Работы у партнёров</b>: 1',
+                 '  вода: 700 ₽',
+                 'без цены партнёра: 1', 'Приходные ордера: Размен', 'Расходные ордера: Вода'):
+    check(f'в сводке «{fragment}»', fragment in text, '' if fragment in text else text)
+PartnerService(db).set_partner_price(job, '9000')
+after = report_service.build_summary(shift)
+text = report_service.format_summary(after)
+check('вписали 9000 — маржа 5000, из «осталось» вычли', 'отдали партнёрам: 9 000 ₽' in text and 'наша маржа: 5 000 ₽' in text
+      and after['margin'] == round(after['revenue'] - after['consumables'] - after['salary_total'] - 9000, 2), text)
+check('прибыль — без воды 700, размен не доход', after['profit'] == round(after['margin'] - after['fees'] - 700, 2)
+      and after['income'] == {} and after['expenses'] == {'Вода': 700}, str((after['profit'], after['margin'])))
+for category in ('Зарплата', 'Аванс', 'Инкассация', 'Расходники', 'Возврат клиенту'):
+    CashService(db).create('out', category, 100, check_category=False)
+CashService(db).create('out', 'Аренда', 3000, 'noncash', check_category=False)
+CashService(db).create('in', 'Сдали металлолом', 400, check_category=False)
+again = report_service.build_summary(shift)
+check('аренда по счёту — расход, металлолом — доход, зарплата второй раз не вычтена',
+      again['profit'] == round(after['profit'] - 3000 + 400, 2), str((again['expenses'], again['income'])))
+from datetime import datetime as _dt
+from services.statistics_service import StatisticsService
+stats = StatisticsService(db).get_sales_statistics(as_naive(shift.start_time) - timedelta(hours=1), as_naive(shift.start_time) + timedelta(days=1))
+check('«Отчёты» сходятся со сводкой', stats['margin'] == after['margin'] and stats['total_partners'] == 9000, f"{stats['margin']} {after['margin']}")
 
 print('\n=== Без настроек ничего не отправляется ===')
 telegram = TelegramService(db)

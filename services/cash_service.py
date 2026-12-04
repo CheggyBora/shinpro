@@ -37,6 +37,29 @@ def parse_amount(value):
     return amount
 
 
+# Не расход и не доход: деньги переложили, отдали чужое или это уже вычтено
+# из прибыли по нарядам (зарплата, расходники, партнёры, возвраты). То же — на
+# сервере, server/app/services/cash.py
+NOT_EXPENSE = ('зарплат', 'аванс', 'расходник', 'партн', 'возврат', 'инкасс', 'размен', 'депозит')
+NOT_INCOME = ('внесен', 'размен', 'пополнение', 'депозит', 'инкасс')
+
+
+def outside(rows):
+    """
+    Прочие расходы и доходы по статьям — для прибыли (владелец 04.12.2026):
+    аренда, вода, реклама… → ({'Аренда': 5000}, {'Сдали металлолом': 300}).
+    """
+    result = {KIND_OUT: {}, KIND_IN: {}}
+    for row in rows:
+        name = row.category or 'Прочее'
+        if name.lower().startswith(NOT_EXPENSE if row.kind == KIND_OUT else NOT_INCOME):
+            continue
+        value = (row.amount or 0) * (-1 if row.reverses_id else 1)
+        result[row.kind][name] = result[row.kind].get(name, 0) + value
+    return tuple({k: round(v, 2) for k, v in sorted(result[kind].items(), key=lambda x: -x[1]) if round(v, 2)}
+                 for kind in (KIND_OUT, KIND_IN))
+
+
 class CashService:
     def __init__(self, db):
         self.db = db
@@ -315,8 +338,9 @@ class CashService:
 
     def summary_lines(self, shift):
         """Строки для сводки смены в Telegram."""
+        moved = self._moved(shift)
         if shift.cash_start is None and shift.cash_counted is None:
-            return []
+            return ['', '<b>Касса</b>'] + moved if moved else []
         totals = self.totals(shift)
         lines = ['', '<b>Касса</b>',
                  f'На начало: {money(totals["start"])}',
@@ -332,13 +356,19 @@ class CashService:
                 lines.append(f'Причина: {shift.cash_diff_reason}')
         else:
             lines.append(f'Пересчитали: {money(shift.cash_counted)} · сошлось')
-        out = {}
-        for row in self.orders(shift):
-            if row.kind == KIND_OUT:
-                out[row.category] = out.get(row.category, 0) + row.amount * (-1 if row.reverses_id else 1)
-        spent = [f'{name} {money(value)}' for name, value in out.items() if round(value, 2)]
-        if spent:
-            lines.append('Расходы: ' + ', '.join(spent))
+        return lines + moved
+
+    def _moved(self, shift):
+        """Приходные и расходные ордера смены по статьям — отдельными строками."""
+        lines = []
+        for kind, title in ((KIND_IN, 'Приходные ордера'), (KIND_OUT, 'Расходные ордера')):
+            sums = {}
+            for row in self.orders(shift):
+                if row.kind == kind:
+                    sums[row.category] = sums.get(row.category, 0) + row.amount * (-1 if row.reverses_id else 1)
+            parts = [f'{name} {money(value)}' for name, value in sums.items() if round(value, 2)]
+            if parts:
+                lines.append(f'{title}: ' + ', '.join(parts))
         return lines
 
     def payload(self, changed_since=None):

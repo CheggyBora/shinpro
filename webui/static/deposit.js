@@ -33,7 +33,7 @@ function depositTopup(party, done) {
     : 'Деньги пришли на счёт: в кассе будет видно, наличные не изменятся.'; };
   depWin(`Пополнить депозит · ${party.name}`, h('form', {class: 'dep-form', autocomplete: 'off', onsubmit: async (e) => {
     e.preventDefault();
-    const res = await act(() => api('POST', '/api/deposit/topup', {uid: party.uid, amount: amount.value, method: state.method, note: note.value}));
+    const res = await act(() => moneyApi('POST', '/api/deposit/topup', {uid: party.uid, amount: amount.value, method: state.method, note: note.value}));
     if (!res) return;
     backToParent();   // обратно — к карточке заказчика
     toast(res.message);
@@ -52,7 +52,7 @@ function depositWithdraw(party, done) {
   depWin(`Вернуть с депозита · ${party.name}`, h('form', {class: 'dep-form', autocomplete: 'off', onsubmit: async (e) => {
     e.preventDefault();
     if (!await confirmModal('Вернуть с депозита', `Вернуть ${qn(party.name)} ${amount.value} ₽ ${state.method === 'cash' ? 'наличными из кассы' : 'безналом'}?`, 'Вернуть', true)) return;
-    const res = await act(() => api('POST', '/api/deposit/withdraw', {uid: party.uid, amount: amount.value, method: state.method, note: note.value}));
+    const res = await act(() => moneyApi('POST', '/api/deposit/withdraw', {uid: party.uid, amount: amount.value, method: state.method, note: note.value}));
     if (!res) return;
     backToParent();   // обратно — к карточке заказчика
     toast(res.message);

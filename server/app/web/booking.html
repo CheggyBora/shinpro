@@ -65,6 +65,11 @@ body {
 .hero h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.2px; }
 .hero .grow { flex: 1 1 auto; min-width: 0; }
 .hero p { margin: 3px 0 0; font-size: 13px; color: #cbd5e1; }
+.enter {
+  flex: 0 0 auto; min-height: 44px; padding: 0 16px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12);
+  color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
 
 /* --- Карточки --- */
 .card {
@@ -402,6 +407,7 @@ input.code {
       <h1 id="shopName">Шиномонтаж</h1>
       <p id="shopAddress">Запись на обслуживание</p>
     </div>
+    <button class="enter" id="enter" type="button">Войти</button>
   </div>
 </div>
 
@@ -434,6 +440,21 @@ input.code {
       <span>
         <b>Заказать шины с хранения</b>
         <span>Доставим ваш комплект к приезду. Нужен вход в кабинет</span>
+      </span>
+    </button>
+
+    <!-- Вход виден сразу: раньше он прятался за «шинами с хранения»
+         (владелец 04.12.2026) -->
+    <button class="big" id="goMine" type="button">
+      <span class="ic" style="background:#f1f5f9">
+        <svg viewBox="0 0 26 26" fill="none" aria-hidden="true">
+          <circle cx="13" cy="9" r="5" stroke="#475569" stroke-width="2"/>
+          <path d="M3.5 23.5c1.2-5 5-7 9.5-7s8.3 2 9.5 7" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span>
+        <b>Личный кабинет</b>
+        <span>Ваши записи, что делали с машиной, фото от мастера</span>
       </span>
     </button>
 
@@ -656,7 +677,7 @@ input.code {
       <div class="field" id="plateField">
         <label for="plate">Госномер</label>
         <input id="plate" class="plate" autocomplete="off"
-               placeholder="А123ВВ777" maxlength="12">
+               placeholder="А123ВВ777" maxlength="20">
       </div>
 
       <div class="field" id="wheelsField" style="margin-bottom:0">
@@ -699,6 +720,14 @@ input.code {
       <h2><span class="num" style="background:var(--ok)">2</span> Ваши шины на хранении</h2>
       <p class="hint">Отметьте, что доставить к приезду.</p>
       <div id="storageList"></div>
+      <div class="field" style="margin:12px 0 0">
+        <label for="sPlate" id="sPlateLabel">Не видите свои шины? Найдём по номеру машины</label>
+        <div style="display:flex;gap:8px">
+          <input id="sPlate" class="plate" autocomplete="off" placeholder="А123ВВ777" maxlength="20" style="min-width:0">
+          <button class="go small" id="sFind" type="button" style="flex:0 0 auto">Найти</button>
+        </div>
+        <div class="error" id="sError" hidden></div>
+      </div>
     </div>
 
     <div class="card" id="whenCard">
@@ -806,6 +835,7 @@ var $ = function (id) { return document.getElementById(id); };
 // ------------------------------------------------------------------ экраны
 function show(name) {
   if (name !== 'screenBook') {
+    $('reviewCard').hidden = true;
     $('historyCard').hidden = true;
     $('mediaCard').hidden = true;
     $('queueCard').hidden = true;
@@ -816,6 +846,12 @@ function show(name) {
    'screenPaint', 'screenShop'].forEach(function (id) {
     $(id).hidden = (id !== name);
   });
+
+  // «Войти» — только там, где это что-то даёт: не на самом входе, не в
+  // открытом кабинете и не до выбора точки
+  $('enter').hidden = name === 'screenLogin' || name === 'screenShop'
+    || (name === 'screenBook' && state.mode === 'cabinet');
+  $('enter').textContent = state.profile ? 'Кабинет' : 'Войти';
 
   window.scrollTo(0, 0);
 }
@@ -836,14 +872,17 @@ function fixPlate(text) {
     var index = LAT.indexOf(text[i]);
     out += index >= 0 ? CYR[index] : text[i];
   }
-  return out.replace(/[^А-Я0-9]/g, '');
+  // Латиница, которой нет на наших номерах, остаётся: бывают машины из СНГ
+  return out.replace(/[^А-ЯA-Z0-9]/g, '');
 }
 
-$('plate').addEventListener('input', function (event) {
-  var start = event.target.selectionStart;
-  event.target.value = fixPlate(event.target.value);
-  event.target.setSelectionRange(start, start);
-  refreshButton();
+['plate', 'sPlate'].forEach(function (id) {
+  $(id).addEventListener('input', function (event) {
+    var start = event.target.selectionStart;
+    event.target.value = fixPlate(event.target.value);
+    event.target.setSelectionRange(start, start);
+    if (id === 'plate') refreshButton();
+  });
 });
 
 // ---------------------------------------------------------------- телефон
@@ -939,11 +978,30 @@ $('goQuick').addEventListener('click', function () {
   show('screenBook');
 });
 
-$('goCabinet').addEventListener('click', function () {
+// Кабинет: вошедшему — сразу, остальным — сначала вход
+function openCabinet(forStorage) {
   state.mode = 'cabinet';
+  state.forStorage = !!forStorage;
+  if (state.token && state.profile) { showCabinet(); return; }
   loginStep('stepPhone');
   show('screenLogin');
-});
+}
+
+function showCabinet() {
+  return api('/storage').then(function (answer) {
+    state.storage = answer.ok ? answer.data : [];
+    prepareBooking();
+    // Пришли за шинами с хранения — это всегда шиномонтаж, не спрашиваем
+    if (state.forStorage && bothDirections()) pickDirection('tire');
+    show('screenBook');
+    loadHistory();
+    loadReminders();
+  });
+}
+
+$('goCabinet').addEventListener('click', function () { openCabinet(true); });
+$('goMine').addEventListener('click', function () { openCabinet(false); });
+$('enter').addEventListener('click', function () { openCabinet(false); });
 
 function loginStep(step) {
   ['stepPhone', 'stepPin', 'stepCode', 'stepCall',
@@ -1180,14 +1238,7 @@ function afterLogin() {
   api('/auth/me').then(function (result) {
     if (!result.ok) { loginError(reason(result)); return; }
     state.profile = result.data;
-
-    return api('/storage').then(function (answer) {
-      state.storage = answer.ok ? answer.data : [];
-      prepareBooking();
-      show('screenBook');
-      loadHistory();
-      loadReminders();
-    });
+    return showCabinet();
   });
 }
 
@@ -1584,7 +1635,8 @@ function drawPaint() {
   }).join('');
 
   $('paintOptions').innerHTML = data.options.map(function (row) {
-    var cost = money(row.price) + (row.per_wheel ? ' / колесо' : ' / заказ');
+    // Своя цена: назовут после осмотра диска
+    var cost = row.free_price ? 'после осмотра' : money(row.price) + (row.per_wheel ? ' / колесо' : ' / заказ');
     return '<label class="extra">'
       + '<input type="checkbox" data-option="' + row.id + '"'
       + (state.paintPicked[row.id] ? ' checked' : '') + '>'
@@ -1615,6 +1667,7 @@ function paintQuote() {
   data.options.forEach(function (row) {
     if (!state.paintPicked[row.id]) { return; }
     var quantity = row.per_wheel ? wheels : 1;
+    if (row.free_price) { lines.push({name: row.name, quantity: 1, total: 0, free: true}); return; }
     lines.push({name: row.name, quantity: quantity,
                 total: row.price * quantity});
   });
@@ -1629,10 +1682,11 @@ function drawPaintBill() {
   $('paintBill').innerHTML = quote.lines.map(function (row) {
     return '<div class="row"><span>' + escapeHtml(row.name)
       + (row.quantity > 1 ? ' × ' + row.quantity : '')
-      + '</span><b>' + money(row.total) + '</b></div>';
+      + '</span><b>' + (row.free ? 'после осмотра' : money(row.total)) + '</b></div>';
   }).join('');
 
-  $('paintTotal').innerHTML = '<span>Итого</span><b>'
+  var open = quote.lines.some(function (row) { return row.free; });
+  $('paintTotal').innerHTML = '<span>Итого</span><b>' + (open ? 'от ' : '')
     + money(quote.total) + '</b>';
 }
 
@@ -1759,7 +1813,7 @@ function drawDirection() {
   $('go').hidden = !chosen;
   $('contactCard').hidden = !!inCabinet || !chosen;
 
-  var storage = !!inCabinet && state.storage.length > 0 && !wash;
+  var storage = storageShown() && !wash;
   $('storageCard').hidden = !storage || !chosen;
   $('numWhen').textContent = storage ? '3' : '2';
 
@@ -1806,8 +1860,8 @@ function prepareBooking() {
 
   $('whoBar').hidden = !inCabinet;
   $('contactCard').hidden = !!inCabinet;
-  $('storageCard').hidden = !inCabinet || !state.storage.length;
-  $('numWhen').textContent = (inCabinet && state.storage.length) ? '3' : '2';
+  $('storageCard').hidden = !storageShown();
+  $('numWhen').textContent = storageShown() ? '3' : '2';
   $('numWho').textContent = '3';
   resetDirection();
 
@@ -1992,11 +2046,48 @@ function cancelMine(item, button) {
   });
 }
 
+// Хранение показываем, когда там что-то есть или человек пришёл за шинами
+function storageShown() {
+  return state.mode === 'cabinet' && !!state.profile
+    && (state.storage.length > 0 || !!state.forStorage);
+}
+
+function findStorage() {
+  var had = state.storage.map(function (set) { return set.id; });
+  $('sError').hidden = true;
+  $('sFind').disabled = true;
+  api('/storage/find', {method: 'POST', body: {license_plate: $('sPlate').value}})
+    .then(function (result) {
+      $('sFind').disabled = false;
+      if (!result.ok) {
+        $('sError').textContent = reason(result);
+        $('sError').hidden = false;
+        return;
+      }
+      state.storage = result.data;
+      // За ним и пришли — сразу отмечаем
+      var fresh = result.data.filter(function (set) { return had.indexOf(set.id) < 0; });
+      fresh.forEach(function (set) { state.picked.push(set.id); });
+      if (!$('plate').value && fresh.length) $('plate').value = fresh[0].license_plate || '';
+      $('sPlate').value = '';
+      drawStorage();
+      loadDays();
+      refreshButton();
+    });
+}
+$('sFind').addEventListener('click', findStorage);
+$('sPlate').addEventListener('keydown', function (event) {
+  if (event.key === 'Enter') { event.preventDefault(); findStorage(); }
+});
+
 function drawStorage() {
   var list = $('storageList');
   list.textContent = '';
   // Мойке комплект со склада ни к чему
-  $('storageCard').hidden = !state.storage.length || !state.direction || isWash();
+  $('storageCard').hidden = !storageShown() || !state.direction || isWash();
+  $('sPlateLabel').textContent = state.storage.length
+    ? 'Не видите другой комплект? Найдём по номеру машины'
+    : 'Впишите номер машины — найдём ваш комплект';
 
   state.storage.forEach(function (set) {
     var on = state.picked.indexOf(set.id) >= 0;
@@ -2441,14 +2532,7 @@ if (state.token) {
 
     state.profile = result.data;
     if (NEXT_LIVE) { backToLiveQueue(); return; }
-
-    return api('/storage').then(function (answer) {
-      state.storage = answer.ok ? answer.data : [];
-      prepareBooking();
-      show('screenBook');
-      loadHistory();
-      loadReminders();
-    });
+    return showCabinet();
   });
 }
 </script>

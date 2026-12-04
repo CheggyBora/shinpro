@@ -357,9 +357,7 @@ class TireStorageService:
         def fields(row):
             from services import tire_sizes
             size = tire_sizes.label(row)
-            return dict(texts=[row.client_name, row.brand,
-                               (row.driver_license or '').replace(' ', ''),
-                               size, ''.join(ch for ch in size if ch.isdigit())],
+            return dict(texts=[row.client_name, row.brand, size, ''.join(ch for ch in size if ch.isdigit())],
                         plates=[row.car_number], phones=[row.client_phone])
 
         rows = self.get_all_stored()

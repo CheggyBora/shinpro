@@ -94,6 +94,15 @@ def seen(db, shop_id):
     db.commit()
 
 
+def payouts_waiting(db, shop_id):
+    """Владелец отметил зарплату или пополнил депозит, а программа ещё не забрала."""
+    from app.services import deposits
+    from app.models import PENDING, SalaryPayout
+    return db.query(SalaryPayout.id).filter(SalaryPayout.shop_id == shop_id,
+                                            SalaryPayout.sync_state == PENDING).first() is not None \
+        or deposits.waiting(db, shop_id)
+
+
 def take(db, shop_id):
     """Команды, которые цеху пора выполнить."""
     now = shop_now()

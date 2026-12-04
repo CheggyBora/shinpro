@@ -2,7 +2,7 @@
 Раздел «Покраска» в новом виде: калькулятор покраски дисков (размер,
 сколько колёс, дополнения — счёт складывается на ходу), машина с
 подсказкой номера, «Готово к», «Скопировать счёт», «Оформить покраску»
-(задача в календаре и сообщение в Telegram), «Через партнёра…» (работа у
+(наряд, задача в календаре и сообщение в Telegram), «Через партнёра…» (работа у
 партнёра с ценой с калькулятора) и окно «Изменить цены».
 
 Действия — те же, что в старом экране (ui/paint_tab.py): считает
@@ -66,8 +66,8 @@ def _service(db):
 
 def _option_row(option):
     return {'id': option.id, 'name': option.name, 'note': option.note or '',
-            'price': _rub(option.price), 'per_wheel': bool(option.per_wheel),
-            'how': 'за колесо' if option.per_wheel else 'за заказ'}
+            'price': _rub(option.price), 'per_wheel': bool(option.per_wheel), 'free': bool(option.free_price),
+            'how': 'своя цена' if option.free_price else 'за колесо' if option.per_wheel else 'за заказ'}
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +91,8 @@ def form():
         db.close()
 
 
-def _quote(service, diameter, wheels, option_ids):
+def _quote(service, diameter, wheels, option_ids, prices=None):
+    """prices — {id: цена текстом} у дополнений со «своей ценой»."""
     sizes = [row['diameter'] for row in service.sizes()]
     diameter = _int(diameter, 'Размер диска')
     if diameter not in sizes:
@@ -100,7 +101,8 @@ def _quote(service, diameter, wheels, option_ids):
     if wheels not in WHEELS:
         raise ApiError('Сколько колёс — от 1 до 5')
     ids = [_int(one, 'Дополнение') for one in (option_ids or [])]
-    return service.quote(diameter, wheels, ids)
+    own = {_int(one, 'Дополнение'): _price(value) for one, value in (prices or {}).items() if str(value or '').strip()}
+    return service.quote(diameter, wheels, ids, own)
 
 
 def _title(line):
@@ -119,12 +121,24 @@ def _ids(text):
     return [part for part in str(text or '').split(',') if part.strip()]
 
 
-def quote(diameter, wheels, option_ids):
+def _own_prices(text):
+    """«3:2500;7:» — своя цена у дополнений, вписанная в калькуляторе."""
+    return dict(part.split(':', 1) for part in str(text or '').split(';') if ':' in part)
+
+
+def _need_price(result):
+    missing = [line['name'] for line in result['lines'] if line.get('no_price')]
+    return 'Впишите цену: ' + ', '.join(missing) if missing else ''
+
+
+def quote(diameter, wheels, option_ids, prices=None):
     """Счёт по выбранному: строки и итог. Считает PaintService — как в старом экране."""
     db = _db()
     try:
-        result = _quote(_service(db), diameter, wheels, option_ids)
-        return {'lines': [{'title': _title(line), 'total': _rub(line['total'])} for line in result['lines']],
+        result = _quote(_service(db), diameter, wheels, option_ids, prices)
+        return {'lines': [{'title': _title(line), 'total': 'впишите цену' if line.get('no_price') else _rub(line['total'])}
+                          for line in result['lines']],
+                'need': _need_price(result),
                 'total': _rub(result['total']), 'sum': f"{result['total']:g}", 'text': bill_text(result),
                 'extras': [line['name'] for line in result['lines'][1:]],
                 'name': f"Покраска дисков R{result['diameter']} × {result['wheels']}"}
@@ -164,17 +178,21 @@ def car(plate):
 
 def place_order(body):
     """
-    «Оформить покраску»: задача «Покраска» к дате готовности с суммой и
-    сообщение в Telegram тому, кто красит (PaintTab.place_order).
+    «Оформить покраску» (04.12.2026): наряд с ценой клиенту, задача
+    «Покраска» к дате готовности и сообщение в Telegram тому, кто красит.
+    Сколько отдали партнёру — впишут потом, в списке оформленных.
     """
     from services import telegram_outbox
-    from services.calendar_service import CalendarService, TaskError, parse_day
+    from services.calendar_service import TaskError, parse_day
+    from services import partner_service as ps
     plate = normalize_plate(body.get('plate') or '')
     if not plate:
         raise ApiError('Впишите номер машины')
     db = _db()
     try:
-        result = _quote(_service(db), body.get('diameter'), body.get('wheels'), body.get('options'))
+        result = _quote(_service(db), body.get('diameter'), body.get('wheels'), body.get('options'), body.get('prices'))
+        if _need_price(result):
+            raise ApiError(_need_price(result))
         if not result['lines']:
             raise ApiError('Выберите размер диска')
         try:
@@ -190,8 +208,10 @@ def place_order(body):
         name = owner.name if owner else None
         phone = owner.phone if owner else None
         try:
-            CalendarService(db).paint_job(plate, ready, diameter, wheels, result['total'], details=details,
-                                          client_name=name, client_phone=phone, created_by='Цех')
+            task = ps.PartnerService(db).create_job(
+                None, f'Покраска дисков {diameter} × {wheels}', result['total'], kind=ps.KIND_PAINT, plate=plate,
+                due_date=ready, note=details, client_name=name, client_phone=phone, needs_client=False,
+                created_by='Цех', own_paint=True)
         except Exception as e:
             db.rollback()
             raise ApiError(f'Не удалось оформить: {e}')
@@ -202,7 +222,62 @@ def place_order(body):
                 f"\nСумма: {total} ₽ · готово к {ready:%d.%m}")
         telegram_outbox.queue(db, 'paint', text)
         _changed()
-        return {'ok': True, 'message': 'Оформлено: задача в календаре, сообщение отправлено в Telegram'}
+        return {'ok': True, 'id': task.id, 'order_id': task.order_id,
+                'message': f'Оформлено: наряд №{task.order_id}, задача в календаре, сообщение отправлено в Telegram'}
+    finally:
+        db.close()
+
+
+def done_list():
+    """
+    Оформленные покраски (04.12.2026): зашли, когда узнали стоимость у
+    партнёра, и вписали, сколько отдали. Свежие сверху, без отказов.
+    """
+    from models import WorkOrder
+    from services import partner_service as ps
+    from services.calendar_service import CalendarService
+    from webui.cash_api import _tone, _g, _margin, _partner_money
+    db = _db()
+    try:
+        calendar = CalendarService(db)
+        rows, empty = [], 0
+        tasks = [t for t in ps.PartnerService(db).jobs() if t.partner_kind == ps.KIND_PAINT
+                 and t.partner_status != ps.ST_REFUSED]
+        for task in reversed(tasks):
+            party = calendar.counterparty(task.counterparty_uid) if task.counterparty_uid else None
+            order = db.get(WorkOrder, task.order_id) if task.order_id else None
+            empty += task.partner_price is None
+            rows.append({'id': task.id, 'plate': task.license_plate or '—', 'client': task.client_name or '',
+                         'name': task.title.split(' · ')[0], 'note': task.note or '',
+                         'ready': f'{task.due_date:%d.%m}' if task.due_date else '',
+                         'order_id': task.order_id, 'paid': order is not None and order.status == 'paid',
+                         'party': party.name if party else '', 'our': _rub(task.our_price),
+                         'theirs': _g(task.partner_price), 'margin': _partner_money(_margin(task)),
+                         'locked': task.partner_status == ps.ST_PAID,
+                         'status': ps.STATUS_TITLES.get(task.partner_status, ''), 'tone': _tone(task.partner_status)})
+        return {'rows': rows[:300], 'empty': empty}
+    finally:
+        db.close()
+
+
+def set_given(task_id, price):
+    """«Отдали партнёру» прямо в списке."""
+    from services.partner_service import PartnerService, PartnerError, KIND_PAINT
+    from webui.cash_api import _task, _margin, _partner_money, _g
+    db = _db()
+    try:
+        task = _task(db, _int(task_id, 'Покраска'))
+        if task.partner_kind != KIND_PAINT:
+            raise ApiError('Это не покраска')
+        try:
+            PartnerService(db).set_partner_price(task, str(price or '').strip() or None)
+        except PartnerError as e:
+            db.rollback()
+            raise ApiError(str(e))
+        _changed()
+        return {'ok': True, 'price': _g(task.partner_price), 'margin': _partner_money(_margin(task)),
+                'message': f'Отдали партнёру: {_rub(task.partner_price)}' if task.partner_price is not None
+                else 'Сумма партнёру убрана'}
     finally:
         db.close()
 
@@ -250,6 +325,8 @@ def save_option(option_id, body):
             fields['price'] = _price(body.get('price'))
         if 'per_wheel' in body:
             fields['per_wheel'] = bool(body.get('per_wheel'))
+        if 'free' in body:
+            fields['free_price'] = bool(body.get('free'))
         if 'active' in body:
             fields['is_active'] = bool(body.get('active'))
         if not fields:
@@ -258,8 +335,8 @@ def save_option(option_id, body):
         _changed()
         if 'price' in fields:
             message = f'«{row.name}»: {_rub(row.price)}'
-        elif 'per_wheel' in fields:
-            message = f'«{row.name}»: ' + ('за колесо' if row.per_wheel else 'за заказ')
+        elif 'per_wheel' in fields or 'free_price' in fields:
+            message = f'«{row.name}»: ' + _option_row(row)['how']
         else:
             message = f'«{row.name}»: ' + ('показывается' if row.is_active else 'скрыто из калькулятора')
         return {'ok': True, 'price': f'{int(row.price or 0)}', 'message': message}
@@ -280,13 +357,14 @@ def add_option(body):
         service = _service(db)
         if any(o.name.strip().lower() == name.lower() for o in service.options(only_active=False)):
             raise ApiError(f'«{name}» уже есть в списке')
-        price = _price(body.get('price'))
+        price = 0.0 if body.get('free') else _price(body.get('price'))
         last = max([o.position or 0 for o in service.options(only_active=False)] or [0])
         row = service.save_option(None, name=name, price=price, per_wheel=bool(body.get('per_wheel', True)),
+                                  free_price=bool(body.get('free')),
                                   note=str(body.get('note') or '').strip()[:200] or None,
                                   is_active=True, position=last + 1)
         _changed()
-        return {'ok': True, 'id': row.id, 'message': f'Добавлено: «{row.name}» — {_rub(row.price)}'}
+        return {'ok': True, 'id': row.id, 'message': f'Добавлено: «{row.name}» — ' + ('своя цена' if row.free_price else _rub(row.price))}
     finally:
         db.close()
 
@@ -368,10 +446,12 @@ def create_partner_job(body):
 
 ROUTES = [
     ('GET', ('api', 'paint'), lambda p, b, q: form()),
-    ('GET', ('api', 'paint', 'quote'), lambda p, b, q: quote(q.get('d'), q.get('w'), _ids(q.get('o')))),
+    ('GET', ('api', 'paint', 'quote'), lambda p, b, q: quote(q.get('d'), q.get('w'), _ids(q.get('o')), _own_prices(q.get('p')))),
     ('GET', ('api', 'paint', 'plates'), lambda p, b, q: plates(q.get('q', ''))),
     ('GET', ('api', 'paint', 'car'), lambda p, b, q: car(q.get('plate'))),
     ('POST', ('api', 'paint', 'order'), lambda p, b, q: place_order(b)),
+    ('GET', ('api', 'paint', 'done'), lambda p, b, q: done_list()),
+    ('POST', ('api', 'paint', 'done', '{id}'), lambda p, b, q: set_given(p[3], b.get('price'))),
     ('GET', ('api', 'paint', 'prices'), lambda p, b, q: prices()),
     ('POST', ('api', 'paint', 'prices', 'base'), lambda p, b, q: set_base(b.get('diameter'), b.get('price'))),
     ('POST', ('api', 'paint', 'options', '{id}'), lambda p, b, q: save_option(p[3], b)),

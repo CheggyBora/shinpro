@@ -128,6 +128,27 @@ def set_admin_shop_on(db, on):
     _settings(db).set(ADMIN_SHOP_KEY, '1' if on else '0')
 
 
+# Процент администратора с работ, которые делали не мы (04.12.2026):
+# с покраски — по умолчанию нет, с остальных работ у партнёров — да
+ADMIN_PAINT_KEY, ADMIN_PARTNER_KEY = 'salary_admin_paint', 'salary_admin_partner'
+
+
+def admin_paint_on(db):
+    return _flag(db, ADMIN_PAINT_KEY, '0')
+
+
+def admin_partner_on(db):
+    return _flag(db, ADMIN_PARTNER_KEY, '1')
+
+
+def set_admin_paint_on(db, on):
+    _settings(db).set(ADMIN_PAINT_KEY, '1' if on else '0')
+
+
+def set_admin_partner_on(db, on):
+    _settings(db).set(ADMIN_PARTNER_KEY, '1' if on else '0')
+
+
 def shop_salary_base(db):
     """sale — от суммы продажи, margin — от наценки."""
     return 'margin' if _settings(db).get('shop_salary_base') == 'margin' else 'sale'

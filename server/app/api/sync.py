@@ -219,6 +219,7 @@ class ShiftIn(BaseModel):
 class StorageIn(BaseModel):
     local_id: int
     client_local_id: Optional[int] = None
+    client_phone: Optional[str] = None
     license_plate: Optional[str] = None
     storage_type: Optional[str] = None
     wheel_type: Optional[str] = None
@@ -769,6 +770,11 @@ def push(payload: PushIn, db: Session = Depends(get_db),
             db.add(row)
 
         owner = _client_by_local_id(db, item.client_local_id, cache, shop)
+        if 'client_phone' in item.model_fields_set:
+            row.client_phone = (normalize_phone(item.client_phone) or '')[:20] or None
+            if owner is None and row.client_phone:
+                owner = db.query(Client).filter(Client.phone == row.client_phone,
+                                                Client.account_id == account_id).first()
         row.license_plate = normalize_plate(item.license_plate) or None
         row.storage_type = item.storage_type
         row.wheel_type = item.wheel_type

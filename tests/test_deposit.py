@@ -48,6 +48,8 @@ from services.price_list_service import PriceListService
 
 init_db()
 db = SessionLocal()
+from services.settings_service import SettingsService as _Settings
+_Settings(db).set('cash_pin', '0')      # ПИН на деньги проверяем отдельно, в конце
 db.add(Service(name='Шиномонтаж', vehicle_type='car', price_r16=2000, max_discount_percent=50))
 db.commit()
 staff = EmployeeService(db)
@@ -245,7 +247,13 @@ print('\n=== Сводка смены ===')
 summary = ShiftReportService(db).build_summary(shift) if hasattr(ShiftReportService(db), 'build_summary') else None
 if summary is not None:
     check('в сводке — с депозитов отдельно', summary['deposit'] == 3150 + 1800 + 50, str(summary.get('deposit')))
-    check('в тексте сводки строка депозита', 'с депозитов' in ShiftReportService(db).format_summary(summary))
+    text = ShiftReportService(db).format_summary(summary)
+    check('в тексте сводки строка депозита', 'с депозитов' in text)
+    check('внесли 5 000, списали 5 000, вернули 1 400 и 400, осталось 1 000', summary['deposits'] == {
+        'topup': 5000, 'spent': 5000, 'refunded': 1400, 'withdrawn': 400, 'left': 1000}, str(summary['deposits']))
+    check('и в тексте', all(t in text for t in ('внесли: 5 000 ₽', 'списали за работу: 5 000 ₽', 'осталось на депозитах: <b>1 000 ₽</b>')), text)
+    from services.sync_service import SyncService
+    check('остаток уходит в дашборд', SyncService(db)._collect_settings()['deposit_total'] == '1000.0')
 
 print('\n=== Убрать заказчика из наряда ===')
 fifth = orders.create_order('Н222НН77', 'R16', 'car', create_client=False)
@@ -253,6 +261,43 @@ orders.add_service_to_order(fifth.id, 1)
 call('POST', f'/api/order/{fifth.id}/customer', {'uid': romashka.uid})
 code, o = call('POST', f'/api/order/{fifth.id}/customer', {'uid': None})
 check('убрали — скидка заказчика ушла', code == 200 and o['customer']['uid'] is None and o['total'] == 2000, str(o.get('customer')))
+
+print('\n=== Пополнение из дашборда (04.12.2026) ===')
+from models import DepositMove
+from services.sync_service import SyncService
+db.refresh(romashka)
+before, cash_was = deposits.balance(romashka.uid), register.expected(shift)
+box = {'pending': [{'uid': 'dash-1', 'counterparty_uid': romashka.uid, 'kind': 'topup', 'amount': 7000,
+                    'text': 'Пополнение · безнал (по счёту №14)', 'author': 'Андрей'},
+                   {'uid': 'dash-2', 'counterparty_uid': romashka.uid, 'kind': 'withdraw', 'amount': 900000, 'text': '', 'author': None}],
+       'last_id': 0, 'count': 0}
+sent = []
+class FakeSync(SyncService):
+    def _call(self, method, path, payload=None, **kw):
+        if method == 'GET':
+            return box
+        sent.append(payload)
+        return {}
+FakeSync(db).deposits_exchange()
+fresh()
+check('депозит вырос на 7 000, наличные в кассе те же', deposits.balance(romashka.uid) == before + 7000
+      and register.expected(shift) == cash_was, f'{before} {deposits.balance(romashka.uid)}')
+move = db.query(DepositMove).filter_by(uid='dash-1').one()
+check('видно, по какому счёту и кто пополнил', 'по счёту №14' in move.note and 'Андрей' in move.note, move.note)
+check('в кассе — приходный ордер безналом', register.orders()[-1].category == 'Пополнение депозита'
+      and register.orders()[-1].method == 'noncash')
+check('больше остатка не вернули — с причиной', [r['uid'] for r in sent[0]['refused']] == ['dash-2']
+      and 'больше вернуть нельзя' in sent[0]['refused'][0]['reason'], str(sent[0]['refused']))
+check('в дашборд ушли все движения', len(sent[0]['moves']) == db.query(DepositMove).count()
+      and any('А123ВВ77' in m['text'] for m in sent[0]['moves']))
+FakeSync(db).deposits_exchange()
+fresh()
+check('прислали второй раз — деньги не задвоились', deposits.balance(romashka.uid) == before + 7000)
+last = db.query(DepositMove).order_by(DepositMove.id.desc()).first().id
+box.update(pending=[], last_id=last, count=db.query(DepositMove).count())
+sent.clear()
+FakeSync(db).deposits_exchange()
+check('нового нет — сервер не дёргаем', sent == [])
 
 print('\n=== Роли и скидка в обмене с сервером ===')
 from services.calendar_service import CalendarService

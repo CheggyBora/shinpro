@@ -44,6 +44,8 @@ from services.shift_service import ShiftService
 
 init_db()
 db = SessionLocal()
+from services.settings_service import SettingsService as _Settings
+_Settings(db).set('cash_pin', '0')      # ПИН на деньги проверяем отдельно, в конце
 db.add(Service(name='Шиномонтаж', vehicle_type='car', price_r16=2000))
 db.commit()
 staff = EmployeeService(db)
@@ -128,6 +130,27 @@ code, res = call('POST', '/api/cash/order', dict(order, amount='0'))
 check('ноль — «больше нуля»', code == 400 and 'больше нуля' in res['error'], str(res))
 code, res = call('POST', '/api/cash/order', dict(order, category='Казино'))
 check('чужая статья — нельзя', code == 400 and 'статьи нет' in res['error'], str(res))
+import config as _config
+from models.cash import CashOrder as _Order
+code, res = call('POST', '/api/cash/order', dict(order, category='  ', own=True))
+check('своя статья без названия — нельзя', code == 400 and 'Впишите' in res['error'], str(res))
+code, res = call('POST', '/api/cash/order', dict(order, kind='in', category='Сдали  металл', amount=100, own=True))
+check('своя статья на один раз', code == 200
+      and 'Сдали металл' not in call('GET', '/api/cash/form?kind=in')[1]['categories'], str(res))
+_one = res['id']
+code, res = call('POST', '/api/cash/order', dict(order, kind='in', category='Аренда бокса', amount=100, own=True, keep=True))
+check('своя статья осталась в списке прихода, в расходе её нет', code == 200
+      and call('GET', '/api/cash/form?kind=in')[1]['categories'] == ['Внесение', 'Прочее', 'Аренда бокса']
+      and 'Аренда бокса' not in call('GET', '/api/cash/form?kind=out')[1]['categories'], str(res))
+_two = res['id']
+code, res = call('POST', '/api/cash/order', dict(order, kind='in', category='аренда БОКСА', amount=100, own=True, keep=True))
+_s = _config.SessionLocal()
+check('та же статья другими буквами — не двоится', code == 200
+      and _s.get(_Order, res['id']).category == 'Аренда бокса'
+      and len(call('GET', '/api/cash/form?kind=in')[1]['categories']) == 3)
+_s.query(_Order).filter(_Order.id.in_([_one, _two, res['id']])).delete()
+_s.commit()
+_s.close()
 code, res = call('POST', '/api/cash/order', dict(order, employee_id=2))
 check('кто выдал — только из тех, кто на смене', code == 400 and 'нет на смене' in res['error'], str(res))
 code, res = call('POST', '/api/cash/order', order)
@@ -292,6 +315,29 @@ code, res = call('POST', '/api/cash/partners/pay', {'ids': [NEW], 'method': 'cas
 db.expire_all()
 check('оплату без ключа не провести', code == 403
       and db.get(CalendarTask, NEW).partner_status == ST_WAIT, str(res))
+
+print('=== Деньги — под ПИНом администратора (04.12.2026) ===')
+_Settings(db).set('cash_pin', '1')
+code, res = call('GET', '/api/cash/pin')
+check('страница знает, что нужен ПИН', res == {'need': True}, str(res))
+before = db.query(CashOrder).count()
+for path, body in (('/api/cash/partners/pay', {'ids': [NEW], 'method': 'cash'}),
+                   ('/api/deposit/topup', {'uid': 'x', 'amount': 100, 'method': 'cash'}),
+                   ('/api/deposit/withdraw', {'uid': 'x', 'amount': 100, 'method': 'cash'})):
+    code, res = call('POST', path, body)
+    check(f'{path} — без ПИНа нельзя', code == 400 and res['error'] == 'Нужен ПИН администратора', str(res))
+code, res = call('POST', '/api/cash/partners/pay', {'ids': [NEW], 'method': 'cash', 'pin': '9999'})
+check('чужой ПИН не подходит', code == 400 and res['error'] == 'Неверный ПИН-код', str(res))
+db.expire_all()
+check('ничего не провелось', db.query(CashOrder).count() == before)
+code, res = call('POST', '/api/cash/order', order)
+db.expire_all()
+check('приходный и расходный ордер — без ПИНа', code == 200 and db.query(CashOrder).count() == before + 1, str(res))
+code, res = call('POST', f"/api/cash/order/{res['id']}/reverse", {})
+check('и отмена ордера — без ПИНа', code == 200, str(res))
+code, res = call('POST', '/api/cash/partners/pay', {'ids': [NEW], 'method': 'cash', 'pin': '0000'})
+db.expire_all()
+check('оплата партнёру с ПИНом прошла', code == 200 and db.get(CalendarTask, NEW).partner_status == ST_PAID, str(res))
 
 server.stop()
 db.close()

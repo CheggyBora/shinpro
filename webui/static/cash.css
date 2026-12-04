@@ -42,6 +42,10 @@ body{overflow:hidden}
 .cs-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .cs-ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .cs-kinds{display:flex;flex-wrap:wrap;gap:6px}
+.cs-own{display:flex;align-items:center;gap:12px;margin-top:6px}
+.cs-own[hidden]{display:none}
+.cs-own .field{flex:1}
+.cs-keep{display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
 .btn.cs-pick{padding:0 10px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .btn.cs-pick.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}
 .cs-amount{width:160px;font-weight:700}
@@ -70,6 +74,7 @@ body{overflow:hidden}
 .cs-jhead b{font-size:16px;flex:1;min-width:0;overflow-wrap:anywhere}
 .cs-info,.cs-paid{margin:0}
 .cs-paid{font-weight:600}
+.cs-rule .cs-people:not([hidden]){margin-bottom:10px}
 .cs-prices{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .cs-prices label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .cs-prices > .muted{height:var(--h);display:flex;align-items:center}

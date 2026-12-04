@@ -63,10 +63,13 @@ function drawSummary(s) {
   $('stServices').textContent = String(s.services_count);
   $('stAvg').textContent = rub(s.average_check);
   $('stRevenue').textContent = rub(s.revenue);
-  $('stMargin').textContent = rub(s.margin);
+  $('stMargin').textContent = rub(s.profit);
   // Возвраты и гарантию — только когда они есть, чтобы не забивать карточку нулями
   const parts = [`расходники ${rub(s.consumables)}`, `зарплата ${rub(s.salary)}`];
+  if (s.partners) parts.push(`партнёрам ${rub(s.partners)}`);
   if (s.fees) parts.push(`комиссия банка ${rub(s.fees)}`);
+  for (const e of s.expenses) parts.push(`${e.name.toLowerCase()} ${rub(e.amount)}`);
+  for (const e of s.income) parts.push(`+ ${e.name.toLowerCase()} ${rub(e.amount)}`);
   if (s.refunds) parts.push(`возвраты ${rub(s.refunds)}`);
   if (s.warranty) parts.push(`гарантийных: ${s.warranty}`);
   $('stMarginDetail').replaceChildren(...parts.map((p) => h('span', {}, p)));
@@ -125,7 +128,8 @@ function orderDetails(o) {
     : h('p', {class: 'muted rp-p'}, 'Начислений нет');
   const totals = [['Сумма без скидки', o.full_price], ['Скидка', -o.discount], ['К оплате', o.total, true]];
   if (o.refunded) totals.push(['Возврат', -o.refunded]);
-  totals.push(['Расходники', -o.consumables], ['Зарплата', -o.salary_total], ['Осталось шиномонтажу', o.margin, true]);
+  if (o.partners) totals.push(['Отдали партнёру', -o.partners]);
+  totals.push(['Расходники', -o.consumables], ['Зарплата', -o.salary_total], ['Прибыль с наряда', o.margin, true]);
   const sum = h('div', {class: 'rp-sum'}, totals.map(([t, v, bold]) => h('div', {class: 'rp-sumrow' + (bold ? ' b' : '')},
     h('span', {}, t), h('span', {}, rub(v)))));
   $('modalBox').classList.add('rp-wide');

@@ -140,6 +140,8 @@ class StoredSet(Base):
 
     client_id = Column(Integer, ForeignKey('clients.id'), nullable=True, index=True)
     license_plate = Column(String(50), nullable=True, index=True)
+    # Телефон с приёмки: клиента с ним в базе может ещё не быть (04.12.2026)
+    client_phone = Column(String(20), nullable=True)
 
     storage_type = Column(String(50), nullable=True)     # шины / шины с дисками
     wheel_type = Column(String(50), nullable=True)       # литые / штампованные

@@ -113,7 +113,6 @@ class CarInfo:
         else:
             self._line('Имя', self.owner.name or 'без имени')
             self._line('Телефон', format_phone(self.owner.phone) if self.owner.phone else '—')
-            self._line('Водительское', self.owner.driver_license or '—')
 
         self._section('На хранении')
         sets = self.db.query(TireStorage).filter(

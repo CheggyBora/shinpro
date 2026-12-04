@@ -186,6 +186,7 @@ def seed_paint_options():
 
         with Session(engine) as session:
             added = PaintService(session).ensure_defaults()
+            PaintService(session).free_cosmetic()
             if added:
                 print(f'Калькулятор покраски: заведено дополнений {added}')
     except Exception as e:

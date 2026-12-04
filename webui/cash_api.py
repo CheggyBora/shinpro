@@ -9,6 +9,7 @@ from models import Employee, Shift
 from models.cash import CashOrder, KIND_IN, KIND_OUT, KIND_TITLES, METHOD_CASH, METHOD_NONCASH
 from utils import as_naive
 from webui.api import ApiError, _db
+from webui.settings_api import money, money_pin_on
 
 # Главное окно может поставить сюда «касса поменялась» (как в booking_api)
 on_changed = None
@@ -150,7 +151,8 @@ def order_form(kind):
         db.close()
 
 
-def create_order(kind, category, amount, method, note=None, employee_id=None):
+def create_order(kind, category, amount, method, note=None, employee_id=None, own=False, keep=False):
+    """own — статью вписали сами, в списке её нет (04.12.2026); keep — оставить её в списке."""
     from services.cash_service import CashService, CashError
     kind = _kind(kind)
     db = _db()
@@ -160,9 +162,18 @@ def create_order(kind, category, amount, method, note=None, employee_id=None):
             who = _int(employee_id, 'Сотрудник')
             if who not in {pid for pid, _ in _on_shift(db)}:
                 raise ApiError('Этого сотрудника нет на смене')
+        service = CashService(db)
+        if own:
+            category = ' '.join(str(category or '').split())[:60]
+            if not category:
+                raise ApiError('Впишите название статьи')
+            # Вписали то, что в списке уже есть, — это та же статья
+            category = next((c for c in service.categories(kind) if c.lower() == category.lower()), category)
         try:
-            row = CashService(db).create(kind, category, '' if amount is None else amount,
-                                         method or METHOD_CASH, note=note, employee_id=who)
+            row = service.create(kind, category, '' if amount is None else amount,
+                                 method or METHOD_CASH, note=note, employee_id=who, check_category=not own)
+            if own and keep:
+                service.set_categories(kind, service.categories(kind) + [category])
         except CashError as e:
             db.rollback()
             raise ApiError(str(e))
@@ -308,6 +319,7 @@ def job_card(task_id):
     """Карточка работы: статус, цены, что можно сделать дальше."""
     from services import partner_service as ps
     from services.calendar_service import CalendarService
+    from services.salary_service import ids_of
     db = _db()
     try:
         task = _task(db, task_id)
@@ -328,12 +340,23 @@ def job_card(task_id):
             paid = f'Оплачено: {ps.PAY_TITLES.get(task.pay_method, "")}' + (
                 f' · {task.pay_note}' if task.pay_note else '')
         return {'id': task.id, 'title': f'{ps.number_of(task)} · {task.title}', 'num': ps.number_of(task),
-                'status_title': ps.STATUS_TITLES.get(status, ''), 'tone': _tone(status),
+                'status': status, 'status_title': ps.STATUS_TITLES.get(status, ''), 'tone': _tone(status),
                 'info': (f'{ps.KIND_TITLES.get(task.partner_kind, "")} · партнёр: {party.name if party else "—"}'
                          f' · наряд №{task.order_id or "—"}'),
                 'our': f'{task.our_price or 0:g}', 'theirs': _g(task.partner_price),
                 'margin': f'маржа {_partner_money(_margin(task))}',
-                'prices': status not in (ps.ST_PAID, ps.ST_REFUSED), 'paid': paid, 'actions': actions}
+                'prices': status not in (ps.ST_PAID, ps.ST_REFUSED), 'paid': paid, 'actions': actions,
+                # Кто делает и кому зарплата — правятся в карточке (04.12.2026)
+                'party': task.counterparty_uid or '', 'paint': task.partner_kind == ps.KIND_PAINT,
+                'parties': [{'uid': p.uid, 'title': p.name} for p in CalendarService(db).counterparties()
+                            if p.is_executor is not False or p.uid == task.counterparty_uid],
+                'people': [{'id': p.id, 'title': p.title, 'name': p.name or f'№{p.id}'} for p in _people(db)],
+                'salary_to': [[k, t] for k, t in ps.SALARY_TO_TITLES.items()],
+                'modes': [[k, t] for k, t in ps.MODE_TITLES.items()],
+                'salary': {'to': task.salary_to or ps.SAL_NONE, 'mode': task.salary_mode or ps.MODE_PRICE_PCT,
+                           'value': _g(task.salary_value) if task.salary_value else '',
+                           'people': list(ids_of(task.salary_people)) if task.salary_people else [],
+                           'creator': task.creator_id}}
     finally:
         db.close()
 
@@ -368,6 +391,20 @@ def job_prices(task_id, our, theirs):
             service.set_partner_price(task, theirs_text or None)
     result = _partner_run(task_id, run)
     result['message'] = 'Цены сохранены'
+    return result
+
+
+def job_rule(task_id, body):
+    """Партнёр и зарплата с этой работы — поправили в карточке (04.12.2026)."""
+    from services.partner_service import PartnerService
+    salary = body.get('salary') or {}
+    people = [_int(p, 'Сотрудник') for p in (salary.get('people') or [])]
+    creator = _int(salary.get('creator'), 'Кто оформил') if salary.get('creator') not in (None, '') else None
+    result = _partner_run(task_id, lambda db, task: PartnerService(db).set_rule(
+        task, (body.get('party') or '').strip() or None,
+        {'salary_to': salary.get('to'), 'salary_mode': salary.get('mode'),
+         'salary_value': str(salary.get('value') or '').strip() or None, 'salary_people': people}, creator))
+    result['message'] = 'Сохранено'
     return result
 
 
@@ -518,21 +555,24 @@ def create_job(body):
 
 
 ROUTES = [
+    ('GET', ('api', 'cash', 'pin'), lambda p, b, q: {'need': money_pin_on()}),
     ('GET', ('api', 'cash'), lambda p, b, q: cash(q.get('shift'))),
     ('GET', ('api', 'cash', 'form'), lambda p, b, q: order_form(q.get('kind'))),
     ('POST', ('api', 'cash', 'order'), lambda p, b, q: create_order(
-        b.get('kind'), b.get('category'), b.get('amount'), b.get('method'), b.get('note'), b.get('employee_id'))),
+        b.get('kind'), b.get('category'), b.get('amount'), b.get('method'), b.get('note'), b.get('employee_id'),
+        b.get('own') is True, b.get('keep') is True)),
     ('GET', ('api', 'cash', 'order', '{id}'), lambda p, b, q: order_info(p[3])),
     ('POST', ('api', 'cash', 'order', '{id}', 'reverse'), lambda p, b, q: reverse_order(p[3])),
     ('GET', ('api', 'cash', 'partners'), lambda p, b, q: partners(q.get('all') == '1')),
     ('GET', ('api', 'cash', 'partners', '{id}'), lambda p, b, q: job_card(p[3])),
     ('POST', ('api', 'cash', 'partners', '{id}', 'prices'), lambda p, b, q: job_prices(
         p[3], b.get('our'), b.get('theirs'))),
+    ('POST', ('api', 'cash', 'partners', '{id}', 'rule'), lambda p, b, q: job_rule(p[3], b)),
     ('POST', ('api', 'cash', 'partners', '{id}', 'client'), lambda p, b, q: job_client(p[3], b.get('yes'))),
     ('POST', ('api', 'cash', 'partners', '{id}', 'finish'), lambda p, b, q: job_finish(p[3])),
     ('POST', ('api', 'cash', 'partners', '{id}', 'refuse'), lambda p, b, q: job_refuse(p[3])),
     ('GET', ('api', 'cash', 'partners', 'pay'), lambda p, b, q: pay_info(_ids_from(q.get('ids')))),
-    ('POST', ('api', 'cash', 'partners', 'pay'), lambda p, b, q: pay(b.get('ids'), b.get('method'), b.get('note'))),
+    ('POST', ('api', 'cash', 'partners', 'pay'), money(lambda p, b, q: pay(b.get('ids'), b.get('method'), b.get('note')))),
     ('GET', ('api', 'cash', 'partners', 'form'), lambda p, b, q: job_form()),
     ('GET', ('api', 'cash', 'partners', 'offerings'), lambda p, b, q: offerings(q.get('party'))),
     ('POST', ('api', 'cash', 'partners', 'job'), lambda p, b, q: create_job(b)),

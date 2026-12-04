@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
 from services import workday
+from utils import as_naive
 
 class StatisticsService:
     def __init__(self, db):
@@ -62,6 +63,8 @@ class StatisticsService:
         ).order_by(WorkOrder.paid_at.desc()).all()
 
         salaries = self._salary_by_order([o.id for o in orders])
+        from services.partner_service import PartnerService
+        jobs = PartnerService(self.db).of_orders([o.id for o in orders])
 
         report = []
         for order in orders:
@@ -79,6 +82,8 @@ class StatisticsService:
             refunded = float(order.refunded_amount or 0)
             # В выручку попадает то, что осталось после возврата
             net = round(total - refunded, 2)
+            # Отдали партнёру за покраску, сварку, шины — не деньги цеха (04.12.2026)
+            partners = round(sum(t.partner_price or 0 for t in jobs.get(order.id, ())), 2)
 
             report.append({
                 'order': order,
@@ -102,7 +107,8 @@ class StatisticsService:
                 'refund_type': order.refund_type,
                 'refund_reason': order.refund_reason,
                 # Что осталось шиномонтажу после возврата, материалов и зарплаты
-                'margin': round(net - consumables - salary_total, 2),
+                'partners': partners,
+                'margin': round(net - consumables - salary_total - partners, 2),
                 'payment_method': order.payment_title,
             })
 
@@ -353,7 +359,21 @@ class StatisticsService:
                     by_payment[name] = round(by_payment.get(name, 0) + amount, 2)
 
         # Маржа — то, что остаётся шиномонтажу после материалов, зарплаты и комиссии банка
-        margin = total_revenue - total_consumables - total_salary - total_fees
+        # и того, что отдали партнёрам (04.12.2026)
+        from services.partner_service import PartnerService
+        total_partners = sum(t.partner_price or 0 for group in PartnerService(self.db).of_orders(
+            [o.id for o in orders]).values() for t in group)
+        margin = total_revenue - total_consumables - total_salary - total_fees - total_partners
+
+        # Прибыль — ещё и без аренды, воды и прочих расходных ордеров
+        from models.cash import CashOrder
+        from services.cash_service import outside
+        first, last = workday._day(date_from), workday._day(date_to)
+        shifts = set(workday.shift_ids(self.db, date_from, date_to))
+        expenses, income = outside(
+            row for row in self.db.query(CashOrder).all()
+            if (row.shift_id in shifts if row.shift_id else first <= as_naive(row.created_at).date() <= last))
+        profit = margin - sum(expenses.values()) + sum(income.values())
 
         # Формируем список услуг, отсортированный по выручке (самые прибыльные сверху)
         services_list = [
@@ -372,6 +392,7 @@ class StatisticsService:
         
         return {
             'total_fees': round(total_fees, 2),
+            'total_partners': round(total_partners, 2),
             'by_payment': [{'name': k, 'amount': v} for k, v in sorted(by_payment.items(), key=lambda x: -x[1])],
             'total_cars': total_cars,
             'total_services': total_services,
@@ -381,6 +402,9 @@ class StatisticsService:
             'total_refunds': round(total_refunds, 2),
             'warranty_count': len(warranty_orders),
             'margin': round(margin, 2),
+            'expenses': expenses,
+            'income': income,
+            'profit': round(profit, 2),
             'average_check': round(average_check, 2),
             'services': services_list
         }

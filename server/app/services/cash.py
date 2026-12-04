@@ -319,13 +319,35 @@ def orders_for(db, shop_ids, start, end, titles, period=None):
     return answer
 
 
+# Не расход и не доход: деньги переложили, отдали чужое или это уже вычтено
+# по нарядам. То же — в цеху, services/cash_service.py
+NOT_EXPENSE = ('зарплат', 'аванс', 'расходник', 'партн', 'возврат', 'инкасс', 'размен', 'депозит')
+NOT_INCOME = ('внесен', 'размен', 'пополнение', 'депозит', 'инкасс')
+
+
+def outside(db, shop_ids, period):
+    """Прочие расходы (аренда, вода…) и доходы по статьям — для прибыли."""
+    result = {KIND_OUT: {}, 'in': {}}
+    for row in db.query(CashOrder).filter(
+            CashOrder.shop_id.in_(shop_ids),
+            period.where(CashOrder.shop_id, CashOrder.shift_local_id, CashOrder.created_at)):
+        name = row.category or 'Прочее'
+        if name.lower().startswith(NOT_EXPENSE if row.kind == KIND_OUT else NOT_INCOME):
+            continue
+        bucket = result[KIND_OUT if row.kind == KIND_OUT else 'in']
+        bucket[name] = bucket.get(name, 0.0) + (row.amount or 0.0) * (-1 if row.reverses_uid else 1)
+    return tuple({name: round(value, 2) for name, value in sorted(result[kind].items(), key=lambda pair: -pair[1])
+                  if abs(value) >= 0.005} for kind in (KIND_OUT, 'in'))
+
+
 def totals_for(orders):
     """
-    Итоги по статьям: расход и приход наличными отдельно, безнал одной
-    цифрой. Отмена идёт с минусом, и пара «ордер + отмена» даёт ноль.
+    Итоги по статьям: расход и приход наличными отдельно, расход безналом
+    одной цифрой, приход безналом (пополнение депозита по счёту) — по
+    статьям. Отмена идёт с минусом, и пара «ордер + отмена» даёт ноль.
     Статьи, которые обнулились, не показываем.
     """
-    out, came = {}, {}
+    out, came, noncash_in = {}, {}, {}
     noncash_out = 0.0
     for row in orders:
         value = -row['amount'] if row['reverses_uid'] else row['amount']
@@ -333,6 +355,8 @@ def totals_for(orders):
         if row['method'] == METHOD_NONCASH:
             if row['kind'] == KIND_OUT:
                 noncash_out += value
+            else:
+                noncash_in[name] = noncash_in.get(name, 0.0) + value
             continue
         bucket = out if row['kind'] == KIND_OUT else came
         bucket[name] = bucket.get(name, 0.0) + value
@@ -342,7 +366,7 @@ def totals_for(orders):
                 sorted(bucket.items(), key=lambda pair: -pair[1])
                 if abs(value) >= 0.005}
 
-    return {'out': tidy(out), 'in': tidy(came),
+    return {'out': tidy(out), 'in': tidy(came), 'noncash_in': tidy(noncash_in),
             'noncash_out': round(noncash_out, 2)}
 
 

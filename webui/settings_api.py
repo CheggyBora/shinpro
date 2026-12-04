@@ -82,6 +82,38 @@ def login(pin):
         db.close()
 
 
+# Депозиты и оплата партнёрам — под ПИНом администратора (владелец 04.12.2026),
+# приходные и расходные ордера — без него. Выключается в «Смена и касса»
+NEED_ADMIN = 'Нужен ПИН администратора'
+
+
+def money_pin_on():
+    from services.settings_service import SettingsService
+    db = _db()
+    try:
+        return SettingsService(db).get('cash_pin', '1') == '1'
+    finally:
+        db.close()
+
+
+def money(handler):
+    """Действие с деньгами: без ПИНа администратора не выполняется."""
+    def guarded(p, b, q):
+        if money_pin_on():
+            from services import AuthService
+            pin = str((b or {}).get('pin') or '').strip()
+            if not pin:
+                raise ApiError(NEED_ADMIN)
+            db = _db()
+            try:
+                if not AuthService(db).verify_pin(pin):
+                    raise ApiError('Неверный ПИН-код')
+            finally:
+                db.close()
+        return handler(p, b, q)
+    return guarded
+
+
 def logout(key):
     with _keys_lock:
         if key in _keys:
@@ -190,7 +222,7 @@ GROUPS = [
         ('classes', 'Классы машин', 'Названия классов для шиномонтажа и мойки — раздельные или общие'),
         ('people', 'Сотрудники', 'Кто работает: категория, ставка, ПИН и права в телефоне'),
         ('masters', 'Мастера и зарплата', 'Кто делит наряд, от чего считается, категории'),
-        ('clients', 'Клиенты и календарь', 'Группы клиентов, разделы задач'),
+        ('clients', 'Клиенты и календарь', 'Группы клиентов, накопительная скидка, разделы задач'),
         ('print', 'Печать и отчёты', 'Наклейки, чек на термопринтере, папка для отчётов'),
         ('sync', 'Связь с сервером', 'Подключение по коду, дашборд и сайт записи'),
         ('telegram', 'Telegram', 'Бот, кому какие сообщения'),
@@ -239,6 +271,7 @@ BLOCKS = [
     ('what', 'phone', 'Наряды с телефона', 'телефон сотрудник создаёт наряд частые услуги кнопки на телефоне', None),
     ('shift', 'autoclose', 'Автоматическое закрытие смены', 'закрывать забытую смену время сводка telegram', None),
     ('shift', 'discount', 'Скидка в наряде', 'максимальная скидка ограничение процент от до предел наряд', None),
+    ('shift', 'money', 'Деньги под паролем', 'пин пароль администратор касса депозит оплата партнёру', None),
     ('shift', 'cash', 'Статьи кассовых ордеров', 'статьи прихода расхода касса ордер зарплата наличные', None),
     ('payments', 'list', 'Способы оплаты',
      'способ оплаты наличные карта сбп перевод терминал безнал счёт комиссия банк эквайринг номер операции', None),
@@ -253,6 +286,7 @@ BLOCKS = [
      'выручка минус расходники администратор процент мастера мойщики', None),
     ('masters', 'roles', 'Категории сотрудников', 'категория не начислять услуги администратор один на смене', None),
     ('clients', 'groups', 'Группы клиентов', 'группа код как говорить допы', None),
+    ('clients', 'discount', 'Скидка клиента', 'накопительная скидка автоскидка процент клиенту постоянный лояльность бонус сумма оплатил растёт', None),
     ('clients', 'sections', 'Разделы задач', 'календарь раздел задач переименовать скрыть цвет рабочая хранение шины покраска', None),
     ('print', 'print', 'Печать', 'наклейки комплекты шин размер термопринтер чек ширина ленты', None),
     ('print', 'folder', 'Папка для сохранения отчётов', 'папка отчёты выгрузка', None),
@@ -344,7 +378,7 @@ SEASONS = [('season_autumn_at', 'tire_storage', 'Осенью напомнить
            ('season_spring_at', 'tire_storage', 'Весной напомнить (дд.мм)')]
 FLAGS = [('booking_enabled', 'tire_queue'), ('season_reminders_enabled', 'tire_storage'),
          ('storage_photo_enabled', 'tire_storage'), ('storage_photo_client', 'tire_storage'),
-         ('shift_autoclose_enabled', 'shift'), ('shift_report_to_telegram', 'shift'),
+         ('shift_autoclose_enabled', 'shift'), ('shift_report_to_telegram', 'shift'), ('cash_pin', 'shift'),
          ('label_printing_enabled', 'print'), ('thermal_receipt_enabled', 'print'),
          ('sync_enabled', 'sync')]
 TEXTS = [('shift_autoclose_time', 'shift', 'Время закрытия'), ('label_size', 'print', 'Размер наклейки, мм'),
@@ -372,6 +406,7 @@ def _form(db):
     form['storage_photo_client'] = settings.get('storage_photo_client', '0') == '1'
     form['shift_autoclose_enabled'] = settings.get('shift_autoclose_enabled', '1') == '1'
     form['shift_report_to_telegram'] = settings.get('shift_report_to_telegram', '1') == '1'
+    form['cash_pin'] = settings.get('cash_pin', '1') == '1'
     form['label_printing_enabled'] = settings.get('label_printing_enabled', '0') == '1'
     form['thermal_receipt_enabled'] = settings.get('thermal_receipt_enabled', '0') == '1'
     form['shift_autoclose_time'] = settings.get('shift_autoclose_time', '09:05')
@@ -720,6 +755,7 @@ def _masters(db):
             'bases': [{'direction': d, 'title': t, 'value': directions.salary_base(db, d)}
                       for d, t in (('tire', 'Шиномонтаж'), ('wash', 'Мойка')) if d in on],
             'admin_base': directions.admin_salary_base(db),
+            'admin_paint': directions.admin_paint_on(db), 'admin_partner': directions.admin_partner_on(db),
             'shop': {'pay': directions.shop_pay_on(db), 'admin': directions.admin_shop_on(db),
                      'base': directions.shop_salary_base(db)} if shop else None,
             'admin_hint': hint}
@@ -897,7 +933,7 @@ def state(key):
     from services.label_service import LABEL_SIZES
     from services.export_service import get_default_exports_dir
     from services.company_service import COMPANY_FIELDS
-    from services import discount_limits
+    from services import client_discount, discount_limits
     from models.cash import KIND_IN, KIND_OUT
 
     def work(db):
@@ -929,6 +965,7 @@ def state(key):
             'masters': _masters(db), 'roles': _roles(db),
             'cash': {'out': cash.categories(KIND_OUT), 'in': cash.categories(KIND_IN)},
             'discount': discount_limits.limits(db),
+            'client_discount': client_discount.rules(db),
             'payments': [pay_methods.out(m) for m in pay_methods.all_methods(db)],
             'pay_kinds': [[k, t] for k, t in pay_methods.KINDS.items()],
             'groups_list': _groups(db),
@@ -985,6 +1022,10 @@ def set_switch(key, name, value):
             directions.set_shop_pay_on(db, on)
         elif name == 'admin_shop':
             directions.set_admin_shop_on(db, on)
+        elif name == 'admin_paint':
+            directions.set_admin_paint_on(db, on)
+        elif name == 'admin_partner':
+            directions.set_admin_partner_on(db, on)
         elif name == 'wheels':
             WheelSettings(db).set_enabled(on)
         elif name in flags:
@@ -1026,6 +1067,19 @@ def discount_limit(key, name, value):
     if name not in ('min', 'max'):
         raise ApiError('Такой настройки нет')
     return _run(key, lambda db: {'ok': True, 'value': str(discount_limits.save(db, name, value))})
+
+
+def client_discount_rule(key, name, value):
+    """«Скидка клиента»: начальная и накопительная (04.12.2026)."""
+    from services import client_discount
+
+    def work(db):
+        if name == 'on':
+            client_discount.set_on(db, value is True or str(value).lower() in ('1', 'true'))
+        else:
+            client_discount.save(db, name, value)
+        return {'ok': True}
+    return _run(key, work)
 
 
 WORK_HOURS = ('tire_work_opens_at', 'tire_work_closes_at', 'wash_work_opens_at', 'wash_work_closes_at')
@@ -2239,6 +2293,7 @@ ROUTES = [
     # Приём машин
     ('POST', S + ('queue', 'mode'), lambda p, b, q: queue_mode(b.get('key'), b.get('mode'))),
     ('POST', S + ('booking', 'season'), lambda p, b, q: booking_season(b.get('key'), b.get('on'))),
+    ('POST', S + ('client-discount',), lambda p, b, q: client_discount_rule(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('discount',), lambda p, b, q: discount_limit(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('work', 'hours'), lambda p, b, q: work_hours(b.get('key'), b.get('name'), b.get('value'))),
     ('POST', S + ('queue', 'day'), lambda p, b, q: queue_day(b.get('key'), b.get('name'), b.get('value'))),

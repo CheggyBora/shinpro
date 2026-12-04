@@ -115,6 +115,23 @@ check('9 колёс — ошибка текстом', code == 400 and 'от 1 д
 code, res = call('GET', '/api/paint/quote?d=abc&w=4')
 check('размер буквами — «числом»', code == 400 and 'числом' in res['error'], str(res))
 
+print('\n=== Своя цена: косметический ремонт (04.12.2026) ===')
+COSM = next(o for o in form['options'] if o['name'].startswith('Косметический'))
+check('у косметики — своя цена', COSM['free'] and COSM['how'] == 'своя цена', str(COSM))
+code, q = quote(17, 4, [COSM['id']])
+check('не вписали — счёт просит цену', q['total'] == '14 000 ₽' and q['lines'][1]['total'] == 'впишите цену'
+      and q['need'].startswith('Впишите цену: Косметический'), str(q))
+code, q = call('GET', f"/api/paint/quote?d=17&w=4&o={COSM['id']},{DIAMOND}&p=" + urllib.parse.quote(f"{COSM['id']}:2 500;{DIAMOND}:1"))
+check('вписали 2 500 — в счёте столько и есть, на колёса не умножается, твёрдая цена не меняется',
+      q['total'] == '26 500 ₽' and not q['need'] and {'title': COSM['name'], 'total': '2 500 ₽'} in q['lines'], str(q))
+code, res = call('POST', '/api/paint/order', {'plate': 'А111АА77', 'diameter': 18, 'wheels': 4, 'options': [COSM['id']],
+                                              'ready': '2026-12-04'})
+check('без цены не оформить', code == 400 and 'Впишите цену' in res['error'], str(res))
+code, res = call('POST', f"/api/paint/options/{COSM['id']}", {'free': False, 'per_wheel': True})
+check('можно вернуть твёрдую', code == 200 and 'за колесо' in res['message'] and quote(17, 4, [COSM['id']])[1]['total'] == '20 000 ₽', str(res))
+code, res = call('POST', f"/api/paint/options/{COSM['id']}", {'free': True})
+check('и снова свою', 'своя цена' in res['message'], str(res))
+
 print('\n=== Машина ===')
 code, res = call('GET', '/api/paint/plates?q=' + urllib.parse.quote('а111'))
 check('подсказка номера', code == 200 and 'А111АА77' in res['plates'], str(res))
@@ -134,11 +151,12 @@ check('без номера — «Впишите номер машины»', code
 code, res = call('POST', '/api/paint/order', dict(order, plate='А111АА77', ready='завтра'))
 check('кривая дата — ошибка текстом', code == 400 and 'не дата' in res['error'], str(res))
 code, res = call('POST', '/api/paint/order', dict(order, plate='а111аа77'))
-check('оформлено: задача и Telegram', code == 200 and res['message'].startswith('Оформлено: задача в календаре'), str(res))
+check('оформлено: наряд, задача и Telegram', code == 200 and res['message'].startswith('Оформлено: наряд №'), str(res))
+PAINTED = res['id']
 db.expire_all()
 task = db.query(CalendarTask).filter(CalendarTask.category == PAINT).one()
 check('задача «Покраска» к дате, с суммой и клиентом',
-      task.title == 'Покраска А111АА77 · R18 × 4' and task.due_date.isoformat() == '2026-12-04'
+      task.title == 'Покраска дисков R18 × 4 · А111АА77' and task.due_date.isoformat() == '2026-12-04'
       and task.amount == 4 * 3500 + 4 * 2500 and task.note == 'Алмазная проточка'
       and task.client_name == 'Анна Семёнова' and task.created_by == 'Цех', str(task.__dict__)[:300])
 sent = db.query(TelegramOutbox).filter(TelegramOutbox.kind == 'paint').one()
@@ -210,6 +228,48 @@ check('работа у партнёра: покраска, согласован�
 check('наряд завёлся сам', work.order_id == res['order_id'] and db.get(WorkOrder, work.order_id) is not None)
 code, card = call('GET', f'/api/cash/partners/{res["id"]}')
 check('карточка работы открывается в «Кассе»', code == 200 and card['status_title'] == 'Согласование с партнёром', str(card))
+
+print('\n=== Оформленные: сколько отдали партнёру (04.12.2026) ===')
+code, d = call('GET', '/api/paint/done')
+row = next((r for r in d['rows'] if r['id'] == PAINTED), None)
+check('обе покраски в списке, без цены партнёра — две', code == 200 and len(d['rows']) == 2 and d['empty'] == 2, str(d))
+check('наряд есть, цена клиенту — с калькулятора', row and row['order_id'] and row['our'] == '24 000 ₽' and not row['paid']
+      and row['party'] == '' and row['theirs'] == '', str(row))
+from services.salary_service import SalaryService
+order_row = db.get(WorkOrder, row['order_id'])
+check('наряд пробивается и без цены партнёра', SalaryService(db).unpriced_partners(order_row.id) == [])
+code, res = call('POST', f'/api/paint/done/{PAINTED}', {'price': 'много'})
+check('не число — ошибка текстом', code == 400 and 'числом' in res['error'], str(res))
+code, res = call('POST', f'/api/paint/done/{PAINTED}', {'price': '15 000'})
+check('вписали 15 000 — нам осталось 9 000', code == 200 and res['price'] == '15000' and res['margin'] == '9 000 ₽', str(res))
+code, card = call('GET', f'/api/cash/partners/{PAINTED}')
+check('карточка: партнёр не указан, зарплата — никому', card['party'] == '' and card['salary']['to'] == 'none', str(card)[:300])
+code, res = call('POST', f'/api/cash/partners/{PAINTED}/rule', {'party': painter.uid, 'salary': {'to': 'people', 'mode': 'margin_pct',
+                                                                                              'value': '10', 'people': [1]}})
+code, card = call('GET', f'/api/cash/partners/{PAINTED}')
+check('вписали партнёра и зарплату', card['party'] == painter.uid and card['salary']['people'] == [1]
+      and card['salary']['value'] == '10', str(res) + str(card)[:300])
+code, res = call('POST', f'/api/cash/partners/{PAINTED}/rule', {'party': painter.uid, 'salary': {'to': 'people', 'mode': 'margin_pct'}})
+check('без «сколько» — ошибка текстом', code == 400 and 'сколько' in res['error'], str(res))
+code, res = call('POST', f'/api/cash/partners/{PAINTED}/rule', {'party': painter.uid, 'salary': {'to': 'none'}})
+check('вернули «никому»', code == 200, str(res))
+
+print('\n=== Процент администратора с покраски — по настройке ===')
+from services import directions
+check('по умолчанию: с покраски нет, с других работ партнёров да',
+      not directions.admin_paint_on(db) and directions.admin_partner_on(db))
+from models import Employee
+boss = Employee(name='Админ', admin_percent=10.0)
+db.add(boss)
+db.commit()
+salary = SalaryService(db)
+salary.order_admins = lambda order: {'tire': boss, 'wash': None, 'shop': None}
+db.refresh(order_row)
+check('с покраски администратору не идёт', salary.distribute(order_row)[0].get(boss.id) is None)
+directions.set_admin_paint_on(db, True)
+check('включили — 10% с 24 000', (salary.distribute(order_row)[0].get(boss.id) or {}).get('amount') == 2400.0,
+      str(salary.distribute(order_row)))
+directions.set_admin_paint_on(db, False)
 
 print('\n=== Защита ключом ===')
 code, res = call('GET', '/api/paint', key='wrong')

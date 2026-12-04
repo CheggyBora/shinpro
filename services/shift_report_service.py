@@ -83,8 +83,13 @@ class ShiftReportService:
         # Строки считаем до общих округлений и пересчитываем в доли от
         # итога наряда, чтобы сумма направлений совпала с выручкой
         from services.order_service import OrderService
-        by_direction = {}
+        # Допродажи и работы у партнёров — тоже в сводке (владелец 04.12.2026)
+        from services.partner_service import PartnerService, line_kind
+        from services.deposit_service import DepositService
+        jobs = PartnerService(self.db).of_orders([o.id for o in orders])
+        by_direction, by_kind, extra = {}, {}, 0.0
         for o in orders:
+            tasks = {t.uid: t for t in jobs.get(o.id, ())}
             items = [i for i in o.items]
             lines_total = sum(OrderService.item_total(i) for i in items) or 0
             for i in items:
@@ -92,6 +97,18 @@ class ShiftReportService:
                          if lines_total else 0)
                 key = getattr(i, 'direction', None) or 'tire'
                 by_direction[key] = round(by_direction.get(key, 0) + share, 2)
+                kind = line_kind(i, tasks.get(getattr(i, 'partner_task_uid', None)))
+                by_kind[kind] = round(by_kind.get(kind, 0) + share, 2)
+                if i.service is not None and i.service.is_extra:
+                    extra += share
+        works = [t for group in jobs.values() for t in group]
+        partners = sum(t.partner_price or 0 for t in works)
+        partner_margin = sum((t.our_price or 0) - t.partner_price for t in works if t.partner_price is not None)
+
+        # Прибыль — без комиссии банка и расходных ордеров: аренда, вода, прочее
+        from services.cash_service import CashService, outside
+        expenses, income = outside(CashService(self.db).orders(shift))
+        margin = round(revenue - refunds - consumables - salary_total - partners, 2)
 
         return {
             'shift': shift,
@@ -107,58 +124,68 @@ class ShiftReportService:
             'card_by_way': by_way,
             'fees': round(fees, 2),
             'deposit': round(deposit, 2),
+            'deposits': DepositService(self.db).summary(start, as_naive(end)),
             'consumables': round(consumables, 2),
             'salary_total': salary_total,
             'by_master': by_master,
-            'margin': round(revenue - refunds - consumables - salary_total, 2),
+            'margin': margin,
+            'expenses': expenses,
+            'income': income,
+            'profit': round(margin - fees - sum(expenses.values()) + sum(income.values()), 2),
+            'by_kind': by_kind,
+            'extra': round(extra, 2),
+            'partners': round(partners, 2),
+            'partner_margin': round(partner_margin, 2),
+            'partner_unknown': sum(1 for t in works if t.partner_price is None),
+            'partner_jobs': len(works),
             'average_check': round(revenue / len(orders), 2) if orders else 0,
             'by_direction': by_direction,
         }
 
     def format_summary(self, summary):
         """Текст сводки для отправки в мессенджер."""
+        from services.cash_service import money
+
         shift = summary['shift']
         start = summary['start'].strftime('%d.%m.%Y %H:%M') if summary['start'] else '—'
         end = summary['end'].strftime('%d.%m.%Y %H:%M') if summary['end'] else '—'
 
+        # Главное — сверху: оборот и прибыль (владелец 04.12.2026)
         lines = [
             f"<b>Смена №{shift.id} закрыта</b>",
             f"{start} — {end}  ({summary['duration_hours']} ч)",
-            f"Постов: {shift.open_posts}",
             "",
-            f"Обслужено машин: <b>{summary['orders_count']}</b>",
-            f"Выручка: <b>{summary['revenue']:.0f} ₽</b>",
-            f"  наличные: {summary['cash']:.0f} ₽",
-            f"  безнал: {summary['card']:.0f} ₽",
+            f"Оборот: <b>{money(summary['net_revenue'])}</b>",
+            f"Прибыль: <b>{money(summary['profit'])}</b>",
+            "",
+            f"Машин: {summary['orders_count']} · средний чек {money(summary['average_check'])}"
+            + (f" · постов {shift.open_posts}" if shift.open_posts else ""),
+            "",
+            "<b>Как оплатили</b>",
+            f"  наличные: {money(summary['cash'])}",
+            f"  безнал: {money(summary['card'])}",
         ]
         ways = summary.get('card_by_way') or {}
         if len(ways) > 1 or (ways and list(ways) != ['Карта']):
-            lines += [f"    {name}: {amount:.0f} ₽" for name, amount in sorted(ways.items(), key=lambda x: -x[1])]
-        if summary.get('fees'):
-            lines.append(f"  комиссия банка: −{summary['fees']:.0f} ₽")
+            lines += [f"    {name}: {money(amount)}" for name, amount in sorted(ways.items(), key=lambda x: -x[1])]
         if summary.get('deposit'):
-            lines.append(f"  с депозитов заказчиков: {summary['deposit']:.0f} ₽")
-        # Возвраты — отдельной строкой и итог: так сводка сходится с «Отчётами»
+            lines.append(f"  с депозитов заказчиков: {money(summary['deposit'])}")
+        # Возвраты в обороте уже вычтены — так сводка сходится с «Отчётами»
         if summary.get('refunds'):
-            lines += [f"Возвраты: −{summary['refunds']:.0f} ₽",
-                      f"Итого: <b>{summary['net_revenue']:.0f} ₽</b>"]
-        lines += [
-            f"Средний чек: {summary['average_check']:.0f} ₽",
-        ]
-        # Мойка или магазин — выручку показываем и по направлениям
-        parts = summary.get('by_direction', {})
-        if parts.get('wash') or parts.get('shop'):
-            lines.append(f"  шиномонтаж: {parts.get('tire', 0):.0f} ₽")
-            if parts.get('wash'):
-                lines.append(f"  мойка: {parts.get('wash', 0):.0f} ₽")
-            if parts.get('shop'):
-                lines.append(f"  магазин: {parts.get('shop', 0):.0f} ₽")
-        lines += [
-            "",
-            f"Расходники: {summary['consumables']:.0f} ₽",
-            f"Зарплата: {summary['salary_total']:.0f} ₽",
-        ]
+            lines.append(f"  возвраты: −{money(summary['refunds'])}")
 
+        # Не один шиномонтаж — выручку показываем и по направлениям
+        from services.partner_service import LINE_KINDS
+        parts = summary.get('by_kind', {})
+        if any(amount for key, amount in parts.items() if key != 'tire'):
+            lines += ["", "<b>По направлениям</b>"]
+            lines += [f"  {title}: {money(parts[key])}" for key, title in LINE_KINDS if parts.get(key)]
+        if summary.get('extra'):
+            share = summary['extra'] / summary['revenue'] * 100 if summary['revenue'] else 0
+            lines += ["", f"Допродажи: <b>{money(summary['extra'])}</b> ({share:.0f}% оборота)"]
+
+        # Из чего сложилась прибыль: от оборота до неё — каждый расход строкой
+        lines += ["", "<b>Расходы</b>", f"  зарплата: {money(summary['salary_total'])}"]
         if summary['by_master']:
             # По имени, а не «мастер №1»: владелец читает сводку с
             # телефона и номеров мастеров не помнит
@@ -168,9 +195,32 @@ class ShiftReportService:
             for employee_id, amount in sorted(summary['by_master'].items()):
                 person = people.get(employee_id)
                 who = person.title if person is not None else f"мастер №{employee_id}"
-                lines.append(f"  {who}: {amount:.0f} ₽")
+                lines.append(f"    {who}: {money(amount)}")
+        lines.append(f"  расходники: {money(summary['consumables'])}")
+        if summary.get('partners'):
+            lines.append(f"  партнёрам: {money(summary['partners'])}")
+        if summary.get('fees'):
+            lines.append(f"  комиссия банка: {money(summary['fees'])}")
+        lines += [f"  {name[:1].lower() + name[1:]}: {money(amount)}" for name, amount in summary['expenses'].items()]
+        if summary['income']:
+            lines += ["", "<b>Прочие доходы</b>"]
+            lines += [f"  {name[:1].lower() + name[1:]}: {money(amount)}" for name, amount in summary['income'].items()]
 
-        lines += ["", f"Осталось шиномонтажу: <b>{summary['margin']:.0f} ₽</b>"]
+        if summary.get('partner_jobs'):
+            lines += ["", f"<b>Работы у партнёров</b>: {summary['partner_jobs']}",
+                      f"  отдали партнёрам: {money(summary['partners'])}",
+                      f"  наша маржа: {money(summary['partner_margin'])}"]
+            if summary['partner_unknown']:
+                lines.append(f"  без цены партнёра: {summary['partner_unknown']} — впишите в «Покраске» или «Партнёрах»")
+        # Депозиты заказчиков (владелец 04.12.2026): внесённое — ещё не выручка,
+        # выручкой оно становится, когда нарядом списали
+        deposits = summary.get('deposits') or {}
+        if any(deposits.values()):
+            lines += ["", "<b>Депозиты заказчиков</b>"]
+            lines += [f"  {title}: {money(deposits[key])}" for key, title in (
+                ('topup', 'внесли'), ('spent', 'списали за работу'), ('refunded', 'возвраты услуг на депозит'),
+                ('withdrawn', 'отдали заказчикам')) if deposits[key]]
+            lines.append(f"  осталось на депозитах: <b>{money(deposits['left'])}</b>")
         # Контроль (решение владельца 13.11.2026): скидки, удалённые наряды,
         # возвраты, расхождение кассы — без уведомлений, в отчёте
         try:

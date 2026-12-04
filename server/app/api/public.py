@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Appointment, Car, Client, StoredSet, PENDING
 from app.schemas import DayOut, SlotOut
-from app.services import shop_settings, notify, tenancy
+from app.services import arrivals, shop_settings, notify, tenancy
 from app.services.booking_service import (clean_diameter, BookingService, BookingError,
                                            SLOT_TAKEN, service_for, wash_classes)
 from app.utils import normalize_plate, normalize_phone, format_phone, now as shop_now
@@ -294,6 +294,8 @@ def book(payload: PublicBookingIn, request: Request,
     # страницы шлют его в адресе, и заставлять её делать для записи
     # исключение — верный способ однажды его потерять
     shop = _shop(db, payload.shop or shop)
+    # Регион не вписали, а такая машина у нас одна — это она
+    plate = arrivals.complete_plate(db, shop, plate)
     try:
         service = service_for(db, shop, payload.direction)
         # Мойке нужен класс машины, а колёса, диаметр и склад — нет

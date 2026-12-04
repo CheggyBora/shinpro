@@ -54,10 +54,11 @@ PERM_CASH = 'cash'                  # касса: ордера и остаток
 PERM_CALENDAR_EDIT = 'calendar_edit'    # задачи: ставить, править, комментировать
 PERM_PARTNERS = 'partners'              # работы у партнёров
 PERM_PARTNERS_EDIT = 'partners_edit'    # цена, статус, чат, оплата партнёру
+PERM_CASH_EDIT = 'cash_edit'            # пополнять депозиты заказчиков
 PERM_BOOKING_EDIT = 'booking_edit'      # настройки онлайн-записи
 PERM_STAFF_VIEW = 'staff_view'          # видеть, у кого какой доступ
 
-ALL_PERMISSIONS = (PERM_REVENUE, PERM_CASH, PERM_ORDERS, PERM_SALARY_ALL,
+ALL_PERMISSIONS = (PERM_REVENUE, PERM_CASH, PERM_CASH_EDIT, PERM_ORDERS, PERM_SALARY_ALL,
                    PERM_SALARY_PAY, PERM_BOOKING, PERM_BOOKING_EDIT,
                    PERM_CALENDAR, PERM_CALENDAR_EDIT, PERM_PARTNERS,
                    PERM_PARTNERS_EDIT, PERM_STOCK, PERM_STORAGE, PERM_CLIENTS,
@@ -66,14 +67,15 @@ ALL_PERMISSIONS = (PERM_REVENUE, PERM_CASH, PERM_ORDERS, PERM_SALARY_ALL,
 # Редактировать → смотреть
 EDIT_IMPLIES = {PERM_CALENDAR_EDIT: PERM_CALENDAR, PERM_PARTNERS_EDIT: PERM_PARTNERS,
                 PERM_BOOKING_EDIT: PERM_BOOKING, PERM_SALARY_PAY: PERM_SALARY_ALL,
-                PERM_STAFF: PERM_STAFF_VIEW}
+                PERM_STAFF: PERM_STAFF_VIEW, PERM_CASH_EDIT: PERM_CASH}
 
 # Разделы дашборда для экрана «Доступ»: (ключ, название, право смотреть,
 # право редактировать или None — на сайте там только смотрят, что
 # редактирование значит, и при каком выключателе точки раздел есть)
 SECTIONS = (
     ('revenue', 'Выручка и отчёты', PERM_REVENUE, None, '', None),
-    ('cash', 'Касса', PERM_CASH, None, '', None),
+    ('cash', 'Касса и депозиты', PERM_CASH, PERM_CASH_EDIT,
+     'пополнять депозиты заказчиков', None),
     ('orders', 'Наряды', PERM_ORDERS, None, '', None),
     ('salary', 'Зарплата и смены', PERM_SALARY_ALL, PERM_SALARY_PAY,
      'выдавать зарплату на карту', None),
@@ -116,6 +118,7 @@ PERMISSION_TITLES = {
     PERM_CALENDAR: 'Календарь и задачи',
     PERM_STOCK: 'Склад',
     PERM_CASH: 'Касса',
+    PERM_CASH_EDIT: 'Депозиты: пополнять',
     PERM_CALENDAR_EDIT: 'Календарь: редактировать',
     PERM_PARTNERS: 'Работы у партнёров',
     PERM_PARTNERS_EDIT: 'Партнёры: редактировать',

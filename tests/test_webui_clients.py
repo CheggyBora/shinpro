@@ -130,12 +130,11 @@ check('визиты: два оплаченных, по 2 услуги', len(card
       and all(v['count'] == 2 for v in card['visits']), str(card['visits']))
 code, res = call('GET', '/api/clients/99999')
 check('нет такого клиента', code == 400 and 'не найден' in res['error'], str(res))
-code, res = call('PATCH', f'/api/clients/{ANNA_ID}', {'name': 'Анна С.', 'phone': '89099018931',
-                                                       'license': ' 77  12 345678 '})
-check('сохранили имя, телефон, права', code == 200, str(res))
+code, res = call('PATCH', f'/api/clients/{ANNA_ID}', {'name': 'Анна С.', 'phone': '89099018931'})
+check('сохранили имя и телефон', code == 200, str(res))
 code, card = call('GET', f'/api/clients/{ANNA_ID}')
-check('права без лишних пробелов', card['name'] == 'Анна С.' and card['license'] == '77 12 345678', str(card)[:200])
-code, res = call('PATCH', f'/api/clients/{ANNA_ID}', {'name': 'Анна', 'phone': '+7 916 555-44-33', 'license': ''})
+check('имя новое, водительского нет', card['name'] == 'Анна С.' and 'license' not in card, str(card)[:200])
+code, res = call('PATCH', f'/api/clients/{ANNA_ID}', {'name': 'Анна', 'phone': '+7 916 555-44-33'})
 check('чужой телефон — отказ с именем владельца', code == 400 and 'Пётр Иванов' in res['error'], str(res))
 
 print('\n=== Группа ===')

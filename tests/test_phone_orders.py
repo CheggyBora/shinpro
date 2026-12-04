@@ -273,10 +273,36 @@ desk.turn(wait=0)
 check('любой раздел знает о машине', web_server.ping('t1')['car'] == {'id': 41, 'plate': 'А123ВВ777'}
       and phone_api.news()['car']['id'] == 41)
 desk.turn(wait=0)
-check('второй раз о ней не спрашиваем', asked == ['/sync/desk?wait=0&arrival=0', '/sync/desk?wait=0&arrival=41'], str(asked))
+check('второй раз о ней не спрашиваем', asked == ['/sync/desk?wait=0&arrival=0&payouts=1', '/sync/desk?wait=0&arrival=41&payouts=1'], str(asked))
 orders_api.arrival_dismiss(41)
 check('окно закрыли — больше не зовём', web_server.ping('t1')['car'] is None)
-phone_desk.arrivals_wanted, SyncService._call = real
+phone_desk.arrivals_wanted = real[0]
+
+print('=== Зарплата из дашборда приходит сразу ===')
+from models import SalaryPayout
+asked.clear()
+enabled, SyncService.is_enabled = SyncService.is_enabled, lambda self: True
+wanted, phone_desk.wanted = phone_desk.wanted, lambda db: False
+PAY = {'server_id': 901, 'employee_local_id': master_id, 'amount': 1500, 'method': 'card', 'comment': None}
+acked = []
+def answer(self, method, path, body=None, **k):
+    asked.append(path)
+    if path.startswith('/sync/desk'):
+        return {'commands': [], 'payouts': not acked}
+    if path == '/sync/payouts':
+        return [] if acked else [PAY]
+    if path == '/sync/deposits':
+        return {}
+    acked.append(body)
+SyncService._call = answer
+pause = desk.turn(wait=0)
+db.expire_all()
+check('с телефона никто не работает — запрос всё равно открыт', asked[0] == '/sync/desk?wait=0&payouts=1&commands=0', str(asked))
+check('выдача записана и подтверждена', pause == 0 and db.query(SalaryPayout).filter_by(server_id=901).count() == 1
+      and acked[0]['payouts'][0]['accepted'] is True, str(acked))
+desk.turn(wait=0)
+check('второй раз не выдана', db.query(SalaryPayout).filter_by(server_id=901).count() == 1 and len(acked) == 1)
+SyncService.is_enabled, phone_desk.wanted, SyncService._call = enabled, wanted, real[1]
 
 print('=== Частые услуги в настройках ===')
 key = settings_api.login('0000')['key']

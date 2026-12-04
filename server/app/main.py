@@ -183,7 +183,8 @@ if settings.CORS_ORIGINS:
 from app.api import (auth, booking, storage, history, queue, sync, public,  # noqa: E402
                      photos, live, tasks, stock, cash,
                      staff, dashboard, telegram, push, branding, platform,
-                     master, bot, partners, backup, review, storage_photos, desk)
+                     master, bot, partners, backup, review, storage_photos, desk,
+                     deposits)
 
 app.include_router(auth.router)
 app.include_router(booking.router)
@@ -216,6 +217,8 @@ app.include_router(tasks.router)
 app.include_router(stock.sync_router)
 app.include_router(stock.router)
 app.include_router(cash.router)
+app.include_router(deposits.router)
+app.include_router(deposits.sync_router)
 app.include_router(bot.router)
 app.include_router(backup.router)
 app.include_router(review.router)

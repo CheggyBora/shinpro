@@ -14,7 +14,7 @@
 идёт с минусом, и пара даёт ноль, а в списке видны оба.
 """
 from sqlalchemy import (Column, Integer, String, Float, DateTime, Text,
-                        ForeignKey, UniqueConstraint, text)
+                        ForeignKey, Index, UniqueConstraint, text as sql_text)
 
 from app.database import Base
 from app.utils import now as shop_now
@@ -55,7 +55,7 @@ class CashOrder(Base):
     shift_local_id = Column(Integer, nullable=True)
 
     created_at = Column(DateTime, default=shop_now, nullable=False,
-                        server_default=text('CURRENT_TIMESTAMP'), index=True)
+                        server_default=sql_text('CURRENT_TIMESTAMP'), index=True)
 
     # Обратный ордер: uid того, который он отменяет
     reverses_uid = Column(String(40), nullable=True)
@@ -67,3 +67,31 @@ class CashOrder(Base):
 # uid уникален внутри точки: у другой точки может оказаться такой же
 UniqueConstraint(CashOrder.shop_id, CashOrder.uid,
                  name='uq_cash_orders_shop_uid')
+
+
+class DepositMove(Base):
+    """
+    Движение по депозиту заказчика — копия из цеха (решение владельца
+    04.12.2026). Пополнение из дашборда рождается здесь (sync_state =
+    PENDING), программа проводит его и присылает обратно тем же uid.
+    """
+    __tablename__ = 'deposit_moves'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    shop_id = Column(Integer, ForeignKey('shops.id'), nullable=False)
+    uid = Column(String(40), nullable=False)
+    counterparty_uid = Column(String(40), nullable=False)
+    # Номер в цеху: пусто — программа ещё не забрала
+    local_id = Column(Integer, nullable=True)
+    kind = Column(String(10), nullable=False)
+    # Со знаком: + пришло на депозит, − ушло с него
+    amount = Column(Float, nullable=False)
+    method = Column(String(10), nullable=True)
+    text = Column(Text, nullable=True)
+    author = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=shop_now, nullable=False)
+    sync_state = Column(String(20), nullable=True)
+    reject_reason = Column(String(255), nullable=True)
+
+    __table_args__ = (UniqueConstraint('shop_id', 'uid', name='uq_deposit_moves_shop_uid'),
+                      Index('ix_deposit_moves_party', 'shop_id', 'counterparty_uid'))

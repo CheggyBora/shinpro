@@ -929,13 +929,6 @@ class TireStorageTab:
             c.setFont(font_name, 14)
             c.drawString(250, y, storage.car_number)
             
-            if storage.driver_license:
-                y -= 25
-                c.setFont(font_name, 12)
-                c.drawString(50, y, f"Водительское удостоверение:")
-                c.setFont(font_name, 14)
-                c.drawString(250, y, storage.driver_license)
-            
             y -= 30
             c.line(50, y, width-50, y)
             
@@ -1051,13 +1044,6 @@ class TireStorageTab:
             c.drawString(50, y, f"Номер автомобиля:")
             c.setFont(font_name, 14)
             c.drawString(250, y, storage.car_number)
-            
-            if storage.driver_license:
-                y -= 25
-                c.setFont(font_name, 12)
-                c.drawString(50, y, f"Водительское удостоверение:")
-                c.setFont(font_name, 14)
-                c.drawString(250, y, storage.driver_license)
             
             y -= 30
             c.line(50, y, width-50, y)

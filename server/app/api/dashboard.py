@@ -116,7 +116,89 @@ def summary(day_from: Optional[date] = Query(None, alias='from'),
             staff: StaffUser = Depends(require(PERM_REVENUE)),
             db: Session = Depends(get_db)):
     day_from, day_to = _period(day_from, day_to)
-    return _service(db, staff, shop, direction).summary(day_from, day_to)
+    result = _service(db, staff, shop, direction).summary(day_from, day_to)
+    _hide_categories(staff, result)
+    return result
+
+
+def _hide_categories(staff, result):
+    """Без права на кассу статьи не видны — только общая сумма, чтобы прибыль сходилась."""
+    from app.models import PERM_CASH
+    if staff.can(PERM_CASH):
+        return
+    for key, title in (('expenses', 'Прочие расходы'), ('income', 'Прочие доходы')):
+        total = round(sum(result[key].values()), 2)
+        result[key] = {title: total} if total else {}
+
+
+@router.get('/analytics', summary='Аналитика по направлениям')
+def analytics(day_from: Optional[date] = Query(None, alias='from'),
+              day_to: Optional[date] = Query(None, alias='to'),
+              shop: Optional[str] = None,
+              staff: StaffUser = Depends(require(PERM_REVENUE)),
+              db: Session = Depends(get_db)):
+    """Шиномонтаж, мойка, покраска, партнёры, хранение, магазин — отдельно (04.12.2026)."""
+    day_from, day_to = _period(day_from, day_to)
+    service = _analytics(db, staff, shop)
+    result = service.analytics(day_from, day_to)
+    _hide_categories(staff, result['total'])
+    from app.models import PERM_CASH
+    if staff.can(PERM_CASH):
+        # Приходные и расходные ордера по статьям — там же
+        from app.services import cash as cash_service
+        orders = _cash_orders(db, service, day_from, day_to)
+        result['cash'] = cash_service.totals_for(orders)
+        result['deposits'] = service.deposits(orders, day_from, day_to)
+    return result
+
+
+def _cash_orders(db, service, day_from, day_to):
+    from app.services import cash as cash_service
+    from app.services.dashboard_service import day_bounds
+    titles = service._shop_titles()
+    ids = service.shop_ids if service.shop_ids is not None else list(titles)
+    start, end = day_bounds(day_from, day_to)
+    return cash_service.orders_for(db, ids, start, end, titles, period=service._period(day_from, day_to))
+
+
+def _analytics(db, staff, shop):
+    from app.services.analytics import Analytics
+    base = _service(db, staff, shop)
+    return Analytics(db, base.account_id, base.shop_ids)
+
+
+@router.get('/export', summary='Скачать отчёт в Excel')
+def export(day_from: Optional[date] = Query(None, alias='from'),
+           day_to: Optional[date] = Query(None, alias='to'),
+           shop: Optional[str] = None,
+           what: str = Query('all', description='all — всё доступное, cash — только ордера'),
+           staff: StaffUser = Depends(current_staff),
+           db: Session = Depends(get_db)):
+    """Листы — по правам сотрудника: чего не видит на экране, того нет и в файле."""
+    from fastapi.responses import Response
+
+    from app.models import PERM_CASH
+    from app.services import xlsx
+    from app.services.analytics import cash_sheet
+
+    day_from, day_to = _period(day_from, day_to)
+    service = _analytics(db, staff, shop)
+    sheets = []
+    if what != 'cash':
+        if staff.can(PERM_REVENUE):
+            sheets += service.money_sheets(day_from, day_to, lambda total: _hide_categories(staff, total))
+        if staff.can(PERM_ORDERS):
+            sheets.append(service.orders_sheet(day_from, day_to))
+        if staff.can(PERM_SALARY_ALL):
+            sheets.append(service.masters_sheet(day_from, day_to))
+    if staff.can(PERM_CASH):
+        sheets.append(cash_sheet(_cash_orders(db, service, day_from, day_to)))
+    if not sheets:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail='Нет доступа к этому разделу')
+    name = f'{"kassa" if what == "cash" else "otchet"}_{day_from:%Y-%m-%d}_{day_to:%Y-%m-%d}.xlsx'
+    return Response(xlsx.book(sheets),
+                    media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})
 
 
 @router.get('/sales', summary='Продажи: основное и допродажи')

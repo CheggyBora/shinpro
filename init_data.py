@@ -14,6 +14,11 @@ def initialize_data():
     from services.settings_service import SettingsService
     SettingsService(db).ensure_defaults()
     migrate_posts_mode(db)
+    try:
+        tidy_plates(db)
+    except Exception as e:
+        db.rollback()
+        print(f"Номера машин не приведены к одному виду: {e}")
 
     # Хранение — не в календаре (решение владельца 13.11.2026): открытые
     # задачи «Отвезти на склад» / «Привезти со склада» — в списки вкладки
@@ -349,3 +354,54 @@ def migrate_posts_mode(db):
         if closes:
             settings.set(f'{work}_closes_at', closes)
     settings.set(marker, '1')
+
+
+def tidy_plates(db):
+    """
+    Сохранённые номера — к одному виду (владелец 04.12.2026). Раньше номер
+    ложился как набрали: через тире, английскими, с «077». Такая машина не
+    находилась, заводилась вторая, и история рвалась пополам. Двойники
+    сливаются: наряды и записи — к одной машине, пустые поля — из второй.
+    """
+    from sqlalchemy import delete, update
+    from logger import log
+    from models import Appointment, CalendarTask, Car, TireStorage, WorkOrder
+    from utils import normalize_plate
+
+    cars = db.query(Car).order_by(Car.id).all()
+    if any(normalize_plate(car.license_plate) not in ('', car.license_plate) for car in cars):
+        keep = {car.license_plate: car for car in cars if normalize_plate(car.license_plate) == car.license_plate}
+        renamed, merged = [], []
+        for car in cars:
+            plate = normalize_plate(car.license_plate)
+            if not plate or plate == car.license_plate:
+                continue
+            main = keep.get(plate)
+            if main is None:
+                keep[plate] = car
+                renamed.append((car, plate))
+                continue
+            for field in ('client_id', 'vehicle_type', 'wheel_diameter', 'wheels_assembled', 'wash_class',
+                          'tire_sizes', 'brand', 'model'):
+                if getattr(main, field) is None:
+                    setattr(main, field, getattr(car, field))
+            merged.append((car.id, main.id))
+        for car, plate in renamed:
+            car.license_plate = plate
+        db.flush()
+        for old, new in merged:
+            for model in (WorkOrder, Appointment):
+                db.execute(update(model).where(model.car_id == old).values(car_id=new)
+                           .execution_options(synchronize_session=False))
+            db.execute(delete(Car).where(Car.id == old).execution_options(synchronize_session=False))
+        db.commit()
+        db.expire_all()
+        log.info(f'Номера машин приведены к одному виду: {len(renamed)}, двойников слито: {len(merged)}')
+
+    for model, column in ((Appointment, Appointment.license_plate), (CalendarTask, CalendarTask.license_plate),
+                          (TireStorage, TireStorage.car_number)):
+        for (old,) in db.query(column).filter(column.isnot(None)).distinct().all():
+            new = normalize_plate(old)
+            if new and new != old:
+                db.query(model).filter(column == old).update({column: new}, synchronize_session=False)
+    db.commit()

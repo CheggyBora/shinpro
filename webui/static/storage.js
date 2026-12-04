@@ -82,7 +82,7 @@ async function loadForm(orderId) {
 }
 
 function clearForm() {
-  for (const id of ['fPlate', 'fLicense', 'fName', 'fPhone', 'fSize1', 'fBrand1', 'fSize2', 'fBrand2',
+  for (const id of ['fPlate', 'fName', 'fPhone', 'fSize1', 'fBrand1', 'fSize2', 'fBrand2',
     'fDamage', 'fWear', 'fComments']) $(id).value = '';
   $('fQty1').value = '4';
   $('fQty2').value = '2';
@@ -150,10 +150,10 @@ function setSizes(list) {
 // --- Вписали номер — подставить, что о машине известно (02.12.2026) -----------------
 // Подставляем только в поля, которые человек сам не трогал; сменил номер —
 // подставленное для прошлой машины меняется на новое
-const AUTO = {name: 'fName', phone: 'fPhone', license: 'fLicense', vehicle: 'fVehicle',
+const AUTO = {name: 'fName', phone: 'fPhone', vehicle: 'fVehicle',
   storage_type: 'fType', wheel_type: 'fWheel'};
 const SIZE_FIELDS = ['fStaggered', 'fSize1', 'fQty1', 'fBrand1', 'fSize2', 'fQty2', 'fBrand2'];
-for (const id of ['fLicense', 'fName', 'fPhone', 'fVehicle', 'fType', 'fWheel', ...SIZE_FIELDS]) {
+for (const id of ['fName', 'fPhone', 'fVehicle', 'fType', 'fWheel', ...SIZE_FIELDS]) {
   $(id).addEventListener('input', () => sg.touched.add(id));
   $(id).addEventListener('change', () => sg.touched.add(id));
 }
@@ -221,10 +221,9 @@ let plateTimer = null;
 $('fPlate').addEventListener('input', () => { clearTimeout(plateTimer); plateTimer = setTimeout(() => lookupPlate(false), 450); });
 $('fPlate').addEventListener('change', () => { clearTimeout(plateTimer); lookupPlate(true); });
 
-// Из наряда: номер, клиент, телефон, водительское, транспорт, диаметр (как старый экран)
+// Из наряда: номер, клиент, телефон, транспорт, диаметр (как старый экран)
 function prefill(p) {
   $('fPlate').value = p.plate || '';
-  $('fLicense').value = p.license || '';
   $('fName').value = p.name || '';
   $('fPhone').value = p.phone || '';
   $('fVehicle').value = p.vehicle || sg.vehicle;
@@ -260,7 +259,7 @@ $('fType').addEventListener('change', drawWheel);
 for (const id of ['fSize1', 'fSize2']) $(id).addEventListener('input', drawPrice);
 
 function formBody() {
-  return {plate: $('fPlate').value, license: $('fLicense').value, name: $('fName').value, phone: $('fPhone').value,
+  return {plate: $('fPlate').value, name: $('fName').value, phone: $('fPhone').value,
     vehicle: $('fVehicle').value, storage_type: $('fType').value, wheel_type: $('fWheel').value,
     sizes: sizesBody(), damage: $('fDamage').value, wear: $('fWear').value,
     comments: $('fComments').value, warehouse_day: $('fWarehouse').value, client_id: sg.clientId};

@@ -26,6 +26,10 @@ class PaintOption(Base):
     # суппортов — за машину целиком, и складывать их одинаково нельзя
     per_wheel = Column(Boolean, default=True, nullable=False)
 
+    # Своя цена (04.12.2026): вписывают в калькуляторе, сумма — за всю работу.
+    # Косметический ремонт у каждого диска свой, твёрдой цены у него нет
+    free_price = Column(Boolean, default=False, nullable=False, server_default='0')
+
     # Короткое пояснение под названием: зачем это нужно клиенту.
     # Приёмщик по телефону объясняет одно и то же по десять раз
     note = Column(String(300), nullable=True)

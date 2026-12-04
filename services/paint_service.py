@@ -41,6 +41,9 @@ DEFAULT_OPTIONS = [
     ('Нанесение логотипа', 700, True, 'Логотип марки или свой рисунок'),
 ]
 
+# Их цену вписывают в калькуляторе (просьба владельца 04.12.2026)
+FREE_WORD = 'косметич'
+
 # Колёс в заказе по умолчанию
 DEFAULT_WHEELS = 4
 
@@ -109,10 +112,22 @@ class PaintService:
                 DEFAULT_OPTIONS, start=1):
             self.db.add(PaintOption(name=name, price=float(price),
                                     per_wheel=per_wheel, note=note,
+                                    free_price=FREE_WORD in name.lower(),
                                     position=position * 10, is_active=True))
 
         self.db.commit()
         return len(DEFAULT_OPTIONS)
+
+    def free_cosmetic(self):
+        """Один раз: у косметического ремонта, заведённого раньше, — своя цена."""
+        key = 'paint_free_cosmetic'
+        if self.db.query(Settings).filter(Settings.key == key).first():
+            return
+        for row in self.options(only_active=False):
+            if FREE_WORD in row.name.lower():
+                row.free_price = True
+        self.db.add(Settings(key=key, value='1'))
+        self.db.commit()
 
     def options(self, only_active=True):
         query = self.db.query(PaintOption)
@@ -131,7 +146,7 @@ class PaintService:
             return None
 
         for name in ('name', 'price', 'per_wheel', 'note', 'is_active',
-                     'position'):
+                     'position', 'free_price'):
             if name in fields:
                 setattr(row, name, fields[name])
 
@@ -155,9 +170,12 @@ class PaintService:
     # Счёт
     # ------------------------------------------------------------------
 
-    def quote(self, diameter, wheels=DEFAULT_WHEELS, option_ids=()):
+    def quote(self, diameter, wheels=DEFAULT_WHEELS, option_ids=(), prices=None):
         """
         Посчитать заказ. Возвращает строки счёта и итог.
+
+        prices — {id дополнения: сумма} для тех, у кого «своя цена»: сумма за
+        всю работу, на колёса не умножается. Не вписали — no_price у строки.
 
         Строками, а не одним числом: человек должен видеть, из чего
         сложилась сумма. «Двадцать тысяч» без расшифровки звучит как
@@ -178,6 +196,13 @@ class PaintService:
 
         for row in self.options():
             if row.id not in picked:
+                continue
+
+            if row.free_price:
+                price = (prices or {}).get(row.id)
+                lines.append({'id': row.id, 'name': row.name, 'price': float(price or 0),
+                              'quantity': 1, 'total': round(float(price or 0), 2),
+                              'per_wheel': False, 'no_price': price is None})
                 continue
 
             quantity = wheels if row.per_wheel else 1
@@ -212,8 +237,9 @@ class PaintService:
             'options': [{
                 'id': row.id,
                 'name': row.name,
-                'price': float(row.price or 0),
+                'price': 0.0 if row.free_price else float(row.price or 0),
                 'per_wheel': bool(row.per_wheel),
+                'free_price': bool(row.free_price),
                 'note': row.note,
             } for row in self.options()],
         }

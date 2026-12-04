@@ -91,7 +91,16 @@ async function newOrder(kind) {
   if (!f) return;
   let category = '';
   let method = f.methods[0][0];
-  const cats = picks('cs-cats', f.categories.map((c) => [c, c]), '', (c) => { category = c; });
+  // «Своя статья» (04.12.2026): вписать любую — на один раз или оставить в списке
+  const OWN = '+own';
+  const ownName = h('input', {class: 'field', maxlength: 60, placeholder: 'Название статьи', 'aria-label': 'Название статьи'});
+  const ownKeep = h('input', {type: 'checkbox'});
+  const own = h('div', {class: 'cs-own', hidden: true}, ownName, h('label', {class: 'cs-keep'}, ownKeep, 'Оставить в списке'));
+  const cats = picks('cs-cats', [...f.categories.map((c) => [c, c]), [OWN, '+ Своя статья']], '', (c) => {
+    category = c;
+    own.hidden = c !== OWN;
+    if (c === OWN) ownName.focus();
+  });
   const amount = h('input', {class: 'field cs-amount', inputmode: 'decimal', 'aria-label': 'Сумма, ₽', placeholder: '0'});
   const ways = picks('cs-ways', f.methods, method, (m) => { method = m; });
   const note = h('input', {class: 'field', maxlength: 300, 'aria-label': f.note_label});
@@ -102,7 +111,8 @@ async function newOrder(kind) {
   const form = h('form', {class: 'form', autocomplete: 'off', onsubmit: async (e) => {
     e.preventDefault();
     save.disabled = true;
-    const res = await act(() => api('POST', '/api/cash/order', {kind, category, amount: amount.value, method,
+    const res = await act(() => api('POST', '/api/cash/order', {kind, category: category === OWN ? ownName.value : category, own: category === OWN, keep: ownKeep.checked,
+      amount: amount.value, method,
       note: note.value, employee_id: who.value || null}));
     save.disabled = false;
     if (!res) return;
@@ -111,7 +121,7 @@ async function newOrder(kind) {
     cs.shift = null;   // ордер — в открытой смене: показываем её
     loadCash();
   }},
-  h('label', {}, 'Статья'), cats,
+  h('label', {}, 'Статья'), h('div', {}, cats, own),
   h('label', {}, 'Сумма, ₽'), amount,
   h('label', {}, 'Чем'), ways,
   h('label', {}, f.note_label), note,
@@ -186,7 +196,7 @@ async function payDialog(ids, back, onPaid) {
   win('Оплатить партнёру', h('form', {class: 'cs-pay', autocomplete: 'off', onsubmit: async (e) => {
     e.preventDefault();
     save.disabled = true;
-    const res = await act(() => api('POST', '/api/cash/partners/pay', {ids: info.ids, method, note: note.value}));
+    const res = await act(() => moneyApi('POST', '/api/cash/partners/pay', {ids: info.ids, method, note: note.value}));
     save.disabled = false;
     if (!res) return;
     toast(res.message);
@@ -222,12 +232,38 @@ async function jobCard(id) {
       return null;
     }
   };
+  // Партнёр и зарплата с этой работы (04.12.2026): вписать можно и потом
+  const party = h('select', {class: 'field', 'aria-label': 'Партнёр', disabled: !t.prices}, h('option', {value: ''}, t.paint ? '— не указан —' : '— выберите —'),
+    t.parties.map((p) => h('option', {value: p.uid, selected: p.uid === t.party}, p.title)));
+  const to = h('select', {class: 'field', 'aria-label': 'Зарплата с этой работы'}, t.salary_to.map(([k, v]) => h('option', {value: k, selected: k === t.salary.to}, v)));
+  const creator = h('select', {class: 'field', 'aria-label': 'Кто оформил'}, h('option', {value: ''}, '— кто оформил —'),
+    t.people.map((p) => h('option', {value: p.id, selected: p.id === t.salary.creator}, p.title)));
+  const people = new Set(t.salary.people);
+  const who = h('div', {class: 'cs-people'}, t.people.map((p) => h('label', {class: 'cs-check'}, h('input', {type: 'checkbox', checked: people.has(p.id),
+    onchange: (e) => { if (e.target.checked) people.add(p.id); else people.delete(p.id); }}), p.name)));
+  const mode = h('select', {class: 'field', 'aria-label': 'Как начислять'}, t.modes.map(([k, v]) => h('option', {value: k, selected: k === t.salary.mode}, v)));
+  const value = h('input', {class: 'field cs-price', inputmode: 'decimal', value: t.salary.value, 'aria-label': 'Сколько', placeholder: 'сколько'});
+  const drawRule = () => {
+    creator.hidden = to.value !== 'creator';
+    who.hidden = to.value !== 'people';
+    mode.hidden = to.value === 'none';
+    value.hidden = to.value === 'none' || mode.value === 'margin_all';
+  };
+  to.addEventListener('change', drawRule);
+  mode.addEventListener('change', drawRule);
+  drawRule();
+  const rule = h('div', {class: 'form cs-rule'},
+    h('label', {}, 'Партнёр'), party,
+    h('label', {}, 'Зарплата с работы'), h('div', {class: 'row'}, to, creator, mode, value),
+    h('div', {class: 'full'}, who, h('button', {type: 'button', class: 'btn', onclick: () => run('rule', {party: party.value,
+      salary: {to: to.value, mode: mode.value, value: value.value, people: [...people], creator: creator.value || null}})}, 'Сохранить партнёра и зарплату')));
   win(`Работа ${t.num}`, [
     h('div', {class: 'cs-jhead'}, h('b', {}, t.title), h('span', {class: 'cs-status tone-' + t.tone}, t.status_title)),
     h('p', {class: 'muted cs-info'}, t.info),
     h('div', {class: 'cs-prices'},
       h('label', {}, 'Цена клиенту', our), h('label', {}, 'Цена партнёра', theirs), h('span', {class: 'muted'}, t.margin)),
     t.prices ? h('div', {}, h('button', {type: 'button', class: 'btn', onclick: () => run('prices', {our: our.value, theirs: theirs.value})}, 'Сохранить цены')) : null,
+    t.status === 'refused' ? null : rule,
     t.paid ? h('p', {class: 'cs-paid'}, t.paid) : null,
     h('div', {class: 'cs-jacts'},
       t.actions.map((a) => h('button', {type: 'button', class: 'btn' + (a.main ? ' accent' : '') + (a.do === 'refuse' ? ' danger' : ''),

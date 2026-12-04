@@ -67,7 +67,7 @@ def seed(db, ctx):
     S['valve'] = svc('Замена вентиля', price_r16=150, price_r17=150, duration_minutes=5)
     S['wash'] = svc('Мойка колёс', price_r16=400, price_r17=500, duration_minutes=10)
 
-    # Клиенты, машины, вод. удостоверение
+    # Клиенты, машины
     cs = ClientService(db)
     clients = []
     for name, phone, plates in CLIENTS:
@@ -79,7 +79,6 @@ def seed(db, ctx):
                 pass
         clients.append((c, plates))
     kuz = clients[3][0]
-    cs.update_client(kuz.id, driver_license='77 12 345678')
     cs.update_car('М808КА750', vehicle_type='suv', wheel_diameter='R18')
     db.commit()
     from models import Employee

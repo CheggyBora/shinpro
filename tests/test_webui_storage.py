@@ -5,8 +5,7 @@
   · приём: номер обязателен, цена по диаметру, дата «отвезти» понятная;
     «Оплатить» — оплаченный наряд с услугой «Хранение шин» без клиента-
     заглушки, комплект привязан к наряду, «надо отвезти на склад» и
-    сообщение складу; из наряда — форма заполнена, водительское
-    запоминается за клиентом;
+    сообщение складу; из наряда — форма заполнена;
   · документы: чек + акт приёма, акт выдачи, наклейка (выключена — отказ);
   · список: все / умный поиск / «Истекает хранение», цвета сроков, статусы;
   · выдача: акт, второй раз — отказ;
@@ -127,7 +126,7 @@ code, res = call('POST', '/api/storage/check', {'plate': 'а111аа77', 'diamete
 check('к оплате — цена размера', code == 200 and res['price'] == 6000 and res['plate'] == 'А111АА77', str(res))
 
 print('\n=== Оплатить ===')
-form = {'plate': 'а111аа77', 'license': '77 АА 123456', 'name': p['name'], 'phone': p['phone'],
+form = {'plate': 'а111аа77', 'name': p['name'], 'phone': p['phone'],
         'client_id': ANNA_ID, 'vehicle': 'suv', 'storage_type': 'Шины с дисками', 'wheel_type': 'Литые',
         'diameter': 'R18', 'brand': 'Nokian Hakka', 'damage': 'нет', 'wear': '30%', 'comments': 'в пакетах',
         'warehouse_day': tomorrow}
@@ -149,7 +148,6 @@ check('наряд оплачен картой, одна услуга «Хран�
       and wo.total_amount == 5000 and len(items) == 1 and items[0].service.name == 'Хранение шин'
       and items[0].price == 5000, f'{wo.status} {wo.payment_method} {wo.total_amount} {len(items)}')
 check('клиента-заглушки нет, клиент из наряда', wo.client_id == ANNA_ID and db.query(Client).count() == 1)
-check('водительское запомнено за клиентом', db.get(Client, ANNA_ID).driver_license == '77 АА 123456')
 check('«надо отвезти на склад» к завтра', row.warehouse_state == 'to_send'
       and row.warehouse_due.date().isoformat() == tomorrow)
 check('складу — сообщение «Отвезти на склад»', db.query(TelegramOutbox).filter(
@@ -347,7 +345,7 @@ code, res = call('POST', '/api/storage/check', {'plate': 'в222вв77', 'sizes':
 check('разноширокие R19 + R21 — цена по большему', code == 200 and res['price'] == 8000
       and res['size'] == '245/40 R19 ×2 + 275/30 R21 ×2', str(res))
 code, res = call('POST', '/api/storage/accept', {'plate': 'в222вв77', 'method': 'cash', 'name': 'Олег',
-    'phone': '+7 916 000-11-22', 'license': '77 ВВ 000111', 'storage_type': 'Шины с дисками', 'wheel_type': 'Литые',
+    'phone': '+7 916 000-11-22', 'storage_type': 'Шины с дисками', 'wheel_type': 'Литые',
     'sizes': [{'size': '2454019', 'qty': 2, 'brand': 'Michelin'}, {'size': '2753520', 'qty': 2, 'brand': 'Pirelli'}]})
 check('разноширокий принят', code == 200, str(res))
 STAG = res['id']
@@ -366,8 +364,8 @@ code, res = call('GET', '/api/storage?q=' + urllib.parse.quote('275/35'))
 check('поиск по размеру находит', code == 200 and [r['id'] for r in res['sets']] == [STAG]
       and res['sets'][0]['diameter'].startswith('245/40 R19'), str(res)[:300])
 code, d = call('GET', '/api/storage/lookup?plate=' + urllib.parse.quote('b222bb77'))
-check('номер вписали — подставляется: клиент, телефон, водительское', code == 200 and d['found']
-      and d['name'] == 'Олег' and d['phone'] == '+7 (916) 000-11-22' and d['license'] == '77 ВВ 000111', str(d))
+check('номер вписали — подставляется: клиент и телефон', code == 200 and d['found']
+      and d['name'] == 'Олег' and d['phone'] == '+7 (916) 000-11-22' and 'license' not in d, str(d))
 check('… размер обе оси со штуками, тип хранения и диски', [x['size'] for x in d['sizes']] == ['245/40 R19', '275/35 R20']
       and d['sizes'][0]['qty'] == 2 and d['storage_type'] == 'Шины с дисками' and d['wheel_type'] == 'Литые', str(d))
 check('… и прошлые комплекты: лежит сейчас', d['history'] and d['history'][0]['id'] == STAG and d['history'][0]['stored'])

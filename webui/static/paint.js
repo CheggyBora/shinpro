@@ -6,7 +6,7 @@
 'use strict';
 
 // Покраска — только в шиномонтаже: направление в шапке всегда «Шиномонтаж»
-const pt = {form: null, diameter: null, wheels: 4, picked: new Set(), quote: null, seq: 0,
+const pt = {form: null, diameter: null, wheels: 4, picked: new Set(), prices: {}, quote: null, seq: 0,
   owner: {name: '', phone: ''}, resize: null};
 
 // --- Окна: обычное и пошире; back — куда вернуться ---------------------
@@ -14,6 +14,7 @@ function win(title, body, size, back) {
   const box = $('modal').querySelector('.modal');
   box.classList.toggle('pt-mid', size === 'mid');
   box.classList.toggle('pt-wide', size === 'wide');
+  box.classList.toggle('pt-full', size === 'full');
   openModal(title, body, back);
   // Фокус на поле — да; на кнопке — нет: обводка выглядит как «выделенная»
   if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
@@ -54,22 +55,35 @@ function drawChoice() {
     return;
   }
   $('options').replaceChildren(...f.options.map((o) => {
+    const set = (on) => {
+      if (on) pt.picked.add(o.id); else pt.picked.delete(o.id);
+      row.classList.toggle('on', on);
+      recalc();
+    };
     const mark = h('input', {type: 'checkbox', checked: pt.picked.has(o.id), 'aria-label': o.name,
       onchange: (e) => {
-        if (e.target.checked) pt.picked.add(o.id); else pt.picked.delete(o.id);
-        row.classList.toggle('on', e.target.checked);
-        recalc();
+        set(e.target.checked);
+        if (own && e.target.checked) own.focus();
       }});
+    // Своя цена (04.12.2026): вписали сумму — дополнение отметилось само
+    const own = o.free ? h('input', {type: 'text', class: 'field pt-own', inputmode: 'decimal', maxlength: 9, placeholder: 'цена, ₽',
+      value: pt.prices[o.id] || '', autocomplete: 'off', 'aria-label': `Цена «${o.name}»`,
+      oninput: (e) => {
+        pt.prices[o.id] = e.target.value = e.target.value.replace(/[^0-9., ]/g, '');
+        mark.checked = !!e.target.value.trim();
+        set(mark.checked);
+      }}) : null;
     const row = h('label', {class: 'pt-opt' + (pt.picked.has(o.id) ? ' on' : '')}, mark,
       h('span', {class: 'pt-opt-text'}, h('b', {}, o.name), o.note ? h('small', {}, o.note) : null),
-      h('span', {class: 'pt-opt-price'}, o.price, h('small', {}, o.how)));
+      own || h('span', {class: 'pt-opt-price'}, o.price, h('small', {}, o.how)));
     return row;
   }));
 }
 
 async function recalc() {
   const seq = ++pt.seq;
-  const q = await act(() => api('GET', `/api/paint/quote?d=${pt.diameter}&w=${pt.wheels}&o=${[...pt.picked].join(',')}`));
+  const own = [...pt.picked].filter((id) => pt.prices[id]).map((id) => `${id}:${pt.prices[id]}`).join(';');
+  const q = await act(() => api('GET', `/api/paint/quote?d=${pt.diameter}&w=${pt.wheels}&o=${[...pt.picked].join(',')}&p=${encodeURIComponent(own)}`));
   if (!q || seq !== pt.seq) return;
   pt.quote = q;
   $('lines').replaceChildren(...q.lines.map((l) => h('div', {class: 'pt-line'}, h('span', {}, l.title), h('b', {}, l.total))));
@@ -126,6 +140,7 @@ async function pickCar(value) {
 // --- Счёт в буфер — отправить клиенту в переписку ------------------------------------
 async function copyBill() {
   if (!pt.quote) return;
+  if (pt.quote.need) { toast(pt.quote.need, true); return; }
   const text = pt.quote.text;
   let done = false;
   try { await navigator.clipboard.writeText(text); done = true; } catch (e) { /* ниже — запасной путь */ }
@@ -147,9 +162,48 @@ async function placeOrder() {
   const button = $('orderBtn');
   button.disabled = true;
   const res = await act(() => api('POST', '/api/paint/order', {plate: pt.plate.input.value, diameter: pt.diameter,
-    wheels: pt.wheels, options: [...pt.picked], ready: $('ready').value}));
+    wheels: pt.wheels, options: [...pt.picked], prices: pt.prices, ready: $('ready').value}));
   button.disabled = false;
-  if (res) toast(res.message);
+  if (res) { toast(res.message); countDone(); }
+}
+
+// --- Оформленные покраски: сколько отдали партнёру — вписать, когда узнали ----------------
+async function countDone() {
+  const d = await act(() => api('GET', '/api/paint/done'));
+  if (d) $('doneBtn').textContent = 'Оформленные' + (d.empty ? ` · без цены партнёра ${d.empty}` : '');
+  return d;
+}
+
+async function openDone() {
+  const d = await countDone();
+  if (!d) return;
+  const rows = d.rows.map((r) => {
+    const margin = h('td', {class: 'num'}, r.margin);
+    const given = priceInput(r.theirs, `Отдали партнёру за ${r.plate}`, async (v) => {
+      const res = await api('POST', `/api/paint/done/${r.id}`, {price: v});
+      margin.textContent = res.margin;
+      countDone();
+      return res;
+    });
+    given.placeholder = 'сумма';
+    given.disabled = r.locked;
+    return h('tr', {},
+      h('td', {}, h('b', {}, r.plate), h('small', {}, r.client)),
+      h('td', {class: 'pt-dname'}, r.name, h('small', {}, [r.note, r.ready ? 'готово к ' + r.ready : ''].filter(Boolean).join(' · '))),
+      h('td', {}, r.order_id ? '№' + r.order_id : '—', h('small', {}, r.paid ? 'оплачен' : 'не оплачен')),
+      h('td', {class: 'num'}, r.our),
+      h('td', {}, given),
+      margin,
+      h('td', {}, r.party || 'партнёр не указан', h('small', {}, r.status)),
+      h('td', {}, h('button', {type: 'button', class: 'btn sm', onclick: () => framePopup('/cash', `open=card-${r.id}`, openDone)}, 'Открыть')));
+  });
+  win('Оформленные покраски', [
+    h('p', {class: 'muted pt-small'}, '«Отдали партнёру» можно вписать, когда узнаете цену — сохранится само. Партнёр, оплата ему и зарплата с работы — кнопка «Открыть».'),
+    rows.length ? h('div', {class: 'pt-otable pt-done'}, h('table', {class: 'table'},
+      h('thead', {}, h('tr', {}, ['Машина', 'Что делаем', 'Наряд', 'Клиенту', 'Отдали партнёру, ₽', 'Нам осталось', 'Партнёр', ''].map((t, i) => h('th', {class: i === 3 || i === 5 ? 'num' : null}, t)))),
+      h('tbody', {}, rows))) : h('p', {class: 'muted pt-none'}, 'Пока ничего не оформляли.'),
+    h('div', {class: 'pt-mfoot'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Закрыть'))], 'full');
+  if (document.activeElement) document.activeElement.blur();
 }
 
 // --- Цены на покраску ---------------------------------------------------------------
@@ -166,6 +220,9 @@ function priceInput(value, label, save) {
   return input;
 }
 
+// Как считается дополнение: «своя цена» — сумму вписывают в калькуляторе, за всю работу
+const HOW = [['wheel', 'за колесо'], ['order', 'за заказ'], ['free', 'своя цена']];
+const howBody = (way) => way === 'free' ? {free: true} : {free: false, per_wheel: way === 'wheel'};
 async function openPrices() {
   const d = await act(() => api('GET', '/api/paint/prices'));
   if (!d) return;
@@ -175,9 +232,14 @@ async function openPrices() {
       (v) => api('POST', '/api/paint/prices/base', {diameter: s.diameter, price: v})))));
   const saveOption = (id, body) => api('POST', `/api/paint/options/${id}`, body);
   const rows = d.options.map((o) => {
-    const how = picks('pt-how', [[true, 'за колесо'], [false, 'за заказ']], o.per_wheel, async (value) => {
-      const res = await act(() => saveOption(o.id, {per_wheel: value}));
-      if (res) { o.per_wheel = value; toast(res.message); } else how.set(o.per_wheel);
+    let way = o.free ? 'free' : o.per_wheel ? 'wheel' : 'order';
+    const price = priceInput(o.price, `Цена «${o.name}»`, (v) => saveOption(o.id, {price: v}));
+    const free = h('span', {class: 'muted pt-small'}, 'в калькуляторе');
+    const showPrice = () => { price.hidden = way === 'free'; free.hidden = way !== 'free'; };
+    showPrice();
+    const how = picks('pt-how', HOW, way, async (value) => {
+      const res = await act(() => saveOption(o.id, howBody(value)));
+      if (res) { way = value; toast(res.message); showPrice(); } else how.set(way);
     }, 'Считается');
     const shown = h('input', {type: 'checkbox', checked: o.active, 'aria-label': `Показывать «${o.name}»`,
       onchange: async (e) => {
@@ -187,7 +249,7 @@ async function openPrices() {
       }});
     const tr = h('tr', {class: o.active ? null : 'pt-off'},
       h('td', {class: 'pt-oname'}, h('b', {}, o.name), o.note ? h('small', {}, o.note) : null),
-      h('td', {}, priceInput(o.price, `Цена «${o.name}»`, (v) => saveOption(o.id, {price: v}))),
+      h('td', {}, price, free),
       h('td', {}, how),
       h('td', {class: 'pt-shown'}, shown),
       h('td', {class: 'pt-del'}, h('button', {type: 'button', class: 'del', 'aria-label': `Удалить «${o.name}»`,
@@ -220,23 +282,24 @@ async function openPrices() {
 
 // «+ Дополнение» (владелец 29.11.2026): своё дополнение со своей ценой
 function addOption() {
-  let perWheel = true;
+  let way = 'wheel';
   const name = h('input', {class: 'field', maxlength: 100, placeholder: 'Например: Полировка', 'aria-label': 'Что за дополнение'});
   const price = h('input', {class: 'field', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Цена'});
   const note = h('input', {class: 'field', maxlength: 200, placeholder: 'Коротко, что это — видно в калькуляторе', 'aria-label': 'Пояснение'});
-  const how = picks('pt-how', [[true, 'за колесо'], [false, 'за заказ']], perWheel, (v) => { perWheel = v; }, 'Считается');
+  const priceLabel = h('label', {}, 'Цена, ₽');
+  const how = picks('pt-how', HOW, way, (v) => { way = v; price.hidden = priceLabel.hidden = v === 'free'; }, 'Считается');
   const save = h('button', {type: 'submit', class: 'btn accent lg'}, 'Добавить');
   win('Новое дополнение', h('form', {class: 'form', autocomplete: 'off', onsubmit: async (e) => {
     e.preventDefault();
     save.disabled = true;
-    const res = await act(() => api('POST', '/api/paint/options', {name: name.value, price: price.value, per_wheel: perWheel, note: note.value}));
+    const res = await act(() => api('POST', '/api/paint/options', Object.assign({name: name.value, price: price.value, note: note.value}, howBody(way))));
     save.disabled = false;
     if (!res) return;
     toast(res.message);
     openPrices();
   }},
   h('label', {}, 'Название'), name,
-  h('label', {}, 'Цена, ₽'), price,
+  priceLabel, price,
   h('label', {}, 'Считается'), how,
   h('label', {}, 'Пояснение'), note,
   h('div', {class: 'acts2 full', style: 'margin-top:6px'},
@@ -249,6 +312,7 @@ async function viaPartner() {
   await recalc();   // цена и название — по тому, что выбрано сейчас
   if (!pt.quote) return;
   const q = pt.quote;
+  if (q.need) { toast(q.need, true); return; }
   const f = await act(() => api('GET', '/api/paint/partner/form'));
   if (!f) return;
   if (!f.parties.length) {
@@ -373,8 +437,10 @@ function drawHeader() {
   $('orderBtn').addEventListener('click', placeOrder);
   $('partnerBtn').addEventListener('click', viaPartner);
   $('pricesBtn').addEventListener('click', openPrices);
+  $('doneBtn').addEventListener('click', openDone);
   drawHeader();
   if (!await loadForm()) return;
+  countDone();
   // Для снимков и ссылок: машина, выбор и окно сразу (#plate=…&d=…&w=…&o=1,2&open=prices|partner)
   const d = Number(PARAMS.get('d'));
   if (d && pt.form.sizes.includes(d)) { pt.diameter = d; }
@@ -388,5 +454,6 @@ function drawHeader() {
   if (open === 'prices') openPrices();
   else if (open === 'partner') viaPartner();
   else if (open === 'add') addOption();
+  else if (open === 'done') openDone();
 })();
 window.addEventListener('resize', () => { clearTimeout(pt.resize); pt.resize = setTimeout(() => drawNav('Покраска', 'tire'), 150); });

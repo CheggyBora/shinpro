@@ -82,6 +82,16 @@ def clients(query=''):
 # Карточка клиента
 # ---------------------------------------------------------------------------
 
+def _discount(db, client):
+    """Строка карточки: «Скидка 7%, до 8% — ещё 1 600 ₽ · оплачено 23 400 ₽»."""
+    from services import client_discount
+    info = client_discount.state(db, client)
+    text = client_discount.text(info)
+    if text and info['on']:
+        text += f" · оплачено {client_discount.rub(info['paid'])}"
+    return text[:1].upper() + text[1:]
+
+
 def card(client_id):
     from services import OrderService
     from services.client_group_service import ClientGroupService
@@ -118,26 +128,28 @@ def card(client_id):
             visits.append({'id': order.id, 'date': _dt(order.paid_at),
                            'plate': order.car.license_plate if order.car else '—',
                            'count': sum(i.quantity or 0 for i in orders.get_order_items(order.id)),
-                           'total': _rub(order.total_amount)})
+                           'total': _rub(order.total_amount),
+                           # Вернуть можно прямо отсюда, пока есть что (04.12.2026)
+                           'refunded': _rub(order.refunded_amount) if order.refunded_amount else None,
+                           'can_refund': round((order.total_amount or 0) - (order.refunded_amount or 0), 2) > 0})
         return {'id': client.id, 'name': client.name or '',
                 'phone': format_phone(client.phone) if client.phone else '',
-                'license': client.driver_license or '',
                 'group': group.code if group is not None else None,
                 'summary': f"Визитов: {summary['visits']}  ·  На сумму: {_rub(summary['total_spent'])}"
                            f"  ·  Последний визит: {last}",
+                'discount': _discount(db, client),
                 'cars': cars, 'recommendations': recommendations, 'visits': visits,
                 'types': vehicle_classes.options(db), 'diameters': DIAMETERS}
     finally:
         db.close()
 
 
-def save_client(client_id, name, phone, driver_license):
+def save_client(client_id, name, phone):
     db = _db()
     try:
         _client(db, client_id)
         try:
-            ClientService(db).update_client(int(client_id), name=name or '', phone=phone or '',
-                                            driver_license=driver_license or '')
+            ClientService(db).update_client(int(client_id), name=name or '', phone=phone or '')
         except ValueError as e:
             raise ApiError(str(e))
         except Exception as e:
@@ -441,6 +453,7 @@ def order_details(order_id):
                 who += f' (#{order.client.client_number})'
             rows.append(('Клиент', who or 'без имени'))
         rows.append(('Диаметр', order.wheel_diameter or '—'))
+        from services import client_discount
         service = OrderService(db)
         items = []
         for item in db.query(WorkOrderItem).filter(WorkOrderItem.work_order_id == order.id).all():
@@ -449,7 +462,7 @@ def order_details(order_id):
                           'quantity': item.quantity, 'discount': item.discount_percent or 0,
                           'price': _rub(item.price), 'total': _rub(total)})
         foot = [('Общая скидка', f'{order.general_discount or 0}%'),
-                ('Автоскидка 5%', 'Да' if order.auto_discount else 'Нет'),
+                ('Скидка клиента', f'{client_discount.of_order(order)}%'),
                 ('Способ оплаты', order.payment_title if order.status == 'paid' else '—')]
         refunded = float(order.refunded_amount or 0)
         if refunded > 0:
@@ -624,7 +637,7 @@ ROUTES = [
     ('GET', ('api', 'clients'), lambda p, b, q: clients(q.get('q', ''))),
     ('GET', ('api', 'clients', '{id}'), lambda p, b, q: card(p[2])),
     ('PATCH', ('api', 'clients', '{id}'), lambda p, b, q: save_client(
-        p[2], b.get('name'), b.get('phone'), b.get('license'))),
+        p[2], b.get('name'), b.get('phone'))),
     ('GET', ('api', 'clients', '{id}', 'groups'), lambda p, b, q: groups(p[2])),
     ('POST', ('api', 'clients', '{id}', 'group'), lambda p, b, q: set_group(p[2], b.get('group_id'))),
     ('POST', ('api', 'clients', '{id}', 'cars'), lambda p, b, q: add_car(

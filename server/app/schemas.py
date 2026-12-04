@@ -190,6 +190,10 @@ class StoredSetOut(BaseModel):
     request_state: Optional[str] = None
 
 
+class StorageFindIn(BaseModel):
+    license_plate: str = Field(..., max_length=40)
+
+
 class StorageRequestIn(BaseModel):
     at: datetime = Field(..., description='Когда клиент приедет за комплектом')
 

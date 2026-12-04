@@ -111,7 +111,6 @@ async function loadCard() {
   $('cardTitle').textContent = 'Карточка клиента' + (d.name ? ' · ' + d.name : '');
   $('cName').value = d.name;
   $('cPhone').value = d.phone;
-  $('cLicense').value = d.license;
   drawCardLists();
   return true;
 }
@@ -120,7 +119,7 @@ function drawCardLists() {
   const d = cl.card;
   $('cGroup').textContent = d.group || '';
   $('cGroup').hidden = !d.group;
-  $('cSummary').textContent = d.summary;
+  $('cSummary').textContent = [d.summary, d.discount].filter(Boolean).join('\n');
   if (!d.cars.some((c) => c.plate === cl.car)) cl.car = null;
   $('carRows').replaceChildren(...d.cars.map((c) => h('tr', {'aria-selected': String(c.plate === cl.car),
     onclick: () => { cl.car = c.plate; drawCardLists(); }, ondblclick: () => { cl.car = c.plate; editCar(c.plate); }},
@@ -131,7 +130,9 @@ function drawCardLists() {
     : [h('p', {class: 'muted'}, 'Рекомендаций пока нет')]));
   $('visitRows').replaceChildren(...d.visits.map((v) => h('tr', {},
     h('td', {}, v.date), h('td', {class: 'num'}, String(v.id)), h('td', {}, v.plate),
-    h('td', {class: 'num'}, String(v.count)), h('td', {class: 'num'}, v.total))));
+    h('td', {class: 'num'}, String(v.count)), h('td', {class: 'num'}, v.total),
+    h('td', {class: 'cl-back'}, v.refunded ? h('span', {class: 'muted'}, `возвращено ${v.refunded}`) : null,
+      v.can_refund ? h('button', {type: 'button', class: 'btn cl-mini', onclick: () => refundOrder(v.id)}, 'Возврат') : null))));
   $('visitEmpty').hidden = d.visits.length > 0;
 }
 
@@ -153,7 +154,7 @@ window.addEventListener('keydown', (e) => {
 $('cardForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const res = await act(() => api('PATCH', `/api/clients/${cl.cardId}`,
-    {name: $('cName').value, phone: $('cPhone').value, license: $('cLicense').value}));
+    {name: $('cName').value, phone: $('cPhone').value}));
   if (!res) return;
   await loadCard();
   toast(res.message);
@@ -361,7 +362,7 @@ async function refundOrder(id) {
       {items, reason: reason.value, kind, cash: cash ? cash.value : null}));
     if (!res) return;
     info('Готово', res.message);
-    loadHistory();
+    if (cl.cardId) loadCard(); else if (!EMBED) loadHistory();
   }},
   h('p', {class: 'cl-note full'}, `${f.plate} · оплачено ${f.paid_text}` + (f.already_text ? ` · уже возвращено ${f.already_text}` : '')),
   h('div', {class: 'full'}, kinds),
@@ -435,6 +436,8 @@ $('hDelete').addEventListener('click', () => { const id = selectedOrder(); if (i
   const order = Number(PARAMS.get('details'));
   if (order) { if (cl.page !== 'history') showPage('history'); cl.hSelected = order; details(order); }
   const back = Number(PARAMS.get('refund'));
+  // Из оплаченного наряда (04.12.2026) — только само окно
+  if (EMBED && back) { await embedOpen(refundOrder(back)); return; }
   if (back) { if (cl.page !== 'history') showPage('history'); cl.hSelected = back; refundOrder(back); }
 })();
 window.addEventListener('resize', () => { clearTimeout(cl.resize); cl.resize = setTimeout(() => drawNav('Клиенты', cl.mode), 150); });

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Client, StoredSet, PENDING
-from app.schemas import StoredSetOut, StorageRequestIn
+from app.schemas import StorageFindIn, StoredSetOut, StorageRequestIn
 from app.security import current_client
-from app.services import notify, tasks
+from app.services import notify, storage_owner, tasks
 from app.utils import now as shop_now
 
 router = APIRouter(prefix='/storage', tags=['Хранение шин'])
@@ -50,12 +50,41 @@ def _to_public(row, now=None):
             summary='Мои комплекты на хранении')
 def my_sets(client: Client = Depends(current_client),
             db: Session = Depends(get_db)):
+    storage_owner.link(db, client)
+    return _mine(db, client)
+
+
+def _mine(db, client):
     rows = db.query(StoredSet).filter(
         StoredSet.client_id == client.id,
         StoredSet.status == 'stored',
     ).order_by(StoredSet.accepted_at.desc()).all()
 
     return [_to_public(row) for row in rows]
+
+
+# Подбирать чужие номера незачем: десяти попыток в час хватит любому
+FIND_PER_HOUR = 10
+_tries = {}
+
+
+@router.post('/find', response_model=List[StoredSetOut],
+             summary='Найти свой комплект по номеру машины')
+def find_set(payload: StorageFindIn, client: Client = Depends(current_client),
+             db: Session = Depends(get_db)):
+    now = shop_now()
+    marks = [mark for mark in _tries.get(client.id, []) if mark > now - timedelta(hours=1)]
+    if len(marks) >= FIND_PER_HOUR:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail='Слишком много попыток. Позвоните нам — найдём ваши шины')
+    _tries[client.id] = marks + [now]
+    try:
+        storage_owner.find(db, client, payload.license_plate)
+    except storage_owner.NotFound as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(e))
+    except storage_owner.Taken as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(e))
+    return _mine(db, client)
 
 
 @router.post('/{set_id}/request', response_model=StoredSetOut,

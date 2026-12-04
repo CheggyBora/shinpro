@@ -93,10 +93,12 @@ def summary(q):
         stats = _summary(db, start, end)
         return {'cars': stats['total_cars'], 'services_count': stats['total_services'],
                 'average_check': _money(stats['average_check']), 'revenue': _money(stats['total_revenue']),
-                'margin': _money(stats['margin']), 'consumables': _money(stats['total_consumables']),
+                'profit': _money(stats['profit']), 'consumables': _money(stats['total_consumables']),
                 'salary': _money(stats['total_salary']), 'refunds': _money(stats.get('total_refunds')),
                 'warranty': int(stats.get('warranty_count') or 0),
-                'fees': _money(stats.get('total_fees')),
+                'fees': _money(stats.get('total_fees')), 'partners': _money(stats.get('total_partners')),
+                'expenses': [{'name': k, 'amount': v} for k, v in stats['expenses'].items()],
+                'income': [{'name': k, 'amount': v} for k, v in stats['income'].items()],
                 'payments': [{'name': p['name'], 'amount': _money(p['amount'])} for p in stats.get('by_payment') or []],
                 'services': [{'name': s['name'], 'count': s['count'], 'revenue': _money(s['revenue']),
                               'consumables': _money(s['consumables']), 'margin': _money(s['margin'])}
@@ -139,7 +141,7 @@ def orders(q):
                 'full_price': _money(item['full_price']), 'discount': _money(item['discount']),
                 'total': _money(item['total']), 'refunded': _money(item['refunded']), 'net': _money(item['net']),
                 'consumables': _money(item['consumables']), 'salary_total': _money(item['salary_total']),
-                'margin': _money(item['margin']), 'payment': item['payment_method'],
+                'partners': _money(item['partners']), 'margin': _money(item['margin']), 'payment': item['payment_method'],
                 'items': [{'name': line.service.name if line.service else '—', 'quantity': line.quantity,
                            'price': _money(line.price), 'discount_percent': int(line.discount_percent or 0),
                            'total': _money(OrderService.item_total(line)),
@@ -231,6 +233,9 @@ def _build_export(db, section, start, end):
         rows.append([])
         rows.append(['ИТОГО', stats['total_services'], stats['total_revenue'], stats['total_consumables'],
                      stats['margin']])
+        rows += [[k, '', '', '', -v] for k, v in stats['expenses'].items()]
+        rows += [[k, '', '', '', v] for k, v in stats['income'].items()]
+        rows.append(['ПРИБЫЛЬ', '', '', '', stats['profit']])
         name, title = 'отчёт_по_услугам', 'Отчёт по услугам'
     elif section == 'orders':
         headers = ['Создан', 'Пробит', 'Наряд', 'Автомобиль', 'Клиент', 'Телефон', 'Услуг', 'Сумма без скидки',

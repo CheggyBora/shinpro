@@ -382,7 +382,7 @@ def drop_shop(db, shop):
                             Task, Counterparty, CashOrder, Arrival,
                             OrderPhoto, MasterDevice, OpenOrder,
                             ShopClient, ShopCar, ConnectCode,
-                            DeskCommand, OrderChat, OrderMessage)
+                            DeskCommand, OrderChat, OrderMessage, DepositMove)
     from app.services.photos import full_path
 
     # Наряды через объекты, а не одним запросом: у них есть позиции и
@@ -403,7 +403,7 @@ def drop_shop(db, shop):
                   ShopEmployee, ShopShift, QueueSnapshot, ShopSetting,
                   StockItem, Task, Counterparty, CashOrder, Arrival,
                   MasterDevice, OpenOrder, ShopClient, ShopCar, ConnectCode,
-                  DeskCommand, OrderChat):
+                  DeskCommand, OrderChat, DepositMove):
         db.query(model).filter(model.shop_id == shop.id).delete(
             synchronize_session=False)
 

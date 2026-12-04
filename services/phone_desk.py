@@ -9,8 +9,9 @@ docs/phone_orders.md).
 Тем же запросом приходит и «машина с телефона», которую оформит приёмщик:
 раньше её искали, только пока открыт раздел «Наряды».
 
-Работает, только когда это кому-то нужно: есть сотрудник с правом «Наряды
-с телефона» или включён наряд по фото. Иначе сервер не дёргаем вовсе.
+И выдача зарплаты и депозиты из дашборда (владелец 04.12.2026): раньше они ждали
+обмена до десяти минут. Поэтому запрос открыт всегда, когда обмен включён;
+если с телефона никто не работает — сервер смотрит только выдачи, пореже.
 """
 import threading
 import time
@@ -82,11 +83,12 @@ class PhoneDesk(threading.Thread):
         db = SessionLocal()
         try:
             cars = arrivals_wanted(db)
-            if not cars and not wanted(db):
-                return IDLE_SECONDS
+            phones = cars or wanted(db)
             sync = SyncService(db)
+            if not phones and not sync.is_enabled():
+                return IDLE_SECONDS
             began = time.monotonic()
-            tail = f'&arrival={self.last_arrival}' if cars else ''
+            tail = (f'&arrival={self.last_arrival}' if cars else '') + '&payouts=1' + ('' if phones else '&commands=0')
             got = sync._call('GET', f'/sync/desk?wait={wait}{tail}', timeout=wait + 15)
             commands, fresh = got.get('commands') or [], got.get('arrivals') or []
             if fresh:
@@ -94,10 +96,22 @@ class PhoneDesk(threading.Thread):
                 self.last_arrival = max(_waiting)
             for command in commands:
                 self.serve(sync, command)
+            if got.get('payouts'):
+                if not sync.payouts_exchange() + sync.deposits_exchange():
+                    return RETRY_SECONDS
+                self.refresh()
+                return 0
             # Сервер ответил сразу и пусто — не крутимся вхолостую
             return 1 if not commands and not fresh and wait and time.monotonic() - began < 1 else 0
         finally:
             db.close()
+
+    @staticmethod
+    def refresh():
+        """Открытый раздел зарплаты или кассы покажет выдачу сам."""
+        from webui import cash_api, staff_api
+        staff_api._changed()
+        cash_api._changed()
 
     def serve(self, sync, command):
         number = int(command['id'])

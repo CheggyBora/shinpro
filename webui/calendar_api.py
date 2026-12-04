@@ -804,8 +804,7 @@ def car(plate):
                 result['photo_order'] = shot_order.id
         if found_owner is not None:
             result['owner'] = [['Имя', found_owner.name or 'без имени'],
-                               ['Телефон', format_phone(found_owner.phone) if found_owner.phone else '—'],
-                               ['Водительское', found_owner.driver_license or '—']]
+                               ['Телефон', format_phone(found_owner.phone) if found_owner.phone else '—']]
         for row in db.query(TireStorage).filter(TireStorage.car_number == plate).order_by(
                 TireStorage.status.desc(), TireStorage.accepted_date.desc()).limit(8).all():
             accepted = as_naive(row.accepted_date)

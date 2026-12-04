@@ -26,6 +26,7 @@ TESTS = [
     ('Экран выдачи зарплаты', 'test_payout_ui.py'),
     ('Планирование времени и посты', 'test_planning.py'),
     ('Скидка на отдельную услугу', 'test_item_discount.py'),
+    ('Накопительная скидка клиента', 'test_client_discount.py'),
     ('Товары: вентиль, грузик, грибок', 'test_goods.py'),
     ('Выбор колеса для ремонта и правки', 'test_wheels.py'),
     ('Запись клиентов', 'test_appointments.py'),

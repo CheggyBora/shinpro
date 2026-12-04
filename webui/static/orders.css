@@ -118,6 +118,7 @@ body{overflow:hidden}
 
 .o-foot{flex:none;position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 var(--r-lg) var(--r-lg);padding:8px 16px;
   display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.o-foot .back{margin-left:auto;display:flex;gap:8px}
 .o-foot label{font-size:13px;color:var(--muted)}
 .o-foot .discs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .o-foot .discs label:not(:first-child){margin-left:6px}

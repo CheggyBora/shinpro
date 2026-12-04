@@ -38,6 +38,7 @@ def _within(moment, start, end):
 
 def control(db, start, end):
     """Что показать за период: {'discounts', 'deleted', 'refunds', 'cash', 'threshold'}."""
+    from services import client_discount
     from services.order_service import OrderService
     edge = threshold(db)
 
@@ -47,7 +48,10 @@ def control(db, start, end):
         if order.is_deleted or not _within(order.paid_at, start, end):
             continue
         items = db.query(WorkOrderItem).filter(WorkOrderItem.work_order_id == order.id).all()
-        biggest = max([int(order.general_discount or 0)] + [int(i.discount_percent or 0) for i in items])
+        # Скидку клиента программа ставит сама по правилам точки — это не «крупная скидка руками»
+        own = client_discount.of_order(order)
+        biggest = max([int(order.general_discount or 0)]
+                      + [int(i.discount_percent or 0) for i in items if (i.discount_percent or 0) > own])
         if biggest >= edge:
             full = sum(OrderService.item_total_without_discount(i) for i in items)
             discounts.append({'order_id': order.id, 'plate': _plate(order), 'percent': biggest,

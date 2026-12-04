@@ -478,6 +478,9 @@ class BookingService:
         plate = normalize_plate(license_plate)
         if not plate:
             raise BookingError('Не указан номер автомобиля')
+        # Регион не вписали, а такая машина у нас одна — это она
+        from app.services import arrivals
+        plate = arrivals.complete_plate(self.db, client, plate)
 
         self.check_time(at, now)
 

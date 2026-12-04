@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -78,7 +79,27 @@ _LATIN_TO_CYRILLIC = str.maketrans({
 })
 
 # Символы, которые люди вставляют в номер, но которые ничего не значат
-_PLATE_JUNK = ' \t-_.,/\\|'
+_PLATE_JUNK = ' \t\xa0-–—−_.,/\\|'
+
+
+_PLATE_LETTERS = 'АВЕКМНОРСТУХ'
+# Обычный номер целиком — с частыми опечатками: ноль вместо «О» и наоборот,
+# лишний ноль в регионе («077»), «RUS» в конце
+_FULL_PLATE = re.compile(
+    rf'^([{_PLATE_LETTERS}])([\dО]{{3}})([{_PLATE_LETTERS}0]{{2}})([\dО]{{2,3}})(?:RUS|РУС)?$')
+
+
+def _fix_full_plate(plate):
+    """«А123ВВ077» -> «А123ВВ77», «АО12ВВ77» -> «А012ВВ77». Не похоже на обычный номер — как есть."""
+    found = _FULL_PLATE.match(plate)
+    if not found or found.group(3) == '00':   # «АО100077» — прицеп, а не опечатка
+        return plate
+    first, digits, letters, region = found.groups()
+    digits, letters, region = digits.replace('О', '0'), letters.replace('0', 'О'), region.replace('О', '0')
+    # Трёхзначных регионов с нуля не бывает
+    if len(region) == 3 and region[0] == '0':
+        region = region[1:]
+    return first + digits + letters + region
 
 
 def normalize_plate(plate):
@@ -100,7 +121,7 @@ def normalize_plate(plate):
     for char in _PLATE_JUNK:
         result = result.replace(char, '')
 
-    return result.translate(_LATIN_TO_CYRILLIC)
+    return _fix_full_plate(result.translate(_LATIN_TO_CYRILLIC))
 
 
 def normalize_phone(phone):

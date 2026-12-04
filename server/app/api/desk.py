@@ -132,20 +132,27 @@ def _shop_id(db, key):
 
 
 @sync_router.get('/desk', summary='Команды с телефонов — ждёт, пока появятся')
-async def wait_commands(request: Request, wait: int = HOLD_SECONDS, arrival: Optional[int] = None):
-    """arrival — последняя машина с телефона, о которой цех уже знает."""
+async def wait_commands(request: Request, wait: int = HOLD_SECONDS, arrival: Optional[int] = None,
+                        payouts: bool = False, commands: bool = True):
+    """
+    arrival — последняя машина с телефона, о которой цех уже знает.
+    payouts — сказать сразу, что владелец отметил выдачу зарплаты.
+    commands=0 — с телефона никто не работает: смотрим только выдачи, пореже.
+    """
     shop_id = await run_in_threadpool(_with_db, _shop_id, request.headers.get('x-sync-key') or '')
-    await run_in_threadpool(_with_db, desk.seen, shop_id)
+    if commands:
+        await run_in_threadpool(_with_db, desk.seen, shop_id)
     until = time.monotonic() + max(0, min(wait, HOLD_SECONDS))
     while True:
         # Программа закрылась, не дождавшись, — забирать команду некому
         if await request.is_disconnected():
             return {'commands': []}
-        rows = await run_in_threadpool(_with_db, desk.take, shop_id)
+        rows = await run_in_threadpool(_with_db, desk.take, shop_id) if commands else []
         cars = [] if arrival is None else await run_in_threadpool(_with_db, arrivals.fresh, shop_id, arrival)
-        if rows or cars or time.monotonic() >= until:
-            return {'commands': rows, **({'arrivals': cars} if cars else {})}
-        await asyncio.sleep(STEP)
+        pay = payouts and await run_in_threadpool(_with_db, desk.payouts_waiting, shop_id)
+        if rows or cars or pay or time.monotonic() >= until:
+            return {'commands': rows, **({'arrivals': cars} if cars else {}), **({'payouts': True} if pay else {})}
+        await asyncio.sleep(STEP if commands else STEP * 4)
 
 
 class ReplyIn(BaseModel):

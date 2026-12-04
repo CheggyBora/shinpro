@@ -74,10 +74,17 @@ button { font-family: inherit; cursor: pointer; }
 .card h2 { font-size: 15px; margin-bottom: 12px; }
 
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pt-job { padding: 12px 0; border-top: 1px solid var(--line); }
+.pt-job .hint { margin: 2px 0 4px; }
+.pt-in { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.pt-in input { flex: 1; min-width: 0; max-width: 320px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.an-more { margin-top: 8px; }
+.an-more summary { cursor: pointer; padding: 8px 0; color: var(--ink-soft); }
 .tile { background: var(--card); border-radius: var(--radius); padding: 14px; }
 .tile span { display: block; font-size: 12.5px; color: var(--ink-soft); margin-bottom: 4px; }
 .tile b { font-size: 21px; font-weight: 700; letter-spacing: -.3px; }
 .tile.wide { grid-column: 1 / -1; }
+.tiles + .card { margin-top: 12px; }
 .tile b.ok { color: var(--ok); }
 .tile b.bad { color: var(--bad); }
 
@@ -624,6 +631,7 @@ input.code { letter-spacing: 8px; text-align: center; font-size: 22px; font-weig
 @media (min-width: 760px) {
   body { padding-bottom: 20px; }
   .tiles { grid-template-columns: repeat(4, 1fr); }
+  .tile.half { grid-column: span 2; }
   /* Разделов больше, чем влезает в строку: переносим, а не уводим
      последние за правый край страницы */
   .tabs { position: static; border-top: 0; border-bottom: 1px solid var(--line);
@@ -1202,6 +1210,8 @@ var ICONS = {
   licenses: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h5"/><circle cx="15" cy="16" r="2"/>',
   partners: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 20c0-3 2-5 5-5 2 0 3 1 5 2 2-1 3-2 5-2 3 0 5 2 5 5"/>',
   summary: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
+  analytics: '<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>',
+  paint: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6.5M12 14.5V21M3 12h6.5M14.5 12H21"/>',
   services: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   masters: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><path d="M17 11h4M19 9v4"/>',
   orders: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -1219,6 +1229,7 @@ var ICONS = {
           + '<path d="M8 3v4M16 3v4M3 11h18"/><path d="M8 16l2 2 4-4"/>',
   stock: '<path d="M3 7.5l9-4.5 9 4.5-9 4.5-9-4.5z"/><path d="M3 7.5v9l9 4.5 9-4.5v-9"/>'
        + '<path d="M12 12v9"/>',
+  deposits: '<path d="M3 21h18M5 21V10M10 21V10M14 21V10M19 21V10M3 10l9-6 9 6z"/>',
   cash: '<rect x="3" y="10" width="18" height="10" rx="2"/><path d="M6 10V5h12v5"/>'
       + '<path d="M9 8h6M8 15h2M14 15h2"/>',
   plan: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/>',
@@ -1253,10 +1264,13 @@ function sections() {
   // Разделы не из тарифа не показываем (решение владельца 30.11.2026)
   var stats = hasFeature('dashboard');
   if (can('revenue') && stats) list.push({ key: 'summary', title: 'Сводка' });
+  if (can('revenue') && stats) list.push({ key: 'analytics', title: 'Аналитика' });
   // Календарь и склад — свои галочки в «Доступе» (решение 29.10.2026)
   if (can('calendar') && hasFeature('tasks')) list.push({ key: 'calendar', title: 'Календарь' });
   // Работы у партнёров и оплата им (решение владельца 13.11.2026)
   if (can('partners') && hasFeature('partners')) list.push({ key: 'partners', title: 'Партнёры' });
+  // Покраска (04.12.2026): наряд создали в цеху, закупку вписывают здесь
+  if (can('partners') && hasFeature('partners')) list.push({ key: 'paint', title: 'Покраска' });
   if (can('stock') && stockOn() && hasFeature('stock')) list.push({ key: 'stock', title: 'Склад' });
   if (can('revenue') && stats) list.push({ key: 'services', title: 'Услуги' });
   if (can('salary_all') && stats) list.push({ key: 'masters', title: 'Мастера' });
@@ -1265,6 +1279,7 @@ function sections() {
   if (can('salary_all') && stats) list.push({ key: 'salary', title: 'Зарплата' });
   // Касса — своя галочка: выручку можно смотреть, не видя наличных
   if (can('cash') && stats) list.push({ key: 'cash', title: 'Касса' });
+  if (can('cash') && stats && hasFeature('customers')) list.push({ key: 'deposits', title: 'Депозиты' });
   if (can('booking') && stats && hasFeature('booking')) list.push({ key: 'booking', title: 'Запись' });
   if (can('staff_view')) list.push({ key: 'staff', title: 'Доступ' });
   // Как организацию видят клиенты и по каким адресам она открывается
@@ -1513,7 +1528,7 @@ function load() {
   var aboutPeople = section === 'staff' || section === 'salary'
                  || section === 'booking' || section === 'calendar'
                  || section === 'stock' || section === 'brand'
-                 || section === 'points' || section === 'customers' || section === 'partners'
+                 || section === 'points' || section === 'customers' || section === 'partners' || section === 'paint' || section === 'deposits'
                  || section === 'plan' || section === 'launch';
   $('period').style.display = aboutPeople ? 'none' : '';
   $('dates').style.display = aboutPeople ? 'none' : '';
@@ -1530,6 +1545,7 @@ function load() {
   }
   if (section === 'calendar') return loadCalendar();
   if (section === 'partners') return loadPartners();
+  if (section === 'paint') return loadPaint();
   if (section === 'stock') return loadStock();
   if (section === 'booking') return loadBooking();
   if (section === 'staff') return loadStaff();
@@ -1540,7 +1556,9 @@ function load() {
   if (section === 'customers') return loadCustomers();
   if (section === 'salary') return loadSalary();
   if (section === 'cash') return loadCash();
+  if (section === 'deposits') return loadDeposits();
   if (section === 'summary') return loadSummary();
+  if (section === 'analytics') return loadAnalytics();
   if (section === 'services') return loadServices();
   if (section === 'masters') return loadMasters();
   if (section === 'orders') return loadOrders();
@@ -1568,23 +1586,107 @@ function loadSummary() {
     }
 
     html += '<div class="tiles">'
-      + tile('Выручка', money(data.net_revenue), 'wide', data.net_revenue > 0 ? 'ok' : '')
+      + tile('Оборот', money(data.net_revenue), 'half')
+      + tile('Прибыль', money(data.profit), 'half', data.profit > 0 ? 'ok' : data.profit < 0 ? 'bad' : '')
       + tile('Машин', data.cars + (data.warranty_cars
              ? ' <span class="tag warn">' + data.warranty_cars + ' по гарантии</span>' : ''))
       + tile('Средний чек', money(data.average_check))
       + tile('Наличные', money(data.cash))
       + tile('Карта', money(data.card))
-      + tile('Зарплата', money(data.salary))
-      + tile('Расходники', money(data.consumables))
-      + (data.refunded ? tile('Возвраты', money(data.refunded), '', 'bad') : '')
-      + tile('Осталось цеху', money(data.left), 'wide')
       + '</div>';
 
+    html += profitCard(data, dashDir());
     html += methodsCard(data);
     html += '<div class="card"><h2>Выручка по дням</h2>' + bars(data.by_day) + '</div>';
     html += controlCard(data.control);
     show(html);
   }).catch(function (e) { show(''); fail(e.message); });
+}
+
+// От оборота до прибыли — каждый расход строкой (04.12.2026)
+function profitCard(d, dir) {
+  var line = function (title, value, sign) {
+    return value ? '<div class="line"><span>' + escape(title) + '</span><b>' + (sign || '') + money(value) + '</b></div>' : '';
+  };
+  var each = function (bucket, sign) {
+    return Object.keys(bucket || {}).map(function (name) { return line(name, bucket[name], sign); }).join('');
+  };
+  return '<div class="card"><h2>Из чего сложилась прибыль</h2>'
+    + '<div class="line"><span>Оборот' + (d.refunded ? ' — уже без возвратов ' + money(d.refunded) : '') + '</span><b>'
+    + money(d.net_revenue) + '</b></div>'
+    + line('Зарплата', d.salary, '−') + line('Расходники', d.consumables, '−') + line('Отдали партнёрам', d.partners, '−')
+    + line('Комиссия банка', d.fees, '−') + each(d.expenses, '−') + each(d.income, '+')
+    + '<div class="line"><span><b>Прибыль</b></span><b>' + money(d.profit) + '</b></div>'
+    + (dir ? '<div class="hint">Аренда и прочие общие расходы по направлениям не делятся. Прибыль всей точки — в «Аналитике».</div>' : '')
+    + '</div>';
+}
+
+// Аналитика по направлениям (04.12.2026): шиномонтаж, мойка, покраска,
+// партнёры, хранение, магазин — отдельно, и всё скачивается в Excel
+function loadAnalytics() {
+  api(query('/dashboard/analytics')).then(function (data) {
+    var total = data.total;
+    var html = '<div class="card"><h2>Всё вместе</h2><div class="tiles">'
+      + tile('Оборот', money(total.revenue - total.refunded), 'half')
+      + tile('Прибыль', money(total.profit), 'half', total.profit > 0 ? 'ok' : total.profit < 0 ? 'bad' : '')
+      + tile('Нарядов', total.orders)
+      + tile('Допродажи', money(total.extra))
+      + (total.partner ? tile('Отдали партнёрам', money(total.partner)) + tile('Наша маржа с партнёров', money(total.margin)) : '')
+      + '</div><button class="go" type="button" id="anSave" style="margin-top:12px">Скачать в Excel</button>'
+      + '<div class="hint">В файле: направления, дни, услуги, наряды, сотрудники, приходные и расходные ордера.</div></div>';
+    html += profitCard({ net_revenue: total.revenue - total.refunded, refunded: total.refunded, salary: total.salary,
+      consumables: total.consumables, partners: total.partner, fees: total.fees, expenses: total.expenses,
+      income: total.income, profit: total.profit });
+    html += data.rows.map(function (row) {
+      var line = function (title, value) {
+        return value ? '<div class="line"><span>' + title + '</span><b>' + money(value) + '</b></div>' : '';
+      };
+      return '<div class="card"><h2>' + escape(row.title) + '</h2>'
+        + '<div class="line"><span>Выручка</span><b>' + money(row.revenue) + '</b></div>'
+        + '<div class="line"><span>Нарядов</span><b>' + row.orders + '</b></div>'
+        + line('Из них допродажи', row.extra) + line('Средний чек', row.average) + line('Возвраты', row.refunded) + line('Зарплата', row.salary)
+        + line('Расходники', row.consumables) + line('Отдали партнёрам', row.partner)
+        + line('Наша маржа', row.margin)
+        + (row.partner_unknown ? '<div class="line"><span>Без цены партнёра</span><b class="bad">' + row.partner_unknown + '</b></div>' : '')
+        + '<div class="line"><span><b>Прибыль</b></span><b>' + money(row.left) + '</b></div>'
+        + '<details class="an-more"><summary>Услуги — ' + row.services.length + '</summary>'
+        + row.services.map(function (s) {
+          return '<div class="row"><div class="main"><b>' + escape(s.name) + '</b><span>' + s.quantity + ' '
+            + plural(s.quantity, 'раз', 'раза', 'раз') + '</span></div><div class="money">' + money(s.amount) + '</div></div>';
+        }).join('') + '</details></div>';
+    }).join('');
+    var dep = data.deposits;
+    if (dep && (dep.came || dep.spent || dep.returned || dep.left)) {
+      var depLine = function (title, value) {
+        return '<div class="line"><span>' + title + '</span><b>' + money(value) + '</b></div>';
+      };
+      html += '<div class="card"><h2>Депозиты заказчиков</h2>' + depLine('Внесли', dep.came)
+        + depLine('Оплатили работ с депозита', dep.spent)
+        + (dep.returned ? depLine('Вернули заказчикам', dep.returned) : '')
+        + depLine('Лежит на депозитах сейчас', dep.left)
+        + '<div class="hint">Внесённые деньги — ещё не выручка. Они попадают в неё, когда наряд оплачен с депозита.</div></div>';
+    }
+    if (data.cash) html += cashTotals({ totals: data.cash }).replace('За период по статьям', 'Приходные и расходные ордера');
+    if (!data.rows.length) html += '<div class="empty">За этот период нарядов нет</div>';
+    show(html);
+    $('anSave').addEventListener('click', function () { saveReport('all', this); });
+  }).catch(function (e) { show(''); fail(e.message); });
+}
+
+function saveReport(what, button) {
+  button.disabled = true;
+  fetch(query('/dashboard/export?what=' + what), { headers: { 'Authorization': 'Bearer ' + token } })
+    .then(function (answer) {
+      if (!answer.ok) throw new Error('Отчёт не скачался. Попробуйте ещё раз');
+      return answer.blob();
+    }).then(function (blob) {
+      var link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = (what === 'cash' ? 'Касса ' : 'Отчёт ') + period.from + ' — ' + period.to + '.xlsx';
+      document.body.appendChild(link); link.click();
+      setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+    }).catch(function (e) { fail(e.message); })
+    .then(function () { button.disabled = false; });
 }
 
 // Свои способы оплаты (02.12.2026): выручка по названиям, комиссия банка
@@ -1836,7 +1938,7 @@ function loadSalary() {
         + tile('Выдано', money(data.totals.paid))
         + tile('Осталось выдать', money(data.totals.balance), '', 'bad')
         + (data.totals.waiting
-           ? tile('Ждёт цеха', money(data.totals.waiting))
+           ? tile('Программа ещё не забрала', money(data.totals.waiting))
            : '')
         + '</div></div>';
     }
@@ -1851,7 +1953,7 @@ function loadSalary() {
       // Отмеченный перевод уже вычтен из остатка. Говорим об этом
       // прямо: иначе владелец решит, что перевод не прошёл, и повторит
       var waiting = person.waiting
-        ? '<span class="tag warn">ждёт цеха ' + money(person.waiting) + '</span>'
+        ? '<span class="tag warn">программа не на связи: ' + money(person.waiting) + '</span>'
         : '';
 
       // Ключ — точка и номер: «Игорь (№1)» есть в каждой точке, и без
@@ -1882,7 +1984,7 @@ function loadSalary() {
         + data.payouts.map(function (row) {
             var marks = '';
             if (row.is_advance) marks += '<span class="tag warn">аванс</span>';
-            if (row.waiting) marks += '<span class="tag warn">ждёт цеха</span>';
+            if (row.waiting) marks += '<span class="tag warn">программа не на связи — учтёт сама</span>';
 
             return '<div class="row"><div class="main"><b>'
               + escape(row.title) + marks + '</b><span>'
@@ -1929,8 +2031,8 @@ function openPayout(person) {
     + '<label for="pComment">Комментарий</label>'
     + '<input id="pComment" type="text" placeholder="за сентябрь">'
     + '<p class="note">Деньги переводите сами, из своего банка. Здесь '
-    + 'вы отмечаете, что перевод сделан: программа цеха учтёт его при '
-    + 'ближайшем обмене, и остаток уменьшится.</p></div>';
+    + 'вы отмечаете, что перевод сделан: программа на точке учтёт его '
+    + 'сразу, и остаток уменьшится.</p></div>';
 
   html += '<button class="go" type="button" id="doPay" style="margin-top:16px">'
     + 'Отметить перевод</button>'
@@ -1950,16 +2052,28 @@ function openPayout(person) {
                    + '). Выдать авансом?')) return;
     }
 
+    var button = this;
+    button.disabled = true;
+    button.textContent = 'Передаём в программу…';
     api('/dashboard/salary/pay', { method: 'POST', body: {
       shop_id: person.shop_id,
       employee_local_id: person.employee_local_id,
       amount: amount,
       comment: $('pComment').value
-    } }).then(function () {
+    } }).then(function () { return payoutTaken(10); }).then(function () {
       closeSheet();
       loadSalary();
-    }).catch(function (e) { formError(e.message); });
+    }).catch(function (e) { button.disabled = false; button.textContent = 'Отметить перевод'; formError(e.message); });
   });
+}
+
+// Выдача уходит в программу сразу (04.12.2026). Ждём, пока она её заберёт;
+// компьютер на точке выключен — не держим: в списке будет пометка
+function payoutTaken(tries) {
+  return api(withShop('/dashboard/salary')).then(function (data) {
+    if (!data.totals.waiting || !tries) return;
+    return new Promise(function (go) { setTimeout(go, 800); }).then(function () { return payoutTaken(tries - 1); });
+  }).catch(function () {});
 }
 
 // ------------------------------------------------------------------
@@ -5093,6 +5207,137 @@ function loadPartners() {
     .then(drawPartners).catch(function (e) { show(''); fail(e.message); });
 }
 
+// Депозиты заказчиков (04.12.2026): оплатили по счёту — владелец пополняет
+// отсюда, программа на точке проводит сразу. Наличные — только в программе
+function loadDeposits() {
+  api(withShop('/dashboard/deposits')).then(function (data) {
+    var many = shops.length > 1 && !currentShop;
+    var html = '<div class="tiles">' + tile('Всего на депозитах', money(data.total), 'wide') + '</div>'
+      + '<div class="card" style="margin-top:12px"><h2>Заказчики</h2>'
+      + (data.rows.length ? data.rows.map(function (row, i) {
+          return '<button class="row" type="button" data-dep="' + i + '"><div class="main"><b>' + escape(row.name) + '</b><span>'
+            + escape([many ? row.shop_name : '', row.discount ? 'скидка ' + row.discount + '%' : ''].filter(Boolean).join(' · '))
+            + '</span></div><div class="money">' + money(row.balance) + '</div></button>';
+        }).join('') : '<div class="empty">Заказчиков пока нет. Их заводят в программе: «Настройки» → «Контрагенты», галочка «Заказчик».</div>')
+      + '</div>';
+    show(html);
+    [].slice.call($('view').querySelectorAll('[data-dep]')).forEach(function (button) {
+      var row = data.rows[Number(button.getAttribute('data-dep'))];
+      button.addEventListener('click', function () { openDeposit(row); });
+    });
+  }).catch(function (e) { show(''); fail(e.message); });
+}
+
+function depositPath(row) { return '/dashboard/deposits/' + row.shop_id + '/' + encodeURIComponent(row.uid); }
+
+function openDeposit(row) {
+  api(depositPath(row)).then(drawDeposit).catch(function (e) { fail(e.message); });
+}
+
+function drawDeposit(data) {
+  var html = '<h2>' + escape(data.name) + '</h2>'
+    + '<div class="line total"><span>На депозите</span><b>' + money(data.balance) + '</b></div>';
+  if (data.can_edit) {
+    html += '<div class="form"><label for="dAmount">Сумма, ₽</label><input id="dAmount" type="text" inputmode="decimal">'
+      + '<label for="dNote">За что</label><input id="dNote" type="text" maxlength="200" placeholder="по счёту №14">'
+      + '<p class="note">Для оплаты на счёт организации. Наличные принимают в программе — они ложатся в кассу.</p></div>'
+      + '<button class="go" type="button" data-dmove="topup" style="margin-top:12px">Пополнить депозит</button>'
+      + (data.balance > 0 ? '<button class="chip" type="button" data-dmove="withdraw" style="margin-top:10px;width:100%">Вернуть заказчику на счёт</button>' : '')
+      + '<div class="error" id="formError" hidden></div>';
+  }
+  html += '<h3 style="margin:18px 0 6px">История</h3>' + (data.moves.length ? data.moves.map(function (m) {
+    return '<div class="row"><div class="main"><b>' + escape(m.text) + '</b><span>' + timeText(m.created_at)
+      + (m.refused ? ' · <span class="bad">не проведено: ' + escape(m.refused) + '</span>'
+        : m.waiting ? ' · программа не на связи — проведёт сама' : ' · остаток ' + money(m.balance)) + '</span></div>'
+      + '<div class="money">' + (m.amount > 0 ? '+ ' : '− ') + money(Math.abs(m.amount)) + '</div></div>';
+  }).join('') : '<div class="empty">Движений пока не было</div>');
+  sheet(html);
+  [].slice.call($('sheetBody').querySelectorAll('[data-dmove]')).forEach(function (button) {
+    button.addEventListener('click', function () {
+      var kind = button.getAttribute('data-dmove'), amount = $('dAmount').value.trim();
+      if (!amount) return formError('Впишите сумму');
+      if (!confirm((kind === 'topup' ? 'Пополнить депозит «' + data.name + '» на ' : 'Вернуть «' + data.name + '» с депозита ') + amount + ' ₽?')) return;
+      button.disabled = true;
+      button.textContent = 'Передаём в программу…';
+      api(depositPath(data), { method: 'POST', body: { kind: kind, amount: amount, note: $('dNote').value } })
+        .then(function (fresh) { return depositTaken(fresh, 10); })
+        .then(function (fresh) { drawDeposit(fresh); loadDeposits(); })
+        .catch(function (e) {
+          button.disabled = false;
+          button.textContent = kind === 'topup' ? 'Пополнить депозит' : 'Вернуть заказчику на счёт';
+          formError(e.message);
+        });
+    });
+  });
+}
+
+// Ждём, пока программа проведёт; компьютер выключен — останется пометка
+function depositTaken(data, tries) {
+  if (!data.waiting || !tries) return data;
+  return new Promise(function (go) { setTimeout(go, 800); }).then(function () { return api(depositPath(data)); })
+    .then(function (fresh) { return depositTaken(fresh, tries - 1); });
+}
+
+// Покраска: наряд создали сотрудники, а сколько взял партнёр, вписывает
+// тот, кто знает закупку. Маржа считается сразу
+var paintFilter = 'empty';
+
+function loadPaint() {
+  api('/dashboard/partners' + (currentShop ? '?shop=' + encodeURIComponent(currentShop) : ''))
+    .then(function (data) {
+      drawPaint(data.jobs.filter(function (job) { return job.kind === 'paint' && job.status !== 'refused'; }));
+    }).catch(function (e) { show(''); fail(e.message); });
+}
+
+function drawPaint(jobs) {
+  var empty = jobs.filter(function (job) { return job.partner_price == null; });
+  var known = jobs.filter(function (job) { return job.partner_price != null; });
+  var sum = function (rows, key) { return rows.reduce(function (total, job) { return total + (job[key] || 0); }, 0); };
+  var list = paintFilter === 'empty' ? empty : jobs;
+  var html = '<div class="tiles">'
+    + tile('Без цены партнёра', String(empty.length), '', empty.length ? 'bad' : '')
+    + tile('Наша маржа', money(sum(known, 'margin')), '', 'ok') + '</div>'
+    + '<div class="card" style="margin-top:12px"><h2>Покраска</h2>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'
+    + [['empty', 'Без цены'], ['all', 'Все']].map(function (way) {
+        return '<button class="chip" type="button" data-pfilter="' + way[0] + '" aria-pressed="' + (paintFilter === way[0]) + '">'
+          + way[1] + '</button>';
+      }).join('') + '</div>';
+  if (!list.length) {
+    html += '<div class="empty">' + (jobs.length ? 'Везде вписано, сколько взял партнёр' : 'Покраску ещё не оформляли') + '</div>';
+  }
+  html += list.map(function (job) {
+    var paid = job.status === 'paid';
+    return '<div class="pt-job"><b>' + escape(job.title) + '</b>'
+      + '<div class="hint">' + (job.order_local_id ? 'наряд №' + job.order_local_id + ' · ' : '')
+      + escape([job.client_name, job.note, job.partner].filter(Boolean).join(' · ') || job.status_title) + '</div>'
+      + '<div class="line"><span>Клиент платит</span><b>' + money(job.our_price) + '</b></div>'
+      + (job.margin == null ? '' : '<div class="line"><span>Наша маржа</span><b>' + money(job.margin) + '</b></div>')
+      + '<div class="pt-in"><span>Партнёр взял</span><input inputmode="decimal" placeholder="сумма, ₽" aria-label="Сколько взял партнёр" value="'
+      + (job.partner_price == null ? '' : job.partner_price) + '"' + (paid ? ' disabled' : '') + '>'
+      + (paid ? '<span class="hint">партнёру оплачено</span>'
+        : '<button class="chip" type="button" data-psave="' + escape(job.uid) + '">Сохранить</button>') + '</div></div>';
+  }).join('');
+  show(html + '</div>');
+  [].slice.call($('view').querySelectorAll('[data-pfilter]')).forEach(function (button) {
+    button.addEventListener('click', function () { paintFilter = button.getAttribute('data-pfilter'); drawPaint(jobs); });
+  });
+  [].slice.call($('view').querySelectorAll('[data-psave]')).forEach(function (button) {
+    var input = button.parentNode.querySelector('input');
+    var save = function () {
+      button.disabled = true;
+      $('mainError').hidden = true;
+      api('/dashboard/partners/' + encodeURIComponent(button.getAttribute('data-psave')) + '/price',
+        { method: 'POST', body: { price: input.value } })
+        .then(function () { loadPaint(); })
+        .catch(function (e) { button.disabled = false; fail(e.message); });
+    };
+    button.addEventListener('click', save);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') save(); });
+  });
+  if (!canDo('partners_edit')) readOnly($('view'), '[data-pfilter]');
+}
+
 function drawPartners(data) {
   var sum = data.summary;
   var jobs = data.jobs.filter(function (job) {
@@ -5247,8 +5492,18 @@ function drawPartnerJob(job) {
 function loadCash() {
   api(query('/dashboard/cash')).then(function (data) {
     var many = !currentShop && shops.length > 1;
-    show(cashNow(data, many) + cashTotals(data) + cashOrders(data, many)
-      + cashShifts(data, many));
+    var draw = function () {
+      show(cashNow(data, many) + cashTotals(data) + cashOrders(data, many)
+        + cashShifts(data, many));
+      [].slice.call($('view').querySelectorAll('[data-cashkind]')).forEach(function (button) {
+        button.addEventListener('click', function () {
+          cashKind = button.getAttribute('data-cashkind');
+          draw();
+        });
+      });
+      if ($('cashSave')) $('cashSave').addEventListener('click', function () { saveReport('cash', this); });
+    };
+    draw();
   }).catch(function (e) { show(''); fail(e.message); });
 }
 
@@ -5286,7 +5541,8 @@ function cashNow(data, many) {
 function cashTotals(data) {
   var totals = data.totals;
   var out = Object.keys(totals.out), came = Object.keys(totals['in']);
-  if (!out.length && !came.length && !totals.noncash_out) return '';
+  var byBank = Object.keys(totals.noncash_in || {});
+  if (!out.length && !came.length && !totals.noncash_out && !byBank.length) return '';
 
   var lines = function (bucket, names, cls, sign) {
     return names.map(function (name) {
@@ -5304,6 +5560,10 @@ function cashTotals(data) {
     html += '<div class="block-title"' + (out.length ? '' : ' style="margin-top:0"')
       + '>Приход наличными</div>' + lines(totals['in'], came, 'in', '+ ');
   }
+  if (byBank.length) {
+    html += '<div class="block-title">Приход безналом — касса не меняется</div>'
+      + lines(totals.noncash_in, byBank, 'in', '+ ');
+  }
   if (totals.noncash_out) {
     html += '<div class="block-title">Безнал</div>'
       + '<div class="cat-line noncash"><span>Расход безналом — касса не меняется</span><b>'
@@ -5312,13 +5572,23 @@ function cashTotals(data) {
   return html + '</div>';
 }
 
+var cashKind = '';
+
 function cashOrders(data, many) {
-  var html = '<div class="card"><h2>Ордера</h2>';
+  var html = '<div class="card"><h2>Приходные и расходные ордера</h2>';
   if (!data.orders.length) {
     return html + '<div class="empty">За этот период ордеров не было</div></div>';
   }
 
-  return html + data.orders.map(function (row) {
+  html += '<div class="segs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">'
+    + [['', 'Все'], ['in', 'Приходные'], ['out', 'Расходные']].map(function (way) {
+      return '<button class="chip" type="button" data-cashkind="' + way[0] + '" aria-pressed="' + (cashKind === way[0]) + '">'
+        + way[1] + '</button>';
+    }).join('') + '<button class="chip" type="button" id="cashSave">Скачать в Excel</button></div>';
+  var rows = data.orders.filter(function (row) { return !cashKind || row.kind === cashKind; });
+  if (!rows.length) return html + '<div class="empty">Таких ордеров за этот период не было</div></div>';
+
+  return html + rows.map(function (row) {
     var noncash = row.method === 'noncash';
     var chip = '<span class="ord ' + (noncash ? 'noncash' : row.kind) + '">'
       + CASH_KINDS[row.kind] + (row.number != null ? ' №' + row.number : '')

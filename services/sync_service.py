@@ -67,6 +67,9 @@ def _people_of(order):
     return ','.join(str(n) for n in people)
 
 
+PAYOUTS_LOCK = threading.Lock()
+
+
 class SyncService:
     def __init__(self, db):
         self.db = db
@@ -751,7 +754,9 @@ class SyncService:
                 Car.license_plate == row.car_number).first()
             storage.append({
                 'local_id': row.id,
-                'client_local_id': car.client_id if car else None,
+                'client_local_id': self._storage_owner(row, car),
+                # Телефон с приёмки: по нему комплект найдёт кабинет клиента
+                'client_phone': row.client_phone or None,
                 'license_plate': row.car_number,
                 'storage_type': row.storage_type,
                 'wheel_type': row.wheel_type,
@@ -766,6 +771,26 @@ class SyncService:
                 'released_at': as_naive(row.released_date) if row.status != 'stored' else None,
             })
         return storage
+
+    def _storage_owner(self, row, car):
+        """
+        Чей комплект (04.12.2026): телефон с приёмки, выбранный клиент,
+        владелец машины, клиент её последнего наряда.
+        """
+        from models import Client, WorkOrder
+        if row.client_phone:
+            found = self.db.query(Client.id).filter(Client.phone == row.client_phone).first()
+            return found[0] if found else None
+        if row.client_id:
+            return row.client_id
+        if car is None:
+            return None
+        if car.client_id:
+            return car.client_id
+        last = self.db.query(WorkOrder.client_id).join(Client, Client.id == WorkOrder.client_id).filter(
+            WorkOrder.car_id == car.id, WorkOrder.is_deleted.isnot(True),
+            Client.phone.isnot(None), Client.phone != '').order_by(WorkOrder.id.desc()).first()
+        return last[0] if last else None
 
     def _collect_queue(self):
         """
@@ -905,6 +930,7 @@ class SyncService:
         from services import telegram_outbox
 
         from services import directions as _directions
+        from services.deposit_service import DepositService
         telegram = TelegramService(self.db)
         chats = ','.join(r.chat_id for r in telegram.get_active_recipients())
 
@@ -952,6 +978,8 @@ class SyncService:
             # Магазин — третья кнопка направлений в дашборде
             'direction_shop': settings.get('direction_shop'),
             'stock_enabled': settings.get('stock_enabled'),
+            # Сколько денег заказчиков лежит на депозитах — для «Аналитики» дашборда
+            'deposit_total': str(round(sum(DepositService(self.db).balances().values()), 2)),
             # Видят ли мастера свой заработок в кабинете на телефоне
             'master_salary_visible': settings.get('master_salary_visible') or '0',
             # Без постов запись — «N машин в час» (решение 28.10.2026)
@@ -1167,6 +1195,68 @@ class SyncService:
     # Вниз
     # ------------------------------------------------------------------
 
+    def payouts_exchange(self):
+        """
+        Забрать выплаты из дашборда. Зовут двое: обычный обмен и открытый
+        запрос к серверу (phone_desk) — он приносит выдачу сразу (владелец
+        04.12.2026). Замок — чтобы вдвоём не записали одну выдачу дважды.
+        """
+        with PAYOUTS_LOCK:
+            payouts = self._call('GET', '/sync/payouts')
+            acks = self.apply_payouts(payouts)
+            if acks['payouts']:
+                self._call('POST', '/sync/payouts/ack', acks)
+        return len(payouts)
+
+    def deposits_exchange(self):
+        """
+        Депозиты заказчиков в дашборде (владелец 04.12.2026): проводим, что
+        пополнили там, и отдаём новые движения. uid у движения один и тот же
+        здесь и на сервере — дважды деньги не лягут.
+        """
+        from models import DepositMove
+        from services.deposit_service import DepositService
+        with PAYOUTS_LOCK:
+            answer = self._call('GET', '/sync/deposits')
+            service, refused = DepositService(self.db), []
+            pending = answer.get('pending') or []
+            for item in pending:
+                reason = self._apply_deposit(service, item)
+                if reason:
+                    refused.append({'uid': item['uid'], 'reason': reason[:250]})
+            query = self.db.query(DepositMove).order_by(DepositMove.id)
+            fresh = DepositMove.id > (answer.get('last_id') or 0)
+            # Базу подняли из копии или очистили — отдаём всё заново
+            full = query.filter(~fresh).count() != (answer.get('count') or 0)
+            rows = (query if full else query.filter(fresh)).all()
+            if rows or refused or full:
+                self._call('POST', '/sync/deposits', {'full': full, 'refused': refused, 'moves': [{
+                    'uid': m.uid, 'counterparty_uid': m.counterparty_uid, 'local_id': m.id, 'kind': m.kind,
+                    'amount': m.amount, 'method': m.method, 'text': service.describe(m),
+                    'created_at': as_naive(m.created_at)} for m in rows]})
+        return len(pending)
+
+    def _apply_deposit(self, service, item):
+        """Провести пополнение из дашборда. Возвращает причину отказа или None."""
+        from models import DepositMove
+        from models.calendar import Counterparty
+        from models.cash import METHOD_NONCASH
+        from services.deposit_service import DepositError
+        if self.db.query(DepositMove).filter(DepositMove.uid == item['uid']).first():
+            return None
+        if self.db.query(Counterparty).filter(Counterparty.uid == item['counterparty_uid']).first() is None:
+            self.tasks_exchange()       # заказчика завели в дашборде только что
+        note = (item.get('text') or '').partition('(')[2].rpartition(')')[0]
+        note = ' · '.join(x for x in (note, f"дашборд: {item.get('author') or 'владелец'}") if x)
+        try:
+            (service.withdraw if item['kind'] == 'withdraw' else service.topup)(
+                item['counterparty_uid'], item['amount'], METHOD_NONCASH, note=note, move_uid=item['uid'])
+        except DepositError as e:
+            self.db.rollback()
+            log.error(f'Депозит из дашборда не проведён: {e}')
+            return str(e)
+        return None
+
     def apply_payouts(self, payouts):
         """
         Принять выплаты, отмеченные владельцем в дашборде.
@@ -1320,18 +1410,18 @@ class SyncService:
             self._call('POST', '/sync/storage-requests/ack', acks)
 
         # Выплаты, отмеченные владельцем на карту
-        payouts = self._call('GET', '/sync/payouts')
-        payout_acks = self.apply_payouts(payouts)
-
-        if payout_acks['payouts']:
-            self._call('POST', '/sync/payouts/ack', payout_acks)
+        payouts = self.payouts_exchange()
+        try:
+            self.deposits_exchange()
+        except SyncError as e:
+            log.warning(f'Депозиты не отправлены: {e}')      # сервер ещё не обновили
 
         self._settings().set(LAST_OK_KEY, get_moscow_time().isoformat())
 
         return {
             'sent': pushed,
             'new_storage_requests': len(requests),
-            'new_payouts': len(payouts),
+            'new_payouts': payouts,
             'settings_from_dashboard': adopted,
         }
 

@@ -494,6 +494,7 @@ def _order_json(db, order):
             'car_brand': (order.car.brand or '') if order.car else '', 'car_model': (order.car.model or '') if order.car else '',
             'created': as_naive(order.created_at).strftime('%H:%M') if order.created_at else '',
             'stamp': stamp, 'status': order.status, 'paid': paid, 'sale': sale,
+            'refunded': _money(order.refunded_amount or 0),
             'truck': vehicle_classes.is_truck(db, order.vehicle_type),
             # Общие классы: класс уже выбран — «+ Мойка» его не спрашивает
             'known_class': (vehicle_classes.wash_class(db, order.wash_class or order.vehicle_type)
@@ -503,7 +504,7 @@ def _order_json(db, order):
             'cover': _cover_thumb(db, order, 300, 224),
             'client': ({'id': client.id, 'name': client.name or '',
                         'phone': format_phone(client.phone) if client.phone else '',
-                        'auto_discount': bool(order.auto_discount), 'group': group}
+                        'discount': _client_discount(db, order, client, paid), 'group': group}
                        if client is not None else None),
             'told': as_naive(told).strftime('%H:%M') if told else None,
             'recommendations': order.recommendations or '',
@@ -525,6 +526,19 @@ def _order_json(db, order):
             'time_text': time_text, 'unsaved': unsaved, 'autosave_minutes': autosave,
             'paid_masters': _paid_masters(db, order) if paid else '',
             'planned_minutes': order.planned_minutes or 0, 'shift_open': _shift_open(db)}
+
+
+def _client_discount(db, order, client, paid):
+    """«скидка 7%, до 8% — ещё 1 600 ₽» рядом с именем клиента."""
+    from services import client_discount
+    info = {'percent': 0, 'next': None, 'left': 0}
+    if not paid:
+        info.update(client_discount.state(db, client))
+    percent = client_discount.of_order(order)
+    if percent != info['percent']:
+        # В наряде — своя, запомненная: правила или сумма с тех пор поменялись
+        info.update(percent=percent, next=None)
+    return client_discount.text(info)
 
 
 def _customer(db, order, paid):

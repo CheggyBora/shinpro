@@ -152,8 +152,8 @@ check('выручка как в сервисе (с вычетом возврат
 check('выручка = 950 + 1200 + 1500 + 500 − 500', s['revenue'] == 3650.0, str(s['revenue']))
 check('возврат 500 виден', s['refunds'] == 500.0, str(s['refunds']))
 check('маржа и средний чек — как в сервисе',
-      s['margin'] == EXPECT['margin'] and s['average_check'] == EXPECT['average_check'],
-      f"{s['margin']}/{s['average_check']} vs {EXPECT['margin']}/{EXPECT['average_check']}")
+      s['profit'] == EXPECT['margin'] and s['average_check'] == EXPECT['average_check'],
+      f"{s['profit']}/{s['average_check']} vs {EXPECT['margin']}/{EXPECT['average_check']}")
 check('расходники 300 (три шиномонтажа)', s['consumables'] == 300.0, str(s['consumables']))
 mount = next(r for r in s['services'] if r['name'] == 'Шиномонтаж')
 check('детализация: шиномонтаж ×3, расходники 300', mount['count'] == 3 and mount['consumables'] == 300.0,

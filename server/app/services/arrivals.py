@@ -47,7 +47,7 @@ def clean_plate(value):
     машины с номерами других стран, и мотоциклы. Отсекаем только
     очевидный мусор.
     """
-    plate = plates.normalize(value)
+    plate = normalize_plate(plates.normalize(value))
     if not (4 <= len(plate) <= 12) or not plate.isalnum():
         raise ArrivalError('Впишите номер машины')
     return plate
@@ -95,7 +95,8 @@ def complete_plate(db, shop, plate):
     Номер без региона («А123ВВ») дополнить по базе, если такая машина
     у заказчика одна. Двух машин с одной основной частью у одного
     шиномонтажа почти не бывает, а дописать регион за человека —
-    сэкономить ему десять касаний в перчатке.
+    сэкономить ему десять касаний в перчатке. shop — точка или клиент:
+    нужен только заказчик (account_id).
     """
     if not plate or not plates.is_main_part(plate):
         return plate

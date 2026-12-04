@@ -183,7 +183,7 @@ class SalaryService:
             task = partners.job(item.partner_task_uid)
             if task is None or task.partner_status == ST_REFUSED:
                 continue
-            if task.partner_price is None:
+            if task.partner_price is None and not partners.price_can_wait(task):
                 names.append(item.service.name if item.service else task.title)
         return names
 
@@ -420,6 +420,13 @@ class SalaryService:
             goods = bool(getattr(item, 'is_goods', False))
             if getattr(order, 'is_warranty', False) and getattr(item, 'partner_task_uid', None):
                 continue  # гарантия: с работ у партнёров не начисляем (15.11.2026)
+            if getattr(item, 'partner_task_uid', None):
+                # С покраски и с работ у партнёров — по настройке (04.12.2026)
+                from services.partner_service import PartnerService, KIND_PAINT
+                job = PartnerService(self.db).job(item.partner_task_uid)
+                paint = job is not None and job.partner_kind == KIND_PAINT
+                if not (directions.admin_paint_on(self.db) if paint else directions.admin_partner_on(self.db)):
+                    continue
             name = item.service.name if item.service else f'Позиция №{item.id}'
             base = OrderService.item_total(item)
             if direction == directions.SHOP:

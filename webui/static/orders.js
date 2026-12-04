@@ -303,8 +303,8 @@ function drawHead(o) {
   if (o.client) {
     const c = o.client;
     rows.append(h('div', {class: 'o-row client'},
-      h('span', {class: c.auto_discount ? 'who ok' : 'who'},
-        [c.name, c.phone].filter(Boolean).join(' · ') || 'клиент без имени', c.auto_discount ? '  (автоскидка 5%)' : ''),
+      h('span', {class: c.discount ? 'who ok' : 'who'},
+        [c.name, c.phone].filter(Boolean).join(' · ') || 'клиент без имени', c.discount ? `  (${c.discount})` : ''),
       // Группа клиента — только код, что он значит — в Настройках
       h('button', {type: 'button', class: 'chip group', title: 'Группа клиента', onclick: () => groupPopup(o)},
         c.group ? h('b', {}, c.group) : null, '⋯'),
@@ -566,8 +566,13 @@ function drawLines(o, b, lines) {
 function drawFoot(o) {
   const foot = h('div', {class: 'o-foot'});
   if (o.paid) {
-    foot.append(h('div', {class: 'paid'}, `Оплачен · ${money(o.total)}`),
-      o.paid_masters ? h('span', {class: 'muted'}, o.paid_masters) : null);
+    foot.append(h('div', {class: 'paid'}, `Оплачен · ${money(o.total)}` + (o.refunded ? ` · возвращено ${money(o.refunded)}` : '')),
+      o.paid_masters ? h('span', {class: 'muted'}, o.paid_masters) : '',
+      // Накосячили (04.12.2026): вернуть деньги или переделать по гарантии
+      h('div', {class: 'back'},
+        o.total > o.refunded ? h('button', {type: 'button', class: 'btn', 
+          onclick: () => framePopup('/clients', `refund=${o.id}&mode=${state.mode}`, () => openOrder(o.id))}, 'Возврат') : null,
+        h('button', {type: 'button', class: 'btn', title: 'Новый наряд с теми же услугами по 0 ₽', onclick: () => warrantyFor(o)}, 'Гарантия')));
     return foot;
   }
   const select = (id, values, value, onchange, label) => h('select', {class: 'field', id, 'aria-label': label, onchange},
@@ -1000,6 +1005,24 @@ async function deleteOrder(o) {
   toast(res.message);
   state.orderId = null;
   loadTabs();
+}
+
+// Переделка по гарантии: новый наряд с теми же услугами по 0 ₽ — сразу в нём
+async function warrantyFor(o) {
+  const path = `/api/history/${o.id}/warranty`;
+  if (!await act(() => api('POST', path, {check: true}))) return;
+  const reason = h('input', {class: 'field', maxlength: 500, 'aria-label': 'Что и почему'});
+  win('Гарантийная переделка', h('form', {class: 'paybox', autocomplete: 'off', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => api('POST', path, {reason: reason.value}));
+    if (!res) return;
+    closeModal();
+    toast(res.message);
+    await openOrder(res.order_id);
+    loadTabs();
+  }}, h('span', {class: 'muted'}, `Будет новый наряд на ${o.plate}: те же услуги по 0 ₽. Что и почему переделываем:`), reason,
+  h('button', {type: 'submit', class: 'btn accent lg'}, 'Создать наряд')));
+  reason.focus();
 }
 
 async function coverBig(o) {

@@ -204,7 +204,7 @@ def _class_of(db, vehicle, wash):
 
 
 def _from_order(db, order_id):
-    """Как prefill_accept старого экрана: номер, клиент, телефон, водительское, транспорт, диаметр."""
+    """Как prefill_accept старого экрана: номер, клиент, телефон, транспорт, диаметр."""
     from services import OrderService
     order = OrderService(db).get_order_by_id(int(order_id))
     if order is None or order.car is None:
@@ -213,7 +213,6 @@ def _from_order(db, order_id):
     return {'order_id': order.id, 'plate': order.car.license_plate,
             # Наряд ещё не пробит — хранение строкой в него, платят вместе (04.12.2026)
             'open': order.status != 'paid' and 'tire' in (order.directions or 'tire').split(','),
-            'license': (client.driver_license or '') if client else '',
             'name': (client.name or '') if client else '',
             'phone': format_phone(client.phone) if client and client.phone else '',
             'client_id': client.id if client else None,
@@ -246,7 +245,7 @@ def _remembered(db, plate, car=None):
 def lookup(plate):
     """
     Вписали номер — что о машине уже известно (02.12.2026): владелец,
-    телефон, водительское, транспорт, размер шин и прошлые комплекты.
+    телефон, транспорт, размер шин и прошлые комплекты.
     Ничего не нашли — found: False, форма остаётся как есть.
     """
     from models import Car
@@ -262,10 +261,9 @@ def lookup(plate):
         client = car.client if car is not None else None
         name = (client.name if client else None) or (last.client_name if last else None) or ''
         phone = (client.phone if client else None) or (last.client_phone if last else None) or ''
-        license_ = (client.driver_license if client else None) or (last.driver_license if last else None) or ''
         vehicle = (car.vehicle_type if car is not None else None) or (last.vehicle_type if last else None)
         result = {'found': True, 'plate': plate, 'client_id': client.id if client else None,
-                  'name': name, 'phone': format_phone(phone) if phone else '', 'license': license_,
+                  'name': name, 'phone': format_phone(phone) if phone else '',
                   'vehicle': _class_of(db, vehicle, car.wash_class if car is not None else None) if vehicle else None,
                   'car_title': car.title if car is not None else '',
                   'diameter': car.wheel_diameter if car is not None and car.wheel_diameter in DIAMETERS else None}
@@ -321,7 +319,7 @@ def _clean(body):
         client_id = None
     text = lambda key, size: str(body.get(key) or '').strip()[:size]
     brand = text('brand', 100) or (tire_sizes.brands(sizes) or '')[:100] if sizes else text('brand', 100)
-    return {'plate': plate, 'license': text('license', 50), 'storage_type': storage_type,
+    return {'plate': plate, 'storage_type': storage_type,
             'diameter': diameter, 'sizes': sizes, 'wheel_type': wheel_type, 'brand': brand,
             'damage': text('damage', 500), 'wear': text('wear', 100), 'comments': text('comments', 1000),
             'name': text('name', 200), 'phone': text('phone', 50), 'client_id': client_id,
@@ -351,7 +349,7 @@ def accept(body):
     услуга «Хранение шин» по цене размера, оплата без зарплаты, чек,
     «отвезти на склад» — как accept_storage_with_payment старого экрана.
     """
-    from models import Client, Service, WorkOrderItem
+    from models import Service, WorkOrderItem
     from services import OrderService
     from services.print_service import PrintService
     from services.tire_storage_service import TireStorageService
@@ -387,7 +385,7 @@ def accept(body):
                 license_plate=data['plate'], wheel_diameter=data['diameter'], vehicle_type=data['vehicle'],
                 client_id=data['client_id'], create_client=False)
             storage = service.accept_storage(
-                data['plate'], data['license'], data['storage_type'], data['diameter'], data['brand'],
+                data['plate'], None, data['storage_type'], data['diameter'], data['brand'],
                 data['damage'], data['wear'], data['comments'], data['wheel_type'],
                 client_id=data['client_id'], client_name=data['name'], client_phone=data['phone'],
                 vehicle_type=data['vehicle'], sizes=data['sizes'])
@@ -399,11 +397,6 @@ def accept(body):
                     car.tire_sizes = tire_sizes.dump(data['sizes'])
                     if not car.wheel_diameter:
                         car.wheel_diameter = data['diameter']
-            # Вписали водительское — запоминаем за клиентом из наряда
-            if data['license'] and data['client_id']:
-                client = db.query(Client).filter(Client.id == data['client_id']).first()
-                if client is not None and not client.driver_license:
-                    client.driver_license = data['license']
             storage.work_order_id = work_order.id
             # Зарплаты с хранения нет; общая скидка наряда его не трогает
             db.add(WorkOrderItem(work_order_id=work_order.id, service_id=storage_service.id,

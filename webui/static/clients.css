@@ -48,15 +48,19 @@ body{overflow:hidden}
 .cl-sheet-foot{flex:none;display:flex;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line2)}
 .cl-sheet-foot .btn{min-width:120px}
 
-.cl-fields{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:10px 12px;align-items:center}
+.cl-back{text-align:right;white-space:nowrap}
+.cl-back .muted{font-size:12px}
+.cl-back .btn{margin-left:8px}
+.btn.cl-mini{height:28px;padding:0 10px;font-size:13px}
+.cl-fields{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr) auto;gap:10px 12px;align-items:center}
 .cl-fields > label{font-size:13px;color:var(--muted);white-space:nowrap}
 .cl-fields .field{width:100%;min-width:0}
-.cl-save{grid-column:3 / -1;display:flex;align-items:center;gap:var(--gap);justify-content:flex-end}
+.cl-save{display:flex;align-items:center;gap:var(--gap);justify-content:flex-end}
 .cl-badge{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .cl-badge b{font-size:15px;font-weight:800;color:var(--ink)}
 .cl-dots{width:var(--h);padding:0;font-size:18px;line-height:1;color:var(--muted)}
 .cl-save .btn.accent{order:2;min-width:120px}
-.cl-summary{margin:2px 0 4px;font-size:13px;color:var(--muted)}
+.cl-summary{white-space:pre-line;margin:2px 0 4px;font-size:13px;color:var(--muted)}
 
 .cl-sec-head{display:flex;align-items:center;gap:var(--gap);margin-top:6px}
 .cl-sec-head h3,.cl-h3{margin:0;font-size:15px;font-weight:800}

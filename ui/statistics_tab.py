@@ -486,10 +486,10 @@ class StatisticsTab:
             ("К оплате", item['total']),
             ("Расходники", -item['consumables']),
             ("Зарплата", -item['salary_total']),
-            ("Осталось шиномонтажу", item['margin']),
+            ("Прибыль с наряда", item['margin']),
         ]
         for index, (title, value) in enumerate(rows):
-            bold = title in ('К оплате', 'Осталось шиномонтажу')
+            bold = title in ('К оплате', 'Прибыль с наряда')
             row = ttk.Frame(summary, style='White.TFrame')
             row.pack(fill='x', pady=1)
             ttk.Label(row, text=title,

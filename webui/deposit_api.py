@@ -9,6 +9,7 @@ from datetime import date, datetime
 from models.cash import METHOD_CASH, METHOD_NONCASH
 from utils import as_naive, get_moscow_time
 from webui.api import ApiError, _db
+from webui.settings_api import money
 
 on_changed = None
 
@@ -271,8 +272,8 @@ def add_custom(order_id, body):
 ROUTES = [
     ('GET', ('api', 'deposits'), lambda p, b, q: customers()),
     ('GET', ('api', 'deposit'), lambda p, b, q: customer(q.get('uid'))),
-    ('POST', ('api', 'deposit', 'topup'), lambda p, b, q: topup(b)),
-    ('POST', ('api', 'deposit', 'withdraw'), lambda p, b, q: withdraw(b)),
+    ('POST', ('api', 'deposit', 'topup'), money(lambda p, b, q: topup(b))),
+    ('POST', ('api', 'deposit', 'withdraw'), money(lambda p, b, q: withdraw(b))),
     ('GET', ('api', 'deposit', 'act'), lambda p, b, q: act(q.get('uid'), q.get('from'), q.get('to'))),
     ('GET', ('api', 'order', '{id}', 'customers'), lambda p, b, q: order_customers(p[2])),
     ('POST', ('api', 'order', '{id}', 'customer'), lambda p, b, q: set_customer(p[2], b.get('uid'), b.get('name'))),

@@ -279,6 +279,17 @@ class DashboardService:
     # Сводка
     # ------------------------------------------------------------------
 
+    def outside(self, period):
+        """
+        Аренда, вода и прочие ордера мимо нарядов. По направлениям они не
+        делятся: у выбранной мойки или шиномонтажа их нет.
+        """
+        from app.services import cash
+        if self.direction:
+            return {}, {}
+        ids = self.shop_ids if self.shop_ids is not None else list(self._shop_titles())
+        return cash.outside(self.db, ids, period)
+
     def summary(self, day_from, day_to):
         period = self._period(day_from, day_to)
         orders = self._orders_query(period).all()
@@ -305,6 +316,18 @@ class DashboardService:
                 Visit.is_deleted.is_(False),
                 self._in_period(period)))).scalar() or 0.0
 
+        # Отдали партнёрам за покраску, сварку, шины (04.12.2026) — это не
+        # деньги цеха, в «осталось» их быть не должно
+        from app.services.analytics import Analytics
+        jobs = Analytics.jobs_of(self, orders)
+        partners = sum(
+            task.partner_price or 0.0 for order in orders if jobs
+            for item, _kind, task in Analytics.lines(order, jobs)
+            if task is not None and self.direction in (None, _line_direction(item)))
+
+        expenses, income = self.outside(period)
+        left = round(revenue - refunded - float(salary) - consumables - partners, 2)
+
         paid_orders = [order for order in orders if self._revenue(order) > 0]
         average = round(revenue / len(paid_orders), 2) if paid_orders else 0.0
 
@@ -328,9 +351,13 @@ class DashboardService:
             'after_fees': round(revenue - refunded - fees, 2),
             'consumables': round(consumables, 2),
             'salary': round(float(salary), 2),
-            # Что осталось цеху после зарплаты и материалов. Не прибыль:
-            # аренду, налоги и прочее программа не знает и знать не должна
-            'left': round(revenue - refunded - float(salary) - consumables, 2),
+            'partners': round(partners, 2),
+            # left — после зарплаты, материалов и партнёров; прибыль — ещё без
+            # комиссии банка, аренды и прочих расходных ордеров (04.12.2026)
+            'left': left,
+            'expenses': expenses,
+            'income': income,
+            'profit': round(left - fees - sum(expenses.values()) + sum(income.values()), 2),
             'by_day': self.by_day(day_from, day_to, period),
             'control': self.control(orders, period),
         }

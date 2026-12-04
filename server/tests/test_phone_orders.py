@@ -153,6 +153,20 @@ with TestClient(app) as http:
     db.close()
     check('новый наряд сразу в телефоне', {c['order_local_id'] for c in ivan.get('/m/cars').json()['cars']} == {101, 102})
 
+    from app.models import SalaryPayout, PENDING
+    db = SessionLocal()
+    quiet = http.get('/sync/desk?wait=0&payouts=1&commands=0', headers=KEY).json()
+    db.add(SalaryPayout(shop_id=db.query(Shop).first().id, employee_local_id=1, amount=500, method='card',
+                        paid_at=shop_now(), source='dashboard', sync_state=PENDING))
+    db.commit()
+    check('выдача зарплаты будит программу сразу', quiet == {'commands': []}
+          and http.get('/sync/desk?wait=10&payouts=1&commands=0', headers=KEY).json() == {'commands': [], 'payouts': True})
+    check('старая программа о ней не спрашивает', http.get('/sync/desk?wait=0', headers=KEY).json() == {'commands': []})
+    pay = http.get('/sync/payouts', headers=KEY).json()[0]
+    http.post('/sync/payouts/ack', headers=KEY, json={'payouts': [{'server_id': pay['server_id'], 'local_id': 1, 'accepted': True}]})
+    check('забрали — больше не будит', http.get('/sync/desk?wait=0&payouts=1', headers=KEY).json() == {'commands': []})
+    db.close()
+
     db = SessionLocal()
     shop = db.query(Shop).first()
     person = db.query(ShopEmployee).filter(ShopEmployee.local_id == 1).first()

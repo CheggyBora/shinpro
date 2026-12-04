@@ -69,6 +69,8 @@ class WorkOrder(Base):
     wheel_diameter = Column(String(10), nullable=False)
     vehicle_type = Column(String(50), default='car')
     auto_discount = Column(Boolean, default=False)
+    # Скидка клиента, %, на момент, когда его вписали (services/client_discount.py)
+    client_discount = Column(Integer, nullable=True)
     general_discount = Column(Integer, default=0)
     rim_discount = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), default=get_moscow_time)

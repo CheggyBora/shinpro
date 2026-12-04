@@ -18,7 +18,7 @@ from app.models.live import LiveTicket
 from app.models.task import (Task, Counterparty, PartnerMessage, PartnerQuote, CATEGORIES, CATEGORY_TITLES,
                              SOURCES)
 from app.models.stock import StockItem
-from app.models.cash import CashOrder
+from app.models.cash import CashOrder, DepositMove
 from app.models.bot import TelegramChat
 from app.models.links import ShopClient, ShopCar
 from app.models.shop import (Appointment, BookingDay, StoredSet, Visit,
@@ -31,7 +31,7 @@ from app.models.staff import (StaffUser, StaffAction, ROLE_OWNER, ROLE_ADMIN,
                               PERMISSION_TITLES, PERM_REVENUE, PERM_ORDERS,
                               PERM_SALARY_ALL, PERM_SALARY_PAY,
                               PERM_BOOKING, PERM_STORAGE, PERM_CLIENTS,
-                              PERM_STAFF, PERM_CALENDAR, PERM_STOCK, PERM_CASH,
+                              PERM_STAFF, PERM_CALENDAR, PERM_STOCK, PERM_CASH, PERM_CASH_EDIT,
                               PERM_CALENDAR_EDIT, PERM_PARTNERS, PERM_PARTNERS_EDIT,
                               PERM_BOOKING_EDIT, PERM_STAFF_VIEW, EDIT_IMPLIES, SECTIONS,
                               REPORTS, REPORT_KINDS)
@@ -48,7 +48,7 @@ __all__ = [
     'MasterDevice', 'OpenOrder', 'OrderPhoto', 'Arrival', 'ShopService', 'WorkOffer', 'MasterEvent',
     'PushSubscription', 'LiveTicket',
     'Task', 'Counterparty', 'CATEGORIES', 'CATEGORY_TITLES', 'SOURCES',
-    'StockItem', 'CashOrder',
+    'StockItem', 'CashOrder', 'DepositMove',
     'Appointment', 'BookingDay', 'StoredSet', 'Visit', 'VisitItem',
     'SalaryAccrual', 'SalaryPayout', 'ShopEmployee', 'ShopShift',
     'QueueSnapshot',
@@ -57,7 +57,7 @@ __all__ = [
     'ROLE_PERMISSIONS', 'ALL_PERMISSIONS', 'PERMISSION_TITLES',
     'PERM_REVENUE', 'PERM_ORDERS', 'PERM_SALARY_ALL', 'PERM_SALARY_PAY',
     'PERM_BOOKING', 'PERM_STORAGE', 'PERM_CLIENTS', 'PERM_STAFF',
-    'PERM_CALENDAR', 'PERM_STOCK', 'PERM_CASH', 'REPORTS', 'REPORT_KINDS',
+    'PERM_CALENDAR', 'PERM_STOCK', 'PERM_CASH', 'PERM_CASH_EDIT', 'REPORTS', 'REPORT_KINDS',
     'PERM_CALENDAR_EDIT', 'PERM_PARTNERS', 'PERM_PARTNERS_EDIT', 'PERM_BOOKING_EDIT',
     'PERM_STAFF_VIEW', 'EDIT_IMPLIES', 'SECTIONS',
 ]
