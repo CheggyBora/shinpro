@@ -73,9 +73,13 @@ with TestClient(app) as http:
 
     folder = os.path.join(_dir, str(shop.id))
     for index in range(25):
-        open(os.path.join(folder, f'202601{index + 1:02d}_120000.db.gz'), 'wb').write(data)
+        open(os.path.join(folder, f'20260101_12{index:02d}00.db.gz'), 'wb').write(data)
     http.post('/sync/backup', headers=KEY, content=data)
     check('хранится 20 последних', len(backup_api.copies(shop)) == 20, str(len(backup_api.copies(shop))))
+    names = [f'202603{day:02d}_{hour:02d}0000.db.gz' for day in range(31, 0, -1) for hour in (20, 10)]
+    left = [name for name in names if name not in backup_api.stale(names)]
+    check('и по одной за день, вечерняя', left[:20] == names[:20]
+          and left[20:] == [name for name in names[20:] if name[9:11] == '20'], str(left[18:24]))
 
 print('-' * 60)
 if _failures:

@@ -4,8 +4,8 @@
 Локальные копии (backup_service) лежат на том же диске, что и база:
 умер диск — пропали обе. Поэтому копия уходит ещё и на сервер:
 
-  · при запуске программы — если с прошлой отправки прошло больше трёх
-    часов;
+  · при запуске программы и каждый час, пока она открыта (04.12.2026:
+    умрёт компьютер посреди дня — пропадёт не больше часа);
   · при закрытии смены — всегда.
 
 На новом компьютере: чистая программа → код подключения → «Восстановить
@@ -20,6 +20,7 @@ import os
 import sqlite3
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
@@ -27,7 +28,7 @@ from datetime import datetime, timedelta
 from logger import log
 
 SENT_KEY = 'cloud_backup_at'
-EVERY = timedelta(hours=3)
+EVERY = timedelta(hours=1)
 TIMEOUT = 120
 
 
@@ -109,6 +110,18 @@ def upload(db_path, force=False):
         return True
     finally:
         db.close()
+
+
+def keep_sending(db_path, pause=300):
+    """Пока программа открыта: прошёл час — отправить. Нет связи — попробовать через пять минут."""
+    def worker():
+        while True:
+            try:
+                upload(db_path)
+            except Exception as e:
+                log.warning(f'Копия базы на сервер не ушла: {e}')
+            time.sleep(pause)
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def upload_in_background(db_path, force=False):

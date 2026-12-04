@@ -846,14 +846,19 @@ class DashboardService:
             return {}
         shop_ids = {order.shop_id for order in orders}
         local_ids = {order.local_id for order in orders}
+        # Снимок позже самого наряда — не его: цех начал с чистой базы, и
+        # номера нарядов пошли заново (случай РИФ, 04.12.2026)
+        closed = {(order.shop_id, order.local_id): order.visited_at for order in orders}
         rows = self.db.query(OrderPhoto.id, OrderPhoto.shop_id,
-                             OrderPhoto.order_local_id).filter(
+                             OrderPhoto.order_local_id, OrderPhoto.created_at).filter(
             OrderPhoto.kind == 'cover',
             OrderPhoto.shop_id.in_(shop_ids),
             OrderPhoto.order_local_id.in_(local_ids)).order_by(
             OrderPhoto.created_at, OrderPhoto.id).all()
         return {(shop_id, local_id): photo_id
-                for photo_id, shop_id, local_id in rows}
+                for photo_id, shop_id, local_id, taken in rows
+                if not (taken and closed.get((shop_id, local_id))
+                        and taken > closed[(shop_id, local_id)] + timedelta(days=2))}
 
     def _order_row(self, order, covers=None):
         masters = []

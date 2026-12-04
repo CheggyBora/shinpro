@@ -2,8 +2,8 @@
 Копия базы цеха на сервере (решение владельца 13.11.2026).
 
 Компьютер на точке может умереть вместе с диском — а с ним и локальные
-копии. Программа шлёт сюда сжатую копию всей базы (при запуске, не чаще
-раза в три часа, и при закрытии смены). На новом компьютере: чистая
+копии. Программа шлёт сюда сжатую копию всей базы (каждый час и
+при закрытии смены). На новом компьютере: чистая
 программа → код подключения → «Восстановить с сервера» — и всё на месте:
 неоплаченные наряды, категории мастеров, рецепты, история склада.
 
@@ -26,6 +26,7 @@ from app.utils import now as shop_now
 router = APIRouter(prefix='/sync/backup', tags=['Обмен: копия базы цеха'])
 
 KEEP = 20
+KEEP_DAYS = 30
 MAX_BYTES = 300 * 1024 * 1024
 LAST_KEY = 'backup_last_at'
 NAME = re.compile(r'^\d{8}_\d{6}\.db\.gz$')
@@ -49,6 +50,16 @@ def copies(shop):
     return sorted((name for name in os.listdir(folder) if NAME.match(name)), reverse=True)
 
 
+def stale(names):
+    """Лишние копии: живут 20 последних и по одной за день — ещё 30 дней (04.12.2026)."""
+    days = {}
+    for name in names[KEEP:]:
+        days.setdefault(name[:8], name)       # имена от новых к старым: последняя за день
+    keep = set(list(days.values())[:KEEP_DAYS]) - {
+        name for name in days.values() if any(fresh[:8] == name[:8] for fresh in names[:KEEP])}
+    return [name for name in names[KEEP:] if name not in keep]
+
+
 def last_at(db, shop):
     return shop_settings.get(db, LAST_KEY, shop=shop)
 
@@ -65,7 +76,7 @@ async def upload(request: Request, shop=Depends(require_sync_key), db: Session =
     folder = _folder(shop)
     with open(os.path.join(folder, name), 'wb') as out:
         out.write(data)
-    for old in copies(shop)[KEEP:]:
+    for old in stale(copies(shop)):
         try:
             os.remove(os.path.join(folder, old))
         except OSError:

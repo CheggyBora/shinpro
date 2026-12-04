@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, event, text
 from sqlalchemy.orm import relationship
 from config import Base
 from utils import get_moscow_time
@@ -236,3 +236,21 @@ class WorkOrder(Base):
 
     car = relationship("Car", backref="work_orders")
     client = relationship("Client", backref="work_orders")
+
+
+@event.listens_for(WorkOrder, 'before_insert')
+def _never_reuse_number(mapper, connection, order):
+    """
+    Номер удалённого наряда второй раз не выдаём (04.12.2026). SQLite после
+    удаления последней записи отдаёт её номер следующей — и новый наряд
+    получал обложку, фото и переписку удалённого: они лежат на сервере по
+    номеру. Удаления записаны в журнале действий — по нему и считаем.
+    """
+    if order.id is not None:
+        return
+    top = connection.scalar(text('SELECT MAX(id) FROM work_orders')) or 0
+    used = connection.scalar(text("SELECT MAX(entity_id) FROM audit_log WHERE entity_type = 'work_order'")) or 0
+    if used > top:
+        # Два наряда одной записью: второй ещё не видит первого в базе
+        order.id = max(used, connection.info.get('order_number', 0) if connection.info.get('order_after') == used else 0) + 1
+        connection.info['order_after'], connection.info['order_number'] = used, order.id

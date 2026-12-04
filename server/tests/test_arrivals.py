@@ -435,6 +435,10 @@ with TestClient(app) as http:
 
     print()
     print('=== Дашборд: обложка у наряда ===')
+    # Обложку снимают до закрытия наряда: снимок позже — от другого наряда с тем же номером
+    from datetime import datetime
+    db.get(OrderPhoto, first_photo).created_at = datetime(2026, 10, 26, 14, 0)
+    db.commit()
     http.post('/sync/push', headers=KEY, json={
         'visits': [{'local_id': 1243, 'license_plate': 'А123ВВ777',
                     'visited_at': '2026-10-26T14:52:00', 'total_amount': 4800,

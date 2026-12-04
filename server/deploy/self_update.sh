@@ -37,7 +37,7 @@ chown -R root:root "$SRC_ROOT/server"
 
 rsync -a --delete \
     --exclude '.env' --exclude 'venv' --exclude '*.db' \
-    --exclude '/photos/' --exclude '/plate-models/' --exclude '/downloads/' \
+    --exclude '/photos/' --exclude '/plate-models/' --exclude '/downloads/' --exclude '/shop-backups/' \
     "$SRC_ROOT/server/" "$APP_DIR/"
 chown -R tire:tire "$APP_DIR"
 bash "$SRC_ROOT/server/deploy/update.sh"

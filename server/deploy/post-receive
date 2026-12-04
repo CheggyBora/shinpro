@@ -53,7 +53,7 @@ while read -r _old _new ref; do
     # попала бы и папка кода app/models
     rsync -a --delete \
         --exclude '.env' --exclude 'venv' --exclude '*.db' \
-        --exclude '/photos/' --exclude '/plate-models/' --exclude '/downloads/' \
+        --exclude '/photos/' --exclude '/plate-models/' --exclude '/downloads/' --exclude '/shop-backups/' \
         "$SRC/server/" "$APP/"
     chown -R tire:tire "$APP"
 

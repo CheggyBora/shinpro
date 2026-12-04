@@ -102,6 +102,13 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Ошибка инициализации БД: {e}")
 
+    # Рядом положили старую базу: начать с чистого листа, кроме хранения
+    try:
+        from services import start_over
+        start_over.offer()
+    except Exception as e:
+        log.error(f"Перенос хранения не предложен: {e}")
+
     try:
         from config import get_db
         from webui import welcome_api
@@ -113,12 +120,12 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Первый запуск не отмечен: {e}")
 
-    # Копия базы — ещё и на сервер (не чаще раза в три часа): умрёт диск —
+    # Копия базы — ещё и на сервер (каждый час, пока программа открыта): умрёт диск —
     # базу поднимут на новом компьютере (решение владельца 13.11.2026)
     try:
         from services import cloud_backup
         if db_file:
-            cloud_backup.upload_in_background(db_file)
+            cloud_backup.keep_sending(db_file)
     except Exception as e:
         log.error(f"Копия базы на сервер не запущена: {e}")
 
