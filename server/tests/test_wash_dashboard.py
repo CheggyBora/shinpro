@@ -255,7 +255,7 @@ with TestClient(app) as http:
           str(wash['salary']))
     check('средний чек мойки', wash['average_check'] == 1000.0,
           str(wash['average_check']))
-    check('осталось мойке = 2800 − 840 − 50', wash['left'] == 1910.0,
+    check('осталось мойке = 2800 − 840, расходники не вычитаются', wash['left'] == 1960.0,
           str(wash['left']))
     day = wash['by_day'][-1]
     check('по дням: мойка за вычетом своей доли возврата',

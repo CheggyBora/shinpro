@@ -251,7 +251,8 @@ if summary is not None:
     check('в тексте сводки строка депозита', 'с депозитов' in text)
     check('внесли 5 000, списали 5 000, вернули 1 400 и 400, осталось 1 000', summary['deposits'] == {
         'topup': 5000, 'spent': 5000, 'refunded': 1400, 'withdrawn': 400, 'left': 1000}, str(summary['deposits']))
-    check('и в тексте', all(t in text for t in ('внесли: 5 000 ₽', 'списали за работу: 5 000 ₽', 'осталось на депозитах: <b>1 000 ₽</b>')), text)
+    check('и в тексте', all(t in text for t in ('внесли на депозиты: 5 000', 'вернули с депозитов: 400',
+                                                 'на депозитах всего осталось: 1 000')), text)
     from services.sync_service import SyncService
     check('остаток уходит в дашборд', SyncService(db)._collect_settings()['deposit_total'] == '1000.0')
 

@@ -1614,7 +1614,7 @@ function profitCard(d, dir) {
   return '<div class="card"><h2>Из чего сложилась прибыль</h2>'
     + '<div class="line"><span>Оборот' + (d.refunded ? ' — уже без возвратов ' + money(d.refunded) : '') + '</span><b>'
     + money(d.net_revenue) + '</b></div>'
-    + line('Зарплата', d.salary, '−') + line('Расходники', d.consumables, '−') + line('Отдали партнёрам', d.partners, '−')
+    + line('Зарплата', d.salary, '−') + line('Отдали партнёрам', d.partners, '−')
     + line('Комиссия банка', d.fees, '−') + each(d.expenses, '−') + each(d.income, '+')
     + '<div class="line"><span><b>Прибыль</b></span><b>' + money(d.profit) + '</b></div>'
     + (dir ? '<div class="hint">Аренда и прочие общие расходы по направлениям не делятся. Прибыль всей точки — в «Аналитике».</div>' : '')
@@ -1645,7 +1645,7 @@ function loadAnalytics() {
         + '<div class="line"><span>Выручка</span><b>' + money(row.revenue) + '</b></div>'
         + '<div class="line"><span>Нарядов</span><b>' + row.orders + '</b></div>'
         + line('Из них допродажи', row.extra) + line('Средний чек', row.average) + line('Возвраты', row.refunded) + line('Зарплата', row.salary)
-        + line('Расходники', row.consumables) + line('Отдали партнёрам', row.partner)
+        + line('Отдали партнёрам', row.partner)
         + line('Наша маржа', row.margin)
         + (row.partner_unknown ? '<div class="line"><span>Без цены партнёра</span><b class="bad">' + row.partner_unknown + '</b></div>' : '')
         + '<div class="line"><span><b>Прибыль</b></span><b>' + money(row.left) + '</b></div>'

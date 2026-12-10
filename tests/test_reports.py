@@ -69,7 +69,7 @@ check('сумма без скидки 1000', first['full_price'] == 1000.0, str(
 check('расходники 100', first['consumables'] == 100.0, str(first['consumables']))
 check('зарплата 40% от базы 850 = 340', first['salary_total'] == 340.0,
       str(first['salary_total']))
-check('маржа 950 - 100 - 340 = 510', first['margin'] == 510.0, str(first['margin']))
+check('маржа 950 - 340 = 610, расходники не вычитаются', first['margin'] == 610.0, str(first['margin']))
 check('автомобиль указан', first['license_plate'] == 'А123ВВ777')
 check('клиент указан', first['client_name'] == 'Андрей')
 check('способ оплаты', first['payment_method'] == 'Наличные')
@@ -103,8 +103,8 @@ summary = stats.get_sales_statistics(*PERIOD)
 tyre = next(s for s in summary['services'] if s['name'] == 'Шиномонтаж')
 check('расходники по услуге посчитаны', tyre['consumables'] == 200.0,
       str(tyre['consumables']))
-check('маржа по услуге = выручка минус расходники',
-      round(tyre['revenue'] - tyre['consumables'], 2) == tyre['margin'],
+check('маржа по услуге = выручка, расходники не вычитаются',
+      round(tyre['revenue'], 2) == tyre['margin'],
       f"{tyre['revenue']} - {tyre['consumables']} vs {tyre['margin']}")
 
 balance = next(s for s in summary['services'] if s['name'] == 'Балансировка')
@@ -112,8 +112,8 @@ check('услуга без материалов имеет нулевые рас
 
 print('\n=== Итоговая маржа учитывает зарплату ===')
 check('зарплата в сводке есть', summary['total_salary'] > 0, str(summary['total_salary']))
-check('маржа = выручка - расходники - зарплата',
-      round(summary['total_revenue'] - summary['total_consumables']
+check('маржа = выручка - зарплата, расходники не вычитаются',
+      round(summary['total_revenue']
             - summary['total_salary'], 2) == summary['margin'],
       f"{summary['total_revenue']} - {summary['total_consumables']} "
       f"- {summary['total_salary']} vs {summary['margin']}")

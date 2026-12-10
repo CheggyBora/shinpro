@@ -207,8 +207,9 @@ with TestClient(app) as client:
     # 400 + 360 + 450 + 1500, начисление по удалённому не считается
     check('зарплата без удалённого наряда', summary['salary'] == 2710.0,
           str(summary['salary']))
-    check('осталось цеху = 5700 - 2710 - 200',
-          summary['left'] == 2790.0, str(summary['left']))
+    # Расходники нарядов — только база зарплаты, не расход (10.12.2026)
+    check('осталось цеху = 5700 - 2710, расходники не вычитаются',
+          summary['left'] == 2990.0, str(summary['left']))
 
     print('\n=== Выручка по дням ===')
     days = {row['day']: row for row in summary['by_day']}

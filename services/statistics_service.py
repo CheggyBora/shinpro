@@ -108,7 +108,7 @@ class StatisticsService:
                 'refund_reason': order.refund_reason,
                 # Что осталось шиномонтажу после возврата, материалов и зарплаты
                 'partners': partners,
-                'margin': round(net - consumables - salary_total - partners, 2),
+                'margin': round(net - salary_total - partners, 2),
                 'payment_method': order.payment_title,
             })
 
@@ -363,7 +363,8 @@ class StatisticsService:
         from services.partner_service import PartnerService
         total_partners = sum(t.partner_price or 0 for group in PartnerService(self.db).of_orders(
             [o.id for o in orders]).values() for t in group)
-        margin = total_revenue - total_consumables - total_salary - total_fees - total_partners
+        # Расходники нарядов — не расход, только база зарплаты (10.12.2026)
+        margin = total_revenue - total_salary - total_fees - total_partners
 
         # Прибыль — ещё и без аренды, воды и прочих расходных ордеров
         from models.cash import CashOrder
@@ -384,7 +385,7 @@ class StatisticsService:
                 'consumables': round(data['consumables'], 2),
                 # По услуге маржа считается без зарплаты: она начисляется
                 # с наряда целиком и по услугам не делится
-                'margin': round(data['revenue'] - data['consumables'], 2),
+                'margin': round(data['revenue'], 2),
             }
             for name, data in services_stats.items()
         ]

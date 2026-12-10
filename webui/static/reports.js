@@ -65,7 +65,8 @@ function drawSummary(s) {
   $('stRevenue').textContent = rub(s.revenue);
   $('stMargin').textContent = rub(s.profit);
   // Возвраты и гарантию — только когда они есть, чтобы не забивать карточку нулями
-  const parts = [`расходники ${rub(s.consumables)}`, `зарплата ${rub(s.salary)}`];
+  // Расходники нарядов — не расход: расход — их закупка ордером (10.12.2026)
+  const parts = [`зарплата ${rub(s.salary)}`];
   if (s.partners) parts.push(`партнёрам ${rub(s.partners)}`);
   if (s.fees) parts.push(`комиссия банка ${rub(s.fees)}`);
   for (const e of s.expenses) parts.push(`${e.name.toLowerCase()} ${rub(e.amount)}`);
@@ -129,7 +130,7 @@ function orderDetails(o) {
   const totals = [['Сумма без скидки', o.full_price], ['Скидка', -o.discount], ['К оплате', o.total, true]];
   if (o.refunded) totals.push(['Возврат', -o.refunded]);
   if (o.partners) totals.push(['Отдали партнёру', -o.partners]);
-  totals.push(['Расходники', -o.consumables], ['Зарплата', -o.salary_total], ['Прибыль с наряда', o.margin, true]);
+  totals.push(['Зарплата', -o.salary_total], ['Прибыль с наряда', o.margin, true]);
   const sum = h('div', {class: 'rp-sum'}, totals.map(([t, v, bold]) => h('div', {class: 'rp-sumrow' + (bold ? ' b' : '')},
     h('span', {}, t), h('span', {}, rub(v)))));
   $('modalBox').classList.add('rp-wide');

@@ -80,6 +80,45 @@ print(f'    Сумма {subtotal:.0f} ₽, скидка {subtotal - lines:.0f} �
 check('сумма строк равна сумме к оплате', lines == total, f'{lines} vs {total}')
 check('скидка положительная', subtotal - lines > 0, str(subtotal - lines))
 
+print('\n=== Скидка — с суммы всего наряда (владелец 10.12.2026) ===')
+# Было: 10% снимали с каждого колеса и округляли — 275 ₽ давали 248, и
+# 10% от 6 600 выходили 5 944. Должно быть ровно 5 940
+db.add(Service(name='Снятие-установка', vehicle_type='car', price_r16=275.0))
+db.add(Service(name='Монтаж', vehicle_type='car', price_r16=275.0))
+db.add(Service(name='Хранение', vehicle_type='car', price_r16=4400.0))
+db.commit()
+big = order_service.create_order('В777ВВ777', 'R16', 'car')
+for name in ('Снятие-установка', 'Монтаж', 'Хранение'):
+    order_service.add_service_to_order(big.id, db.query(Service).filter_by(name=name).one().id)
+for item in order_service.get_order_items(big.id):
+    order_service.update_item_full(item.id, 1 if item.service.name == 'Хранение' else 4, item.price, 0)
+order_service.update_general_discount(big.id, 10)
+big_items = order_service.get_order_items(big.id)
+full = sum(OrderService.item_total_without_discount(i) for i in big_items)
+check('сумма без скидки 6 600', full == 6600, str(full))
+check('10% от 6 600 = 5 940', order_service.calculate_total(big.id) == 5940, str(order_service.calculate_total(big.id)))
+check('строки складываются в 5 940', sum(OrderService.item_total(i) for i in big_items) == 5940)
+wheel = next(i for i in big_items if i.service.name == 'Монтаж')
+check('колесо 275 ₽ со скидкой — 247,50, строка 990', OrderService.item_unit_price(wheel) == 247.5
+      and OrderService.item_total(wheel) == 990, f'{OrderService.item_unit_price(wheel)} {OrderService.item_total(wheel)}')
+from services.print_service import unit_text
+check('в чеке цена штуки с копейками: 247,50', unit_text(247.5) == '247,50' and unit_text(990) == '990')
+
+# Копейки по строкам раскладываются так, что сумма всё равно сходится
+odd = order_service.create_order('С555СС777', 'R16', 'car')
+for name in ('Балансировка', 'Мойка', 'Шиномонтаж'):
+    order_service.add_service_to_order(odd.id, services[name].id)
+for item in order_service.get_order_items(odd.id):
+    order_service.update_item_full(item.id, 3, item.price, 0)
+order_service.update_general_discount(odd.id, 7)
+odd_items = order_service.get_order_items(odd.id)
+exact = sum(i.price * i.quantity * 0.93 for i in odd_items)
+check('скидка 7% с наряда целиком: итог — округлённая точная сумма',
+      order_service.calculate_total(odd.id) == money_round(exact), f'{order_service.calculate_total(odd.id)} vs {exact}')
+check('строки целыми рублями и складываются в итог',
+      all(OrderService.item_total(i) == int(OrderService.item_total(i)) for i in odd_items)
+      and sum(OrderService.item_total(i) for i in odd_items) == order_service.calculate_total(odd.id))
+
 print('\n=== Скидка никогда не выходит отрицательной ===')
 order_service.update_general_discount(order.id, 0)
 items = order_service.get_order_items(order.id)

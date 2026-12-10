@@ -326,7 +326,8 @@ class DashboardService:
             if task is not None and self.direction in (None, _line_direction(item)))
 
         expenses, income = self.outside(period)
-        left = round(revenue - refunded - float(salary) - consumables - partners, 2)
+        # Расходники нарядов — только база зарплаты; расход — закупка ордером (10.12.2026)
+        left = round(revenue - refunded - float(salary) - partners, 2)
 
         paid_orders = [order for order in orders if self._revenue(order) > 0]
         average = round(revenue / len(paid_orders), 2) if paid_orders else 0.0

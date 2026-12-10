@@ -5,6 +5,7 @@ from services.shift_service import ShiftService
 from services.client_service import ClientService
 from services import client_discount
 from datetime import timedelta
+from decimal import Decimal, ROUND_FLOOR
 from utils import normalize_plate, money_round, get_moscow_time, as_naive
 
 class OrderService:
@@ -605,14 +606,50 @@ class OrderService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def item_unit_price(item) -> float:
-        """Цена за единицу со скидкой, округлённая до рубля."""
-        return money_round(item.price * (1 - item.discount_percent / 100))
+    def _line_exact(item) -> Decimal:
+        """Строка до копейки: цена × количество минус скидка, без округления."""
+        full = Decimal(str(money_round(item.price))) * int(item.quantity or 0)
+        percent = int(item.discount_percent or 0)
+        return (full * (100 - percent) / 100).quantize(Decimal('0.01'))
+
+    @staticmethod
+    def line_totals(items) -> dict:
+        """
+        Скидка — с суммы всего наряда, округление одно (владелец 10.12.2026).
+
+        Раньше скидку снимали с каждого колеса и округляли его до рубля:
+        275 ₽ − 10% = 247,50 → 248, на четыре колеса 992 вместо 990, и 10%
+        от 6 600 выходили 5 944. Теперь итог — округлённая сумма строк до
+        копейки, а по строкам он раскладывается целыми рублями так, чтобы
+        строки сложились ровно в него: лишний рубль — строкам с большими копейками.
+        """
+        items = list(items)
+        exact = [OrderService._line_exact(i) for i in items]
+        target = Decimal(str(money_round(float(sum(exact, Decimal(0))))))
+        whole = [e.to_integral_value(rounding=ROUND_FLOOR) for e in exact]
+        left = int(target - sum(whole, Decimal(0)))
+        for k in sorted(range(len(items)), key=lambda k: -(exact[k] - whole[k]))[:max(0, left)]:
+            whole[k] += 1
+        return {id(item): float(value) for item, value in zip(items, whole)}
 
     @staticmethod
     def item_total(item) -> float:
-        """Стоимость позиции: округлённая цена за единицу умножается на количество."""
-        return OrderService.item_unit_price(item) * item.quantity
+        """Стоимость позиции — её доля в итоге наряда (см. line_totals)."""
+        siblings = None
+        try:
+            order = getattr(item, 'work_order', None)
+            siblings = list(order.items) if order is not None else None
+        except Exception:
+            siblings = None
+        if not siblings or not any(s is item for s in siblings):
+            siblings = [item]
+        return OrderService.line_totals(siblings)[id(item)]
+
+    @staticmethod
+    def item_unit_price(item) -> float:
+        """Цена за единицу со скидкой: стоимость позиции на количество (бывает с копейками)."""
+        quantity = int(item.quantity or 0)
+        return round(OrderService.item_total(item) / quantity, 2) if quantity else 0.0
 
     @staticmethod
     def item_total_without_discount(item) -> float:

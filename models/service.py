@@ -90,6 +90,9 @@ class Service(Base):
     # С этой позиции зарплата не идёт никому: вентиль под датчик сам и есть
     # расходник (решение владельца 03.12.2026)
     no_salary = Column(Boolean, default=False, nullable=False, server_default='0')
+    # Отдельной строкой в сводке смены: утилизация, аргон — всегда видно,
+    # было или нет (решение владельца 10.12.2026)
+    report_line = Column(Boolean, default=False, nullable=False, server_default='0')
     # Работа у партнёра — своя строка прайса, в прайсе и на кнопках её
     # не видно (решение владельца 13.11.2026)
     is_partner = Column(Boolean, default=False, nullable=False, server_default='0')

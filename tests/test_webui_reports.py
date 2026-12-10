@@ -175,8 +175,8 @@ check('итог маржи — сумма маржи нарядов',
       o['margin'] == round(sum(e['margin'] for e in EXPECT_ORDERS.values()), 2), str(o['margin']))
 rows = {r['id']: r for r in o['rows']}
 a = rows[A]
-check('наряд А: 950, скидка 50, расходники 100, ЗП 340, маржа 510',
-      (a['total'], a['discount'], a['consumables'], a['salary_total'], a['margin']) == (950.0, 50.0, 100.0, 340.0, 510.0),
+check('наряд А: 950, скидка 50, расходники 100, ЗП 340, маржа 610 (расходники не вычитаются)',
+      (a['total'], a['discount'], a['consumables'], a['salary_total'], a['margin']) == (950.0, 50.0, 100.0, 340.0, 610.0),
       str(a)[:300])
 check('наряд А: клиент и телефон', a['client'] == 'Андрей' and a['phone'] == '+7 (909) 901-89-31', str(a)[:200])
 check('наряд А: состав и мастер с именем', len(a['items']) == 1 and a['items'][0]['name'] == 'Шиномонтаж'

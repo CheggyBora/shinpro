@@ -135,7 +135,8 @@ class Analytics(DashboardService):
                 continue
             paid = row.pop('paid')
             row['average'] = row['revenue'] / paid if paid else 0.0
-            row['left'] = row['revenue'] - row['refunded'] - row['salary'] - row['consumables'] - row['partner']
+            # Расходники нарядов — только база зарплаты; расход — закупка ордером (10.12.2026)
+            row['left'] = row['revenue'] - row['refunded'] - row['salary'] - row['partner']
             row['services'] = [{'name': name, 'quantity': qty, 'amount': round(amount, 2)}
                                for name, (qty, amount) in sorted(row['services'].items(), key=lambda kv: -kv[1][1])]
             result.append({k: round(v, 2) if isinstance(v, float) else v for k, v in row.items()})

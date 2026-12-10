@@ -496,7 +496,8 @@ NUMBERS = {
     'minutes': ('duration_minutes', 'Время выполнения', 'Сколько минут занимает услуга', True, None),
     'discount': ('max_discount_percent', 'Максимальная скидка', 'Наибольшая скидка, %. 100 — без ограничений', True, 100),
 }
-TOGGLES = {'extra': 'is_extra', 'goods': 'is_goods', 'editable': 'editable_price', 'pay': 'no_salary'}
+TOGGLES = {'extra': 'is_extra', 'goods': 'is_goods', 'editable': 'editable_price', 'pay': 'no_salary',
+           'line': 'report_line'}
 
 
 def _cost(row):
@@ -560,6 +561,7 @@ def props(key, query=''):
                     'goods': _same(rows, lambda r: 'товар' if r.is_goods else 'работа'),
                     'editable': _same(rows, lambda r: 'да' if r.editable_price else '—'),
                     'pay': _same(rows, lambda r: 'нет' if r.no_salary else _paid_to(db, r)),
+                    'line': _same(rows, lambda r: 'отдельно' if r.report_line else '—'),
                     'each': [{'id': r.id, 'title': _class_title(db, r)} for r in rows]}
             for column, (field, *_rest) in NUMBERS.items():
                 item[column] = _same(rows, lambda r, f=field: _show(f, _value(r, f)))
@@ -624,7 +626,8 @@ def props_toggle(key, direction, name, column, value=None):
             word = {'is_extra': 'допродажа' if new else 'основная',
                     'is_goods': 'товар' if new else 'работа',
                     'editable_price': 'цена в наряде' if new else 'цена из прайса',
-                    'no_salary': 'зарплата не начисляется' if new else 'зарплата начисляется'}[field]
+                    'no_salary': 'зарплата не начисляется' if new else 'зарплата начисляется',
+                    'report_line': 'в сводке смены отдельной строкой' if new else 'в сводке смены в своём направлении'}[field]
             _log(db, f'«{rows[0].name}» — {word}')
         return {'ok': True}
     finally:

@@ -135,10 +135,10 @@ stats = StatisticsService(db).get_sales_statistics(
 check('расходники попали в отчёт', stats['total_consumables'] > 0,
       str(stats['total_consumables']))
 check('зарплата попала в отчёт', stats['total_salary'] > 0, str(stats['total_salary']))
-# Маржа — то, что осталось шиномонтажу после материалов И зарплаты мастеров
-check('маржа = выручка минус расходники минус зарплата',
+# Маржа — выручка минус зарплата: расходники нарядов только для зарплаты,
+# расход — их закупка ордером (владелец 10.12.2026)
+check('маржа = выручка минус зарплата, расходники не вычитаются',
       round(stats['margin'], 2) == round(stats['total_revenue']
-                                         - stats['total_consumables']
                                          - stats['total_salary'], 2),
       f"{stats['margin']} vs {stats['total_revenue']} - "
       f"{stats['total_consumables']} - {stats['total_salary']}")

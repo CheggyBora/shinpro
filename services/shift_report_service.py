@@ -108,7 +108,9 @@ class ShiftReportService:
         # Прибыль — без комиссии банка и расходных ордеров: аренда, вода, прочее
         from services.cash_service import CashService, outside
         expenses, income = outside(CashService(self.db).orders(shift))
-        margin = round(revenue - refunds - consumables - salary_total - partners, 2)
+        # Расходники нарядов — только база зарплаты, не расход: расход —
+        # закупка, расходным ордером «Расходники» (владелец 10.12.2026)
+        margin = round(revenue - refunds - salary_total - partners, 2)
 
         return {
             'shift': shift,
@@ -140,87 +142,242 @@ class ShiftReportService:
             'partner_jobs': len(works),
             'average_check': round(revenue / len(orders), 2) if orders else 0,
             'by_direction': by_direction,
+            # Сводка по образцу владельца (10.12.2026)
+            'sheet': self._sheet(orders, jobs),
+            'cash_rows': self._cash_rows(shift),
         }
 
+    # ------------------------------------------------------------------
+    # Сводка по образцу владельца (10.12.2026): все приходы и расходы по
+    # всем направлениям, заказчики и партнёры, касса. Пустое — прочерком
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _way(name):
+        """«Карта» → «карта», «ППР» и «СБП» — как есть."""
+        name = (name or '').strip() or 'карта'
+        return name if name[1:2].isupper() else name[:1].lower() + name[1:]
+
+    def _sheet(self, orders, jobs):
+        """
+        Приход по строкам сводки и по способам оплаты, заказчики, партнёры.
+        Строка наряда делится между способами оплаты в тех же долях, что и
+        весь наряд (раздельная оплата: ППР + карта + наличные).
+        """
+        from services import directions
+        from services.order_service import OrderService
+        from services.partner_service import line_kind, KIND_PAINT, KIND_TIRES
+        from models import Service
+
+        titles = {'tire': 'Шиномонтаж', 'wash': directions.title(self.db, directions.WASH),
+                  'storage': 'Хранение', 'paint': 'Покраска', 'tires': 'Шины',
+                  'shop': directions.title(self.db, directions.SHOP), 'partner': 'Работы у партнёров'}
+        fixed = []
+        if directions.tire_on(self.db):
+            fixed.append(titles['tire'])
+        if directions.wash_on(self.db):
+            fixed.append(titles['wash'])
+        separate = [row.name for row in self.db.query(Service).filter(
+            Service.report_line == True, Service.is_deleted.isnot(True)).order_by(Service.id)]
+        for name in separate:
+            if name not in fixed:
+                fixed.append(name)
+        fixed += [titles['storage'], titles['paint'], titles['tires']]
+        if directions.shop_on(self.db):
+            fixed.append(titles['shop'])
+
+        rows, ways_total = {}, {}
+        for o in orders:
+            ways = [('нал', o.cash_part)] + [(self._way(n), a) for n, a in o.noncash_ways] + [('депозит', o.deposit_part)]
+            ways = [(w, float(a)) for w, a in ways if a and float(a) > 0.004]
+            paid = sum(a for _w, a in ways)
+            for w, a in ways:
+                ways_total[w] = ways_total.get(w, 0.0) + a
+            items = list(o.items)
+            lines_total = sum(OrderService.item_total(i) for i in items) or 0
+            tasks = {t.uid: t for t in jobs.get(o.id, ())}
+            for i in items:
+                share = (OrderService.item_total(i) / lines_total * float(o.total_amount or 0)
+                         if lines_total else 0)
+                if not share or not paid:
+                    continue
+                task = tasks.get(getattr(i, 'partner_task_uid', None))
+                if i.service is not None and getattr(i.service, 'report_line', False):
+                    title = i.service.name
+                elif task is not None and task.partner_kind not in (KIND_PAINT, KIND_TIRES):
+                    title = (task.title or '').strip() or titles['partner']
+                else:
+                    title = titles.get(line_kind(i, task), titles['tire'])
+                bucket = rows.setdefault(title, {})
+                for w, a in ways:
+                    bucket[w] = bucket.get(w, 0.0) + share * a / paid
+        order = fixed + [t for t in rows if t not in fixed]
+        income = [(t, {w: round(a, 2) for w, a in rows.get(t, {}).items() if round(a, 2)}) for t in order]
+        if titles['partner'] not in rows and not any(t not in fixed for t in rows):
+            income.append((titles['partner'], {}))
+
+        # Заказчики: чьи машины были в смене, сколько и остаток депозита
+        from models.calendar import Counterparty
+        from services.deposit_service import DepositService
+        customers = {}
+        for o in orders:
+            uid = getattr(o, 'counterparty_uid', None)
+            if not uid:
+                continue
+            row = customers.setdefault(uid, {'cars': 0, 'amount': 0.0, 'deposit': 0.0})
+            row['cars'] += 1
+            row['amount'] += float(o.total_amount or 0)
+            row['deposit'] += o.deposit_part
+        names = {p.uid: p.name for p in self.db.query(Counterparty).filter(
+            Counterparty.uid.in_(list(customers) or [''])).all()}
+        deposits = DepositService(self.db)
+        customer_rows = [{'name': names.get(uid, 'заказчик'), 'cars': r['cars'], 'amount': round(r['amount'], 2),
+                          'deposit': round(r['deposit'], 2), 'left': deposits.balance(uid)}
+                         for uid, r in customers.items()]
+
+        # Партнёры: кто что делал, сколько клиенту, сколько ему, оплачено ли
+        works = [t for group in jobs.values() for t in group]
+        partner_names = {p.uid: p.name for p in self.db.query(Counterparty).filter(
+            Counterparty.uid.in_([t.counterparty_uid for t in works if t.counterparty_uid] or [''])).all()}
+        partner_rows = [{'name': partner_names.get(t.counterparty_uid, 'партнёр'), 'what': (t.title or '').strip() or 'работа',
+                         'ours': float(t.our_price or 0), 'theirs': t.partner_price,
+                         'paid': t.paid_at is not None, 'method': t.pay_method} for t in works]
+        return {'income': income, 'ways': {w: round(a, 2) for w, a in ways_total.items() if round(a, 2)},
+                'customers': customer_rows, 'partner_rows': partner_rows}
+
     def format_summary(self, summary):
-        """Текст сводки для отправки в мессенджер."""
-        from services.cash_service import money
+        """Текст сводки для отправки в мессенджер — по образцу владельца (10.12.2026)."""
+        from services.cash_service import money, CashService
+        from models.cash import KIND_IN, KIND_OUT, METHOD_CASH
+        from models import Employee
+        from services.partner_service import PAY_CASH, PAY_NONCASH
 
+        def rub(value):
+            return money(value).replace(' ₽', '')
+
+        def paid_by(ways):
+            if not ways:
+                return '—'
+            return ' · '.join(f'{w} {rub(a)}' for w, a in sorted(ways.items(), key=lambda x: -x[1]))
+
+        dash = '—'
         shift = summary['shift']
-        start = summary['start'].strftime('%d.%m.%Y %H:%M') if summary['start'] else '—'
-        end = summary['end'].strftime('%d.%m.%Y %H:%M') if summary['end'] else '—'
+        start, end = summary['start'], summary['end']
+        when = start.strftime('%d.%m.%Y') if start else ''
+        hours = f"{start.strftime('%H:%M')}–{end.strftime('%H:%M')}" if start and end else ''
+        lines = [f"<b>{when} · смена №{shift.id}</b> · {hours}",
+                 f"Машин: {summary['orders_count']} · средний чек {rub(summary['average_check'])}"
+                 + (f" · постов {shift.open_posts}" if shift.open_posts else "")]
 
-        # Главное — сверху: оборот и прибыль (владелец 04.12.2026)
-        lines = [
-            f"<b>Смена №{shift.id} закрыта</b>",
-            f"{start} — {end}  ({summary['duration_hours']} ч)",
-            "",
-            f"Оборот: <b>{money(summary['net_revenue'])}</b>",
-            f"Прибыль: <b>{money(summary['profit'])}</b>",
-            "",
-            f"Машин: {summary['orders_count']} · средний чек {money(summary['average_check'])}"
-            + (f" · постов {shift.open_posts}" if shift.open_posts else ""),
-            "",
-            "<b>Как оплатили</b>",
-            f"  наличные: {money(summary['cash'])}",
-            f"  безнал: {money(summary['card'])}",
-        ]
-        ways = summary.get('card_by_way') or {}
-        if len(ways) > 1 or (ways and list(ways) != ['Карта']):
-            lines += [f"    {name}: {money(amount)}" for name, amount in sorted(ways.items(), key=lambda x: -x[1])]
-        if summary.get('deposit'):
-            lines.append(f"  с депозитов заказчиков: {money(summary['deposit'])}")
-        # Возвраты в обороте уже вычтены — так сводка сходится с «Отчётами»
+        # ПРИХОД
+        sheet = summary.get('sheet') or {'income': [], 'ways': {}, 'customers': [], 'partner_rows': []}
+        # Уже без возвратов — как в «Отчётах»; возвраты строкой ниже
+        lines += ["", f"<b>ПРИХОД: {rub(summary['net_revenue'])}</b>"]
+        for title, ways in sheet['income']:
+            total = sum(ways.values())
+            if not total:
+                lines.append(f"  {title}: {dash}")
+            elif len(ways) == 1:
+                lines.append(f"  {title}: {rub(total)} — {next(iter(ways))}")
+            else:
+                lines.append(f"  {title}: {rub(total)} — {paid_by(ways)}")
         if summary.get('refunds'):
-            lines.append(f"  возвраты: −{money(summary['refunds'])}")
-
-        # Не один шиномонтаж — выручку показываем и по направлениям
-        from services.partner_service import LINE_KINDS
-        parts = summary.get('by_kind', {})
-        if any(amount for key, amount in parts.items() if key != 'tire'):
-            lines += ["", "<b>По направлениям</b>"]
-            lines += [f"  {title}: {money(parts[key])}" for key, title in LINE_KINDS if parts.get(key)]
+            lines.append(f"  Возвраты: −{rub(summary['refunds'])}")
+        lines.append(f"  Всего по оплатам: {paid_by(sheet['ways'])}")
         if summary.get('extra'):
             share = summary['extra'] / summary['revenue'] * 100 if summary['revenue'] else 0
-            lines += ["", f"Допродажи: <b>{money(summary['extra'])}</b> ({share:.0f}% оборота)"]
+            lines.append(f"  из них допродажи: {rub(summary['extra'])} ({share:.0f}%)")
 
-        # Из чего сложилась прибыль: от оборота до неё — каждый расход строкой
-        lines += ["", "<b>Расходы</b>", f"  зарплата: {money(summary['salary_total'])}"]
+        # ЗАКАЗЧИКИ
+        lines += ["", "<b>ЗАКАЗЧИКИ</b>"]
+        if not sheet['customers']:
+            lines.append(f"  {dash}")
+        for c in sheet['customers']:
+            how = f" — с депозита {rub(c['deposit'])}" if c['deposit'] else ''
+            lines.append(f"  {c['name']}: машин {c['cars']}, {rub(c['amount'])}{how}")
+            lines.append(f"     на депозите осталось {rub(c['left'])}")
+        deposits = summary.get('deposits') or {}
+        if deposits.get('topup'):
+            lines.append(f"  внесли на депозиты: {rub(deposits['topup'])}")
+        if deposits.get('withdrawn'):
+            lines.append(f"  вернули с депозитов: {rub(deposits['withdrawn'])}")
+        if any(deposits.get(k) for k in ('topup', 'spent', 'refunded', 'withdrawn')):
+            lines.append(f"  на депозитах всего осталось: {rub(deposits.get('left') or 0)}")
+
+        # ПАРТНЁРЫ
+        lines += ["", "<b>ПАРТНЁРЫ (исполняли)</b>"]
+        if not sheet['partner_rows']:
+            lines.append(f"  {dash}")
+        for p in sheet['partner_rows']:
+            lines.append(f"  {p['name']} — {p['what']}")
+            if p['theirs'] is None:
+                lines.append(f"     клиент {rub(p['ours'])} · цена партнёра не вписана")
+                continue
+            lines.append(f"     клиент {rub(p['ours'])} · партнёру {rub(p['theirs'])} · наша маржа {rub(p['ours'] - p['theirs'])}")
+            if p['paid']:
+                how = {PAY_CASH: ' нал', PAY_NONCASH: ' безнал'}.get(p['method'], '')
+                lines.append(f"     оплачено {rub(p['theirs'])}{how}")
+            else:
+                lines.append(f"     не оплачено: долг {rub(p['theirs'])}")
+
+        # РАСХОД
+        spent = (summary['salary_total'] + summary.get('partners', 0) + summary.get('fees', 0)
+                 + sum(summary['expenses'].values()))
+        lines += ["", f"<b>РАСХОД: {rub(spent)}</b>", f"  Зарплата: {rub(summary['salary_total']) if summary['salary_total'] else dash}"]
         if summary['by_master']:
-            # По имени, а не «мастер №1»: владелец читает сводку с
-            # телефона и номеров мастеров не помнит
-            from models import Employee
+            # По имени, а не «мастер №1»: владелец читает сводку с телефона
             people = {row.id: row for row in self.db.query(Employee).filter(
                 Employee.id.in_(list(summary['by_master']))).all()}
-            for employee_id, amount in sorted(summary['by_master'].items()):
+            for employee_id, amount in sorted(summary['by_master'].items(), key=lambda x: -x[1]):
                 person = people.get(employee_id)
                 who = person.title if person is not None else f"мастер №{employee_id}"
-                lines.append(f"    {who}: {money(amount)}")
-        lines.append(f"  расходники: {money(summary['consumables'])}")
-        if summary.get('partners'):
-            lines.append(f"  партнёрам: {money(summary['partners'])}")
+                lines.append(f"     {who}: {rub(amount)}")
+        lines.append(f"  Партнёрам: {rub(summary['partners']) if summary.get('partners') else dash}")
+        if summary.get('partner_unknown'):
+            lines.append(f"     без цены партнёра: {summary['partner_unknown']} — впишите в «Покраске» или «Партнёрах»")
+        expenses = summary['expenses']
+        lines.append(f"  РКО: {rub(sum(expenses.values())) if expenses else dash}")
+        rko = [r for r in summary.get('cash_rows', []) if r['kind'] == KIND_OUT and r['expense']]
+        for r in rko:
+            lines.append(f"     {r['text']}: {rub(r['amount'])}")
         if summary.get('fees'):
-            lines.append(f"  комиссия банка: {money(summary['fees'])}")
-        lines += [f"  {name[:1].lower() + name[1:]}: {money(amount)}" for name, amount in summary['expenses'].items()]
-        if summary['income']:
-            lines += ["", "<b>Прочие доходы</b>"]
-            lines += [f"  {name[:1].lower() + name[1:]}: {money(amount)}" for name, amount in summary['income'].items()]
+            lines.append(f"  Комиссия банка: {rub(summary['fees'])}")
+        if summary.get('consumables'):
+            lines.append(f"  (Расходники по нарядам {rub(summary['consumables'])} — только для зарплаты, не расход)")
 
-        if summary.get('partner_jobs'):
-            lines += ["", f"<b>Работы у партнёров</b>: {summary['partner_jobs']}",
-                      f"  отдали партнёрам: {money(summary['partners'])}",
-                      f"  наша маржа: {money(summary['partner_margin'])}"]
-            if summary['partner_unknown']:
-                lines.append(f"  без цены партнёра: {summary['partner_unknown']} — впишите в «Покраске» или «Партнёрах»")
-        # Депозиты заказчиков (владелец 04.12.2026): внесённое — ещё не выручка,
-        # выручкой оно становится, когда нарядом списали
-        deposits = summary.get('deposits') or {}
-        if any(deposits.values()):
-            lines += ["", "<b>Депозиты заказчиков</b>"]
-            lines += [f"  {title}: {money(deposits[key])}" for key, title in (
-                ('topup', 'внесли'), ('spent', 'списали за работу'), ('refunded', 'возвраты услуг на депозит'),
-                ('withdrawn', 'отдали заказчикам')) if deposits[key]]
-            lines.append(f"  осталось на депозитах: <b>{money(deposits['left'])}</b>")
+        # ПКО — прочие доходы (металлолом); внесение и размен — только в кассе
+        income = summary['income']
+        lines += ["", f"<b>ПКО: {rub(sum(income.values())) if income else dash}</b>"]
+        for r in summary.get('cash_rows', []):
+            if r['kind'] == KIND_IN and r['expense']:
+                lines.append(f"     {r['text']}: {rub(r['amount'])}")
+
+        lines += ["", f"<b>ПРИБЫЛЬ: {rub(summary['profit'])}</b>"]
+
+        # КАССА (наличные)
+        try:
+            cash = CashService(self.db).totals(shift)
+            came = [r for r in summary.get('cash_rows', []) if r['kind'] == KIND_IN and r['cash']]
+            went = [r for r in summary.get('cash_rows', []) if r['kind'] == KIND_OUT and r['cash']]
+            lines += ["", "<b>КАССА (наличные)</b>",
+                      f"  На начало смены: {rub(cash['start']) if shift.cash_start is not None else 'не пересчитывали'}",
+                      f"  + нал за работы: {rub(cash['paid_cash']) if cash['paid_cash'] else dash}",
+                      f"  + ПКО: {rub(sum(r['amount'] for r in came)) if came else dash}"
+                      + (f" ({', '.join(r['text'] + ' ' + rub(r['amount']) for r in came)})" if came else ''),
+                      f"  − РКО: {rub(sum(r['amount'] for r in went)) if went else dash}"
+                      + (f" ({', '.join(r['text'] + ' ' + rub(r['amount']) for r in went)})" if went else ''),
+                      f"  <b>НАЛ В КАССЕ: {rub(cash['expected'])}</b>"]
+            if shift.cash_counted is not None:
+                if shift.cash_diff:
+                    word = 'недостача' if shift.cash_diff < 0 else 'излишек'
+                    lines.append(f"  Пересчитали: {rub(shift.cash_counted)} · <b>{word} {rub(abs(shift.cash_diff))}</b>")
+                    if shift.cash_diff_reason:
+                        lines.append(f"  Причина: {shift.cash_diff_reason}")
+                else:
+                    lines.append(f"  Пересчитали: {rub(shift.cash_counted)} · сошлось")
+        except Exception:
+            self.db.rollback()
+
         # Контроль (решение владельца 13.11.2026): скидки, удалённые наряды,
         # возвраты, расхождение кассы — без уведомлений, в отчёте
         try:
@@ -230,12 +387,32 @@ class ShiftReportService:
             lines += ["", "<b>Контроль</b>"] + (found or ["  замечаний нет"])
         except Exception:
             self.db.rollback()
-        try:
-            from services.cash_service import CashService
-            lines += CashService(self.db).summary_lines(shift)
-        except Exception:
-            self.db.rollback()
         return "\n".join(lines)
+
+    def _cash_rows(self, shift):
+        """
+        Ордера смены строками «Расходники — Андрей»: kind, сумма, наличными ли
+        и считается ли расходом/доходом (зарплата, партнёры, инкассация — нет:
+        они уже посчитаны или это перекладывание денег).
+        """
+        from services.cash_service import CashService, NOT_EXPENSE, NOT_INCOME
+        from models.cash import KIND_OUT, METHOD_CASH
+        from models import Employee
+        result = {}
+        for row in CashService(self.db).orders(shift):
+            name = row.category or 'Прочее'
+            skip = NOT_EXPENSE if row.kind == KIND_OUT else NOT_INCOME
+            who = (row.note or '').strip()
+            if not who and row.employee_id:
+                person = self.db.query(Employee).get(row.employee_id)
+                who = person.title if person is not None else ''
+            text = f"{name} — {who}" if who else name
+            key = (row.kind, text, row.method == METHOD_CASH)
+            item = result.setdefault(key, {'kind': row.kind, 'text': text, 'amount': 0.0,
+                                           'cash': row.method == METHOD_CASH,
+                                           'expense': not name.lower().startswith(skip)})
+            item['amount'] += (row.amount or 0) * (-1 if row.reverses_id else 1)
+        return [dict(r, amount=round(r['amount'], 2)) for r in result.values() if round(r['amount'], 2)]
 
     def send_summary(self, shift, on_done=None):
         """Отправить сводку по смене в Telegram, не блокируя интерфейс."""

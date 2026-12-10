@@ -15,6 +15,12 @@ import sys
 from utils import get_moscow_time, money_round
 from logger import log
 
+
+def unit_text(value):
+    """Цена за штуку в чеке: целая — без копеек, иначе «247,50» (скидка с наряда целиком)."""
+    value = float(value or 0)
+    return f"{value:.0f}" if value == int(value) else f"{value:.2f}".replace('.', ',')
+
 class PrintService:
     def __init__(self, db=None):
         # Сессия для чтения реквизитов. Печать вызывается из мест, где
@@ -151,7 +157,7 @@ class PrintService:
             while stringWidth(name, self.font_name, 7.5) > inner and len(name) > 4:
                 name = name[:-2]
             line(name, size=7.5)
-            pair(f"  {item.quantity} x {unit:.0f}", f"{item_total:.0f} ₽", size=7)
+            pair(f"  {item.quantity} x {unit_text(unit)}", f"{item_total:.0f} ₽", size=7)
 
         separator()
         lines_total = sum(OrderService.item_total(i) for i in items)
@@ -331,7 +337,7 @@ class PrintService:
             table_data.append([
                 item_title(item),
                 str(item.quantity),
-                f"{display_price:.0f} ₽",  # Целое число
+                f"{unit_text(display_price)} ₽",  # С копейками, если скидка их дала
                 f"{item_total:.0f} ₽"      # Целое число
             ])
         

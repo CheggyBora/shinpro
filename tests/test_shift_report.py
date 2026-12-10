@@ -57,16 +57,25 @@ check('расходники 200', summary['consumables'] == 200.0, str(summary['
 check('зарплата посчитана', summary['salary_total'] > 0, str(summary['salary_total']))
 check('разбивка по двум мастерам', len(summary['by_master']) == 2,
       str(summary['by_master']))
-check('маржа = выручка - расходники - зарплата',
-      summary['margin'] == round(summary['revenue'] - summary['consumables']
+check('маржа = выручка - зарплата, расходники не вычитаются',
+      summary['margin'] == round(summary['revenue']
                                  - summary['salary_total'], 2),
       str(summary['margin']))
 check('средний чек 1000', summary['average_check'] == 1000.0, str(summary['average_check']))
 
 print('\n=== Текст сводки ===')
 text = report_service.format_summary(summary)
-for fragment in ('Смена', 'Оборот: <b>2 000 ₽</b>', 'Прибыль', 'расходники', 'зарплата', '№1:'):
+# Сводка по образцу владельца (10.12.2026): пустое — прочерком
+for fragment in ('смена №', '<b>ПРИХОД: 2 000</b>', '<b>ПРИБЫЛЬ:', '(Расходники по нарядам 200 — только для зарплаты, не расход)',
+                 'Зарплата:', '№1:', 'Хранение: —', 'Покраска: —', 'Шины: —', '<b>ЗАКАЗЧИКИ</b>\n  —',
+                 '<b>ПАРТНЁРЫ (исполняли)</b>\n  —', '<b>ПКО: —</b>', 'НАЛ В КАССЕ:'):
     check(f'в тексте есть «{fragment}»', fragment in text, text[:120])
+
+# «В сводке смены: отдельно» — своя строка, даже когда за смену её не было
+db.add(Service(name='Утилизация', vehicle_type='car', price_r16=300.0, report_line=True))
+db.commit()
+text = report_service.format_summary(report_service.build_summary(shift))
+check('отдельная строка из прайса: «Утилизация: —»', '  Утилизация: —' in text, text[:600])
 
 print('\n=== Покраска, партнёры, допродажи, ордера (04.12.2026) ===')
 from services.partner_service import PartnerService, KIND_PAINT
@@ -82,15 +91,16 @@ SalaryService(db).process_payment(job.order_id, 'card', order_service.calculate_
 CashService(db).create('in', 'Размен', 5000, check_category=False)
 CashService(db).create('out', 'Вода', 700, check_category=False)
 text = report_service.format_summary(report_service.build_summary(shift))
-for fragment in ('покраска: 14 000 ₽', 'шиномонтаж: 2 500 ₽', 'Допродажи: <b>500 ₽</b> (3% оборота)', '<b>Работы у партнёров</b>: 1',
-                 '  вода: 700 ₽',
-                 'без цены партнёра: 1', 'Приходные ордера: Размен', 'Расходные ордера: Вода'):
+for fragment in ('Покраска: 14 000 — карта', 'Шиномонтаж: 2 500 —', 'из них допродажи: 500 (3%)', 'Покраска дисков R17 × 4',
+                 'цена партнёра не вписана', '     Вода: 700',
+                 'без цены партнёра: 1', '+ ПКО: 5 000 (Размен 5 000)', '− РКО: 700 (Вода 700)', 'Всего по оплатам: карта 15 500 · нал 1 000'):
     check(f'в сводке «{fragment}»', fragment in text, '' if fragment in text else text)
 PartnerService(db).set_partner_price(job, '9000')
 after = report_service.build_summary(shift)
 text = report_service.format_summary(after)
-check('вписали 9000 — маржа 5000, из «осталось» вычли', 'отдали партнёрам: 9 000 ₽' in text and 'наша маржа: 5 000 ₽' in text
-      and after['margin'] == round(after['revenue'] - after['consumables'] - after['salary_total'] - 9000, 2), text)
+check('вписали 9000 — маржа 5000, из «осталось» вычли', 'Партнёрам: 9 000' in text
+      and 'клиент 14 000 · партнёру 9 000 · наша маржа 5 000' in text and 'не оплачено: долг 9 000' in text
+      and after['margin'] == round(after['revenue'] - after['salary_total'] - 9000, 2), text)
 check('прибыль — без воды 700, размен не доход', after['profit'] == round(after['margin'] - after['fees'] - 700, 2)
       and after['income'] == {} and after['expenses'] == {'Вода': 700}, str((after['profit'], after['margin'])))
 for category in ('Зарплата', 'Аванс', 'Инкассация', 'Расходники', 'Возврат клиенту'):
@@ -98,8 +108,9 @@ for category in ('Зарплата', 'Аванс', 'Инкассация', 'Ра
 CashService(db).create('out', 'Аренда', 3000, 'noncash', check_category=False)
 CashService(db).create('in', 'Сдали металлолом', 400, check_category=False)
 again = report_service.build_summary(shift)
-check('аренда по счёту — расход, металлолом — доход, зарплата второй раз не вычтена',
-      again['profit'] == round(after['profit'] - 3000 + 400, 2), str((again['expenses'], again['income'])))
+check('аренда по счёту и закупка расходников — расход, металлолом — доход, зарплата второй раз не вычтена',
+      again['profit'] == round(after['profit'] - 3000 - 100 + 400, 2)
+      and again['expenses'].get('Расходники') == 100, str((again['expenses'], again['income'])))
 from datetime import datetime as _dt
 from services.statistics_service import StatisticsService
 stats = StatisticsService(db).get_sales_statistics(as_naive(shift.start_time) - timedelta(hours=1), as_naive(shift.start_time) + timedelta(days=1))

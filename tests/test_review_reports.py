@@ -53,8 +53,8 @@ summary = report.build_summary(shift)
 check('возврат вычтен: итого 3000', summary['refunds'] == 1000 and summary['net_revenue'] == 3000,
       str((summary['refunds'], summary['net_revenue'])))
 text = report.format_summary(summary)
-check('в сводке оборот уже без возврата, возврат строкой', 'Оборот: <b>3 000' in text
-      and 'возвраты: −1 000' in text, text[:400])
+check('в сводке оборот уже без возврата, возврат строкой', '<b>ПРИХОД: 3 000</b>' in text
+      and 'Возвраты: −1 000' in text, text[:400])
 masters = StatisticsService(db).get_masters_report(*period)
 check('у мастеров — тоже за вычетом возврата', round(sum(m['revenue'] for m in masters)) == 3000,
       str([m['revenue'] for m in masters]))

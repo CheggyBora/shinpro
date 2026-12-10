@@ -138,7 +138,7 @@ report = ShiftReportService(db)
 summary = report.collect(shift) if hasattr(report, 'collect') else report.build_summary(shift)
 text = report.format_summary(summary)
 check('безнал по способам', summary['card_by_way'] == {'Терминал Альфа': 10000, 'СБП': 16000}, str(summary['card_by_way']))
-check('комиссия в сводке', summary['fees'] == 292 and 'комиссия банка: 292' in text, str(summary['fees']))
+check('комиссия в сводке', summary['fees'] == 292 and 'Комиссия банка: 292' in text, str(summary['fees']))
 
 print('\n=== Отчёты ===')
 from services.statistics_service import StatisticsService
