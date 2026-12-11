@@ -234,6 +234,16 @@ class PriceListService:
             if old in role.excluded:
                 role.set_excluded([new if n == old else n for n in role.excluded])
 
+        # Своё у сотрудников (11.12.2026) — тоже по названию
+        import json
+        from models import Employee
+        from services.employee_role_service import EmployeeRoleService
+        for person in self.db.query(Employee).filter(Employee.own_services.isnot(None)).all():
+            own = EmployeeRoleService.own_of(person)
+            if old in own:
+                own[new] = own.pop(old)
+                person.own_services = json.dumps(own, ensure_ascii=False, sort_keys=True)
+
     def hide(self, name, direction=directions.TIRE):
         """Скрыть из прайса и кнопок наряда. В старых нарядах позиция остаётся."""
         rows = self.rows(name, direction)

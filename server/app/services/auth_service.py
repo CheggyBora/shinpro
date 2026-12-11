@@ -66,10 +66,9 @@ class AuthService:
         self.account_id = account_id
 
     def _client(self, phone):
-        """Клиент этого аккаунта с таким телефоном."""
-        return self.db.query(Client).filter(
-            Client.phone == phone,
-            Client.account_id == self.account_id).first()
+        """Клиент этого аккаунта с таким телефоном — основным или вторым."""
+        from app.services import client_phones
+        return client_phones.find(self.db, phone, self.account_id)
 
     # ------------------------------------------------------------------
     # Куда слать код

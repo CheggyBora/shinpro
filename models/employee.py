@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Float, String, DateTime, Boolean
+from sqlalchemy import Column, Integer, Float, String, DateTime, Boolean, Text
 from config import Base
 from utils import get_moscow_time
 
@@ -28,6 +28,10 @@ class Employee(Base):
     # Категория (EmployeeRole): с каких услуг ему не начисляется.
     # Пусто — обычный мастер, начисляется со всех услуг, как раньше
     role_id = Column(Integer, nullable=True)
+    # Своё поверх категории (владелец 11.12.2026): JSON {«Правка литого
+    # диска»: false, «Балансировка»: true} — снять или добавить услугу
+    # только этому человеку. Пусто — всё как в категории
+    own_services = Column(Text, nullable=True)
 
     # Где работает (решение владельца 03.12.2026): 'tire', 'wash', пусто — и там,
     # и там. От этого — кого предлагать в наряде и какую ставку показывать

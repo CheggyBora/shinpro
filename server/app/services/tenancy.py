@@ -679,6 +679,7 @@ def domains_plan(db):
     держит сервер: у неё свои lk. и admin.
     """
     plan = []
+    setup_to_home(db)
     # Страница скачивания — правила те же, что у записи (lk.inc)
     if setup_host() and db.query(Account).count():
         plan.append((setup_host(), ROLE_LK, False))
@@ -707,6 +708,25 @@ def domains_plan(db):
     return plan
 
 
+def setup_to_home(db):
+    """
+    Сайт программы и страницы скачивания (setup.*) — главной организации,
+    «Заезду», а не той, что была главной, когда строки завели. У РИФа их
+    быть не должно (владелец 11.12.2026). Возвращает, сколько переписали.
+    """
+    home = home_account(db)
+    if home is None:
+        return 0
+    rows = db.query(AccountDomain).filter(AccountDomain.role == ROLE_SETUP,
+                                          AccountDomain.account_id != home.id).all()
+    for row in rows:
+        row.account_id = home.id
+    if rows:
+        db.commit()
+        forget_hosts()
+    return len(rows)
+
+
 def ensure_domain_row(db, name, role):
     """
     Строка для нашего поддомена — чтобы было куда записать, выпущен ли
@@ -716,6 +736,11 @@ def ensure_domain_row(db, name, role):
 
     row = db.query(AccountDomain).filter(AccountDomain.name == name).first()
     if row is not None:
+        # Сайт и страница скачивания — главной организации («Заезд»), а не
+        # той, что была главной, когда строку завели (владелец 11.12.2026:
+        # у РИФа не должно быть видно адресов «Заезда»)
+        if row.role == ROLE_SETUP:
+            setup_to_home(db)
         return row
     account_id, found_role = _host_target(db, name)
     if account_id is None:

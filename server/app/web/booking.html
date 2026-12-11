@@ -66,10 +66,16 @@ body {
 .hero .grow { flex: 1 1 auto; min-width: 0; }
 .hero p { margin: 3px 0 0; font-size: 13px; color: #cbd5e1; }
 .enter {
-  flex: 0 0 auto; min-height: 44px; padding: 0 16px; border-radius: 12px;
-  border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12);
-  color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  /* Сплошная белая кнопка (владелец 11.12.2026): прозрачную на тёмной
+     шапке не видно */
+  flex: 0 0 auto; min-height: 44px; padding: 0 16px 0 12px; border-radius: 12px;
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 0; background: #fff; color: var(--brand-dark);
+  box-shadow: 0 4px 14px rgba(0,0,0,.28);
+  font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
 }
+.enter svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.enter:active { transform: translateY(1px); }
 
 /* --- Карточки --- */
 .card {
@@ -407,7 +413,7 @@ input.code {
       <h1 id="shopName">Шиномонтаж</h1>
       <p id="shopAddress">Запись на обслуживание</p>
     </div>
-    <button class="enter" id="enter" type="button">Войти</button>
+    <button class="enter" id="enter" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span id="enterText">Войти</span></button>
   </div>
 </div>
 
@@ -851,7 +857,7 @@ function show(name) {
   // открытом кабинете и не до выбора точки
   $('enter').hidden = name === 'screenLogin' || name === 'screenShop'
     || (name === 'screenBook' && state.mode === 'cabinet');
-  $('enter').textContent = state.profile ? 'Кабинет' : 'Войти';
+  $('enterText').textContent = state.profile ? 'Кабинет' : 'Войти';
 
   window.scrollTo(0, 0);
 }

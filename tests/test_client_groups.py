@@ -100,8 +100,9 @@ from services.sync_service import SyncService
 push = SyncService(db).collect_push()
 sent = json.dumps(push, ensure_ascii=False, default=str)
 pushed_client = next(c for c in push['clients'] if c['local_id'] == client_id)
-check('у клиента на сервер только имя и телефон',
-      set(pushed_client) == {'local_id', 'phone', 'name'},
+# Второй телефон уходит тоже (11.12.2026) — группа по-прежнему нет
+check('у клиента на сервер только имя и телефоны',
+      set(pushed_client) == {'local_id', 'phone', 'name', 'phone2'},
       str(sorted(pushed_client)))
 check('названия группы нет нигде в обмене', 'Негатив' not in sent)
 check('подсказки тоже', g55.hint not in sent)

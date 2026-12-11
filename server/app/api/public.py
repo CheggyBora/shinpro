@@ -339,9 +339,8 @@ def book(payload: PublicBookingIn, request: Request,
 
     # Клиента заводим: он уже назвал телефон, и цеху он понадобится.
     # Машину тоже — иначе при следующем визите заведётся вторая
-    client = db.query(Client).filter(
-        Client.phone == phone,
-        Client.account_id == shop.account_id).first()
+    from app.services import client_phones
+    client = client_phones.find(db, phone, shop.account_id)
     if client is None:
         client = Client(phone=phone, name=name, account_id=shop.account_id)
         db.add(client)

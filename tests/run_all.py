@@ -127,6 +127,8 @@ TESTS = [
     ('PIN-код и журнал действий', 'test_auth_and_audit.py'),
     ('Хранение шин', 'test_tire_storage.py'),
     ('С чистого листа, хранение из старой программы', 'test_start_over.py'),
+    ('Второй телефон клиента', 'test_second_phone.py'),
+    ('Свои услуги сотрудника поверх категории', 'test_employee_services.py'),
     ('Срок хранения и напоминание о нём', 'test_storage_term.py'),
     ('Калькулятор покраски дисков', 'test_paint.py'),
     ('Резервное копирование базы', 'test_backup.py'),

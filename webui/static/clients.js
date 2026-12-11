@@ -111,6 +111,7 @@ async function loadCard() {
   $('cardTitle').textContent = 'Карточка клиента' + (d.name ? ' · ' + d.name : '');
   $('cName').value = d.name;
   $('cPhone').value = d.phone;
+  $('cPhone2').value = d.phone2 || '';
   drawCardLists();
   return true;
 }
@@ -154,7 +155,7 @@ window.addEventListener('keydown', (e) => {
 $('cardForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const res = await act(() => api('PATCH', `/api/clients/${cl.cardId}`,
-    {name: $('cName').value, phone: $('cPhone').value}));
+    {name: $('cName').value, phone: $('cPhone').value, phone2: $('cPhone2').value}));
   if (!res) return;
   await loadCard();
   toast(res.message);

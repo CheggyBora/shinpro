@@ -81,7 +81,8 @@ class AppointmentService:
         if client_id:
             client = self.db.query(Client).filter(Client.id == client_id).first()
         elif phone:
-            client = self.db.query(Client).filter(Client.phone == phone).first()
+            from services.client_service import ClientService
+            client = ClientService(self.db).find_by_phone(phone)
 
         car = None
         if plate:

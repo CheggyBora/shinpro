@@ -62,6 +62,8 @@ class ClientIn(BaseModel):
     # клиента просто пропускаем ниже
     phone: Optional[str] = None
     name: Optional[str] = None
+    # Второй номер из карточки (11.12.2026)
+    phone2: Optional[str] = None
 
 
 class CarIn(BaseModel):
@@ -528,6 +530,8 @@ def push(payload: PushIn, db: Session = Depends(get_db),
 
         row.account_id = account_id
         row.phone = phone
+        # Второй номер — только из цеха; пусто — значит его убрали
+        row.phone2 = normalize_phone(item.phone2) or None
         # Имя из цеха главнее: там его записывал человек, а не
         # подставляло приложение
         if item.name:
@@ -1199,9 +1203,8 @@ def _client_for(db, phone, name, account_id=None):
     if phone:
         # Ищем среди клиентов своего аккаунта: тот же номер в другой
         # сети — другой человек, и путать их нельзя
-        client = db.query(Client).filter(
-            Client.phone == phone,
-            Client.account_id == account_id).first()
+        from app.services import client_phones
+        client = client_phones.find(db, phone, account_id)
 
     if client is None:
         if not phone:

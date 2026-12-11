@@ -470,7 +470,8 @@ class SyncService:
         """
         from models import Client, Car, Employee, Shift
 
-        clients = [{'local_id': row.id, 'phone': row.phone, 'name': row.name}
+        clients = [{'local_id': row.id, 'phone': row.phone, 'name': row.name,
+                    'phone2': getattr(row, 'phone2', None)}
                    for row in self.db.query(Client).all()]
 
         cars = [{'local_id': row.id,

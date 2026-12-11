@@ -320,6 +320,59 @@ def set_role(employee_id, role_id, place=None):
     return _run(run)
 
 
+def services_of(employee_id):
+    """
+    С каких услуг человек получает (владелец 11.12.2026): галочки как в
+    категории, своё — отмечено. Мойщику исключать нечего — групп нет.
+    """
+    from types import SimpleNamespace
+    from services.employee_role_service import EmployeeRoleService
+
+    def build(db):
+        emp = _employee(db, employee_id)
+        roles = EmployeeRoleService(db)
+        role = roles.role_of(emp)
+        shape = role if role is not None else SimpleNamespace(is_admin=emp.place == 'admin', place=emp.place)
+        groups = [list(g) for g in roles.service_groups(shape)]
+        if len(groups) == 1:
+            groups[0][0] = None
+        base = role.excluded if role is not None else set()
+        excluded = roles.excluded_for(emp)
+        own = roles.own_of(emp)
+        return {'role': roles.role_title(emp),
+                'groups': [{'title': t, 'names': [{'name': n, 'paid': n not in excluded, 'own': n in own,
+                                                    'base': n not in base} for n in names]}
+                           for t, names in groups],
+                'own': len(own)}
+    return _run(build)
+
+
+def set_service(employee_id, name, paid):
+    from services.employee_role_service import EmployeeRoleService
+
+    def run(db):
+        emp = _employee(db, employee_id)
+        try:
+            EmployeeRoleService(db).set_own(emp.id, name, bool(paid))
+        except ValueError as e:
+            raise ApiError(str(e))
+        _changed()
+        word = 'начисляется' if paid else 'не начисляется'
+        return {'ok': True, 'message': f'{emp.title}: с «{name}» {word}'}
+    return _run(run)
+
+
+def reset_services(employee_id):
+    from services.employee_role_service import EmployeeRoleService
+
+    def run(db):
+        emp = _employee(db, employee_id)
+        EmployeeRoleService(db).reset_own(emp.id)
+        _changed()
+        return {'ok': True, 'message': f'{emp.title}: услуги как в категории'}
+    return _run(run)
+
+
 def set_active(employee_id, active):
     """Убрать сотрудника или вернуть (владелец 29.11.2026: «просто можно убирать»)."""
     from services import EmployeeService, PayoutService
@@ -934,6 +987,9 @@ ROUTES = [
     ('POST', ('api', 'people', '{id}', 'restore'), _admin(lambda p, b, q: set_active(p[2], True))),
     ('POST', ('api', 'people', '{id}', 'phone-pin'), _admin(lambda p, b, q: phone_pin(p[2], b.get('phone_pin')))),
     ('POST', ('api', 'people', '{id}', 'role'), _admin(lambda p, b, q: set_role(p[2], b.get('role_id'), b.get('place')))),
+    ('GET', ('api', 'people', '{id}', 'services'), _admin(lambda p, b, q: services_of(p[2]))),
+    ('POST', ('api', 'people', '{id}', 'services'), _admin(lambda p, b, q: set_service(p[2], b.get('name'), b.get('paid')))),
+    ('POST', ('api', 'people', '{id}', 'services', 'reset'), _admin(lambda p, b, q: reset_services(p[2]))),
     ('POST', ('api', 'people', '{id}', 'rate'), _admin(lambda p, b, q: set_rate(
         p[2], b.get('direction'), b.get('percent')))),
     ('POST', ('api', 'people', '{id}', 'calendar'), _admin(lambda p, b, q: set_calendar(p[2], b.get('access')))),

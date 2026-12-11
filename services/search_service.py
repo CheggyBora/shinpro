@@ -254,7 +254,7 @@ def find(db, text):
 
 def client_fields(client):
     """Поля клиента для поиска: имя, телефон и номера его машин."""
-    return dict(texts=[client.name], phones=[client.phone],
+    return dict(texts=[client.name], phones=[client.phone, getattr(client, 'phone2', None)],
                 plates=[car.license_plate for car in (client.cars or [])])
 
 

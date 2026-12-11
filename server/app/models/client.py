@@ -45,6 +45,9 @@ class Client(Base):
     # человек может обслуживаться в двух не связанных шиномонтажах
     phone = Column(String(20), nullable=False, index=True)
     phone_verified_at = Column(DateTime, nullable=True)
+    # Второй номер — из карточки в цеху (владелец 11.12.2026): кабинет по
+    # нему открывается к этой же карточке (app/services/client_phones.py)
+    phone2 = Column(String(20), nullable=True, index=True)
 
     # Почта — запасной канал для кода подтверждения, если шиномонтаж
     # не хочет платить за SMS. Для входа не нужна

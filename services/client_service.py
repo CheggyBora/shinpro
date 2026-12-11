@@ -35,7 +35,8 @@ class ClientService:
         if not normalized:
             return None
 
-        return self.db.query(Client).filter(Client.phone == normalized).first()
+        return (self.db.query(Client).filter(Client.phone == normalized).first()
+                or self.db.query(Client).filter(Client.phone2 == normalized).first())
 
     def find_by_plate(self, license_plate: str):
         """Найти клиента по госномеру его машины (в любом написании)."""
@@ -110,7 +111,7 @@ class ClientService:
         return client, True
 
     def update_client(self, client_id: int, name: str = None, phone: str = None,
-                      driver_license: str = None):
+                      driver_license: str = None, phone2: str = None):
         """Изменить имя, телефон и водительское удостоверение клиента."""
         client = self.db.query(Client).filter(Client.id == client_id).first()
         if not client:
@@ -124,7 +125,7 @@ class ClientService:
             # Не даём назначить телефон, который уже занят другим клиентом
             if normalized:
                 occupied = self.db.query(Client).filter(
-                    Client.phone == normalized,
+                    or_(Client.phone == normalized, Client.phone2 == normalized),
                     Client.id != client_id
                 ).first()
                 if occupied:
@@ -133,6 +134,22 @@ class ClientService:
                         f"клиенту «{occupied.name or 'без имени'}» (#{occupied.id})"
                     )
             client.phone = normalized or None
+
+        if phone2 is not None:
+            # Второй номер (11.12.2026): не основной этого же клиента и не
+            # чужой — иначе кабинет открылся бы не тому человеку
+            second = normalize_phone(phone2)
+            if second and second == client.phone:
+                raise ValueError('Второй телефон совпадает с основным')
+            if second:
+                occupied = self.db.query(Client).filter(
+                    or_(Client.phone == second, Client.phone2 == second),
+                    Client.id != client_id).first()
+                if occupied:
+                    raise ValueError(
+                        f"Телефон {format_phone(second)} уже есть у клиента "
+                        f"«{occupied.name or 'без имени'}» (#{occupied.id})")
+            client.phone2 = second or None
 
         if driver_license is not None:
             client.driver_license = ' '.join(driver_license.split()) or None

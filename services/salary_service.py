@@ -437,8 +437,7 @@ class SalaryService:
                     continue
                 if minus:
                     base -= OrderService.item_consumables(item)
-                role = roles.role_of(admin)
-                if not goods and role is not None and name in role.excluded:
+                if not goods and name in roles.excluded_for(admin):
                     share = people.setdefault(admin.id, {'amount': 0.0, 'lines': [], 'skipped': []})
                     if name not in share['skipped']:
                         share['skipped'].append(name)
@@ -463,9 +462,9 @@ class SalaryService:
             percent = (employee.salary_percent
                        if employee and employee.salary_percent is not None
                        else FALLBACK_PERCENT)
-            role = roles.role_of(employee)
+            # Категория плюс своё у человека (11.12.2026)
             people.append((employee_id, percent,
-                           role.excluded if role else set()))
+                           roles.excluded_for(employee) if employee is not None else set()))
         return people
 
     def preview(self, order_id: int):

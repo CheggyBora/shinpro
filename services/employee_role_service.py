@@ -271,6 +271,61 @@ class EmployeeRoleService:
     # Сотрудник
     # ------------------------------------------------------------------
 
+    # ------------------------------------------------------------------
+    # Своё у сотрудника поверх категории (владелец 11.12.2026): новенькому
+    # сняли правку, выучился — добавили; мастеру сняли одну услугу
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def own_of(employee):
+        """{название: получает ли} — только то, что отличается от категории."""
+        import json
+        try:
+            data = json.loads(getattr(employee, 'own_services', None) or '{}')
+        except ValueError:
+            data = {}
+        return {str(k): bool(v) for k, v in data.items() if k} if isinstance(data, dict) else {}
+
+    def excluded_for(self, employee):
+        """С каких услуг человеку не начислять: категория плюс его своё."""
+        role = self.role_of(employee)
+        excluded = set(role.excluded) if role is not None else set()
+        for name, paid in self.own_of(employee).items():
+            if paid:
+                excluded.discard(name)
+            else:
+                excluded.add(name)
+        return excluded
+
+    def set_own(self, employee_id, name, paid):
+        """Поставить или снять услугу одному человеку. Совпало с категорией — своё убираем."""
+        import json
+        employee = self.db.query(Employee).filter(Employee.id == employee_id).first()
+        if employee is None:
+            raise ValueError(f'Сотрудник №{employee_id} не найден')
+        name = (name or '').strip()
+        if not name:
+            raise ValueError('Не указана услуга')
+        role = self.role_of(employee)
+        base_paid = name not in (role.excluded if role is not None else set())
+        own = self.own_of(employee)
+        if bool(paid) == base_paid:
+            own.pop(name, None)
+        else:
+            own[name] = bool(paid)
+        employee.own_services = json.dumps(own, ensure_ascii=False, sort_keys=True) if own else None
+        self.db.commit()
+        return employee
+
+    def reset_own(self, employee_id):
+        """«Как в категории»: своё у человека убрать."""
+        employee = self.db.query(Employee).filter(Employee.id == employee_id).first()
+        if employee is None:
+            raise ValueError(f'Сотрудник №{employee_id} не найден')
+        employee.own_services = None
+        self.db.commit()
+        return employee
+
     def role_of(self, employee):
         if employee is None or employee.role_id is None:
             return None

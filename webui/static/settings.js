@@ -718,7 +718,35 @@ function drawPerson() {
     check('Партнёры: переписка и цены работ на стороне', p.partners, (v) => savePerson(`${p.id}/partners`, {on: v})),
     d.phone_lock ? null : [cal(1, 'Календарь: видит записи и задачи'), cal(2, 'Календарь: записывает машины'), cal(4, 'Календарь: ставит задачи')]));
   box.replaceChildren(...[h('div', {class: 'st-role-t'}, `${p.title}${p.created ? ` · с ${p.created}` : ''}`), form, phone,
+    servicesBlock(p),
     h('div', {class: 'st-btns st-gap'}, btn('Убрать сотрудника…', () => removePerson(p)))].flat(Infinity).filter(Boolean));
+}
+// С каких услуг получает (владелец 11.12.2026): у категории — базовый набор,
+// каждому можно снять или добавить своё
+function servicesBlock(p) {
+  const box = h('div', {class: 'st-psvc'}, h('div', {class: 'st-col-t st-gap'}, 'С каких услуг получает'));
+  const again = () => { if (crew.id === p.id) box.replaceWith(servicesBlock(p)); };
+  sapi('GET', `/api/people/${p.id}/services`).then((d) => {
+    if (crew.id !== p.id) return;
+    if (!d.groups.length) { box.append(hint('Работает на мойке — процент мойки со всех услуг, отмечать нечего.')); return; }
+    box.append(hint(`Галочка — начисляется. Сначала всё как в категории «${d.role}». Снимите или поставьте — `
+      + 'изменится только у этого сотрудника, такие услуги помечены «своё». Категорию это не меняет.'));
+    for (const g of d.groups) {
+      if (g.title) box.append(h('div', {class: 'st-col-t'}, g.title));
+      box.append(h('div', {class: 'st-svc'}, g.names.map((s) => check(s.own ? `${s.name} · своё` : s.name, s.paid, async (v) => {
+        const res = await act(() => sapi('POST', `/api/people/${p.id}/services`, {name: s.name, paid: v}));
+        if (res) toast(res.message);
+        again();
+      }))));
+    }
+    if (d.own) box.append(h('div', {class: 'st-btns'}, btn(`Как в категории (своё: ${d.own})`, async () => {
+      if (!await ask('Как в категории', `Убрать у сотрудника всё своё и начислять, как всей категории «${d.role}»?`, 'Убрать своё')) return;
+      const res = await act(() => sapi('POST', `/api/people/${p.id}/services/reset`, {}));
+      if (res) toast(res.message);
+      again();
+    })));
+  }).catch((e) => toast(e.message, true));
+  return box;
 }
 // Ничего не удаляется: наряды и зарплата остаются, вернуть можно в «Убранные»
 async function removePerson(p) {

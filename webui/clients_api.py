@@ -134,6 +134,7 @@ def card(client_id):
                            'can_refund': round((order.total_amount or 0) - (order.refunded_amount or 0), 2) > 0})
         return {'id': client.id, 'name': client.name or '',
                 'phone': format_phone(client.phone) if client.phone else '',
+                'phone2': format_phone(client.phone2) if getattr(client, 'phone2', None) else '',
                 'group': group.code if group is not None else None,
                 'summary': f"Визитов: {summary['visits']}  ·  На сумму: {_rub(summary['total_spent'])}"
                            f"  ·  Последний визит: {last}",
@@ -144,12 +145,13 @@ def card(client_id):
         db.close()
 
 
-def save_client(client_id, name, phone):
+def save_client(client_id, name, phone, phone2=None):
     db = _db()
     try:
         _client(db, client_id)
         try:
-            ClientService(db).update_client(int(client_id), name=name or '', phone=phone or '')
+            ClientService(db).update_client(int(client_id), name=name or '', phone=phone or '',
+                                            phone2=phone2)
         except ValueError as e:
             raise ApiError(str(e))
         except Exception as e:
@@ -637,7 +639,7 @@ ROUTES = [
     ('GET', ('api', 'clients'), lambda p, b, q: clients(q.get('q', ''))),
     ('GET', ('api', 'clients', '{id}'), lambda p, b, q: card(p[2])),
     ('PATCH', ('api', 'clients', '{id}'), lambda p, b, q: save_client(
-        p[2], b.get('name'), b.get('phone'))),
+        p[2], b.get('name'), b.get('phone'), b.get('phone2'))),
     ('GET', ('api', 'clients', '{id}', 'groups'), lambda p, b, q: groups(p[2])),
     ('POST', ('api', 'clients', '{id}', 'group'), lambda p, b, q: set_group(p[2], b.get('group_id'))),
     ('POST', ('api', 'clients', '{id}', 'cars'), lambda p, b, q: add_car(
