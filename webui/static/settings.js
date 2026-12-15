@@ -533,6 +533,7 @@ async function openLayout(direction) {
   if (cols) box.style.gridTemplateColumns = `repeat(${Math.min(cols, 9)},minmax(0,1fr))`;
   const tiles = () => [...box.children];
   const save = () => act(() => sapi('POST', '/api/settings/layout', {direction, names: tiles().map((t) => t.dataset.name)}));
+  let titles = res.titles || {};   // комплексы: «pkg:7» → «Комплекс: …»
   const fill = (names) => box.replaceChildren(...names.map((name) => h('button', {type: 'button', class: 'st-tile', 'data-name': name,
     onpointerdown: (e) => dragTile(e, box, save),
     onkeydown: (e) => {
@@ -542,7 +543,7 @@ async function openLayout(direction) {
       e.preventDefault();
       if (step < 0) near.before(t); else near.after(t);
       t.focus(); save();
-    }}, name)));
+    }}, titles[name] || name)));
   fill(res.names);
   openSt('Порядок кнопок услуг', [
     h('p', {class: 'st-text muted'}, 'Возьмите кнопку мышкой и перетащите на нужное место. Сохраняется сразу.'),
@@ -550,7 +551,7 @@ async function openLayout(direction) {
     h('div', {class: 'acts2 st-acts'}, btn('Вернуть как было', async () => {
       if (!await ask('Кнопки услуг', 'Вернуть обычный порядок? Ваша расстановка будет забыта.', 'Вернуть', true)) return;
       const r = await act(() => sapi('POST', '/api/settings/layout/reset', {direction}));
-      if (r) fill(r.names);
+      if (r) { titles = r.titles || {}; fill(r.names); }
     }, 'lg'), btn('Готово', closeModal, 'lg accent'))], 'st-lg');
 }
 

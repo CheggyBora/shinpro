@@ -35,6 +35,7 @@ ROUTES = [
         b.get('plate'), b.get('direction'), b.get('wash_class'), b.get('diameter'))),
     ('GET', ('api', 'order', '{id}', 'services'), lambda p, b, q: api.services(
         p[2], q.get('direction', 'tire'), q.get('q', ''))),
+    ('POST', ('api', 'order', '{id}', 'package'), lambda p, b, q: api.add_package(p[2], b.get('package_id'))),
     ('POST', ('api', 'order', '{id}', 'items'), lambda p, b, q: api.add_item(
         p[2], b.get('service_id'), b.get('wheels'))),
     ('PATCH', ('api', 'order', '{id}', 'items', '{id}'), lambda p, b, q: api.update_item(

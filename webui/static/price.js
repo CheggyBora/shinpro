@@ -8,7 +8,7 @@
 const NEED_PIN = 'Введите PIN-код администратора';
 // Классы машин — свои у точки: «Настройки» → «Классы машин» (03.12.2026)
 const classTabs = () => pr.st.classes.map((c) => [c.key, c.title]);
-const pr = {key: null, enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', vehicle: '', st: null,
+const pr = {tab: PARAMS.get('tab') || 'prices', pkg: null, key: null, enabled: ['tire'], mode: PARAMS.get('mode') || localGet('mode') || 'tire', vehicle: '', st: null,
   tire: null, wash: null, edits: {}, storageEdits: {}, selected: null, washSelected: null, menuRow: null};
 
 // --- Ключ входа: живёт, пока открыта вкладка ---------------------------------------
@@ -124,10 +124,156 @@ async function enter() {
 
 async function showPage() {
   const wash = pr.mode === 'wash';
-  $('tirePage').hidden = wash;
-  $('washPage').hidden = !wash;
+  const packs = pr.tab === 'packages';
+  for (const b of $('prTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === pr.tab));
+  $('tirePage').hidden = wash || packs;
+  $('washPage').hidden = !wash || packs;
+  $('pkgPage').hidden = !packs;
   $('pageTitle').textContent = wash ? washPriceTitle() : 'Прайс-лист';
-  if (wash) await loadWash(); else await loadTire();
+  if (packs) await loadPackages();
+  else if (wash) await loadWash(); else await loadTire();
+}
+$('prTabs').addEventListener('click', async (e) => {
+  const tab = e.target.dataset.tab;
+  if (!tab || tab === pr.tab) return;
+  if (dirty() && !await confirmPr('Несохранённые цены', 'Изменённые цены не сохранены. Перейти и забыть их?', 'Забыть и перейти', true)) return;
+  pr.edits = {}; pr.storageEdits = {};
+  pr.tab = tab;
+  showPage();
+});
+
+// --- Комплексы (16.12.2026): одна кнопка в наряде — несколько строк -----------------
+async function loadPackages(selectId) {
+  const data = await act(() => papi('GET', `/api/price/packages?direction=${pr.mode}`));
+  if (!data) return;
+  pr.pkg = data;
+  if (selectId) pr.pkgSelected = selectId;
+  drawPackages();
+}
+const allOr = (list, titles) => (list ? list.map((k) => titles[k] || k).join(', ') : 'все');
+function drawPackages() {
+  const d = pr.pkg;
+  const q = $('pkgSearch').value.trim().toLowerCase();
+  const rows = d.packages.filter((p) => !q || p.name.toLowerCase().includes(q));
+  const titles = Object.fromEntries(d.classes.map((c) => [c.key, c.title]));
+  $('pkgRows').replaceChildren(...rows.map((p) => h('tr', {'aria-selected': String(p.id === pr.pkgSelected),
+    onclick: () => { pr.pkgSelected = p.id; drawPackages(); }, ondblclick: () => packageEditor(p)},
+  h('td', {}, h('b', {}, p.name)),
+  h('td', {class: 'wrap'}, p.parts.length ? p.parts.map((x) => `${x.name} ×${x.qty}`).join(', ') : h('span', {class: 'muted'}, 'пусто — кнопки в наряде нет'),
+    p.missing.length ? h('div', {class: 'tone-late'}, 'Нет в прайсе: ' + p.missing.join(', ')) : null),
+  h('td', {}, d.diameters.length ? allOr(p.diameters, {}) : '—'),
+  h('td', {}, allOr(p.classes, titles)))));
+  $('pkgEmpty').hidden = rows.length > 0;
+  $('pkgEmpty').textContent = d.packages.length ? 'Ничего не нашлось' : 'Комплексов пока нет — «+ Комплекс»';
+  $('pkgHidden').textContent = d.hidden.length ? `Скрытые (${d.hidden.length})` : 'Скрытые';
+  $('pageCount').textContent = `Комплексов: ${d.packages.length}`;
+}
+$('pkgSearch').addEventListener('input', debounce(() => pr.pkg && drawPackages(), 150));
+$('pkgAdd').addEventListener('click', () => {
+  const name = field({maxlength: 100, placeholder: 'Например: Переобувка на дисках', 'aria-label': 'Название комплекса'});
+  openPr('Новый комплекс', h('form', {class: 'pr-form', onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await act(() => papi('POST', '/api/price/packages', {direction: pr.mode, name: name.value}));
+    if (!res) return;
+    toast(res.message);
+    await loadPackages(res.id);
+    const p = pr.pkg.packages.find((x) => x.id === res.id);
+    if (p) packageEditor(p);
+  }}, h('label', {}, 'Название'), name, acts('Отмена', 'Добавить')));
+});
+$('pkgHidden').addEventListener('click', () => openPackagesHidden());
+function openPackagesHidden() {
+  const d = pr.pkg;
+  const list = d.hidden.length
+    ? h('div', {class: 'pr-list'}, d.hidden.map((p) => h('div', {class: 'pr-list-row'},
+      h('span', {}, p.name), h('button', {type: 'button', class: 'btn', onclick: async () => {
+        const res = await act(() => papi('POST', `/api/price/packages/${p.id}/hide`, {hidden: false}));
+        if (!res) return;
+        toast(res.message);
+        await loadPackages(p.id);
+        openPackagesHidden();
+      }}, 'Вернуть'))))
+    : h('p', {class: 'pr-empty'}, 'Скрытых комплексов нет');
+  openPr('Скрытые комплексы', [h('p', {class: 'pr-text muted'}, 'Их кнопок нет в наряде. Вернуть — кнопка появится снова.'),
+    list, h('div', {class: 'pr-acts'}, h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))]);
+}
+
+// Окно комплекса: название, состав с количеством и порядком, диаметры, классы
+function packageEditor(p) {
+  const d = pr.pkg;
+  const parts = p.parts.map((x) => ({...x}));
+  const name = field({value: p.name, maxlength: 100, 'aria-label': 'Название комплекса'});
+  const list = h('div', {class: 'pr-pkg-parts'});
+  const pick = field({placeholder: 'Услуга или товар из прайса', 'aria-label': 'Добавить услугу'});
+  const qty = field({type: 'number', min: 1, max: 99, value: d.direction === 'wash' ? 1 : 4, class: 'field pr-num pr-qty', 'aria-label': 'Сколько'});
+  const draw = () => list.replaceChildren(...(parts.length ? parts.map((x, i) => h('div', {class: 'pr-pkg-row'},
+    h('span', {class: 'pr-pkg-n'}, `${i + 1}.`),
+    h('span', {class: 'pr-pkg-name' + (d.names.includes(x.name) ? '' : ' tone-late'), title: d.names.includes(x.name) ? null : 'Нет в прайсе — в наряд не встанет'}, x.name),
+    h('input', {class: 'field pr-num pr-qty', type: 'number', min: 1, max: 99, value: x.qty, 'aria-label': `Сколько: ${x.name}`,
+      oninput: (e) => { x.qty = Number(e.target.value) || 1; }}),
+    h('button', {type: 'button', class: 'btn', title: 'Выше', disabled: i === 0 || null,
+      onclick: () => { parts.splice(i - 1, 0, parts.splice(i, 1)[0]); draw(); }}, '↑'),
+    h('button', {type: 'button', class: 'btn', title: 'Ниже', disabled: i === parts.length - 1 || null,
+      onclick: () => { parts.splice(i + 1, 0, parts.splice(i, 1)[0]); draw(); }}, '↓'),
+    h('button', {type: 'button', class: 'btn', title: 'Убрать', onclick: () => { parts.splice(i, 1); draw(); }}, '×')))
+    : [h('p', {class: 'muted'}, 'Добавьте услуги — в наряд они встанут в этом порядке')]));
+  const addPart = () => {
+    const n = pick.value.trim();
+    if (!n) { pick.focus(); return; }
+    if (!d.names.includes(n)) { toast(`«${n}» нет в прайсе — выберите из списка`, true); return; }
+    const count = Math.max(1, Math.min(99, Number(qty.value) || 1));
+    const same = parts.find((x) => x.name === n);
+    if (same) same.qty = count; else parts.push({name: n, qty: count});
+    pick.value = '';
+    draw();
+    pick.focus();
+  };
+  // Подсказки — общий умный поиск программы; Enter по подсказке её выбирает, по вписанному — добавляет
+  suggest(pick, d.names.map((n) => ({value: n})));
+  pick.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); addPart(); } });
+  // Диаметры и классы: «Все» или галочками
+  const chooser = (title, options, chosen) => {
+    const all = h('input', {type: 'checkbox', checked: !chosen || null});
+    const boxes = options.map(([k, t]) => {
+      const b = h('input', {type: 'checkbox', value: k, checked: (chosen && chosen.includes(k)) || null, disabled: !chosen || null});
+      return [b, h('label', {class: 'pr-check'}, b, h('span', {}, t))];
+    });
+    all.addEventListener('change', () => { for (const [b] of boxes) { b.disabled = all.checked; if (all.checked) b.checked = false; } });
+    const value = () => (all.checked ? [] : boxes.filter(([b]) => b.checked).map(([b]) => b.value));
+    return {value, el: h('div', {class: 'pr-pkg-cond'}, h('div', {class: 'pr-pkg-ct'}, title),
+      h('label', {class: 'pr-check'}, all, h('span', {}, 'Все')), h('div', {class: 'pr-pkg-checks'}, boxes.map(([, l]) => l)))};
+  };
+  const dia = d.diameters.length ? chooser('Диаметры', d.diameters.map((x) => [x, x]), p.diameters) : null;
+  const cls = chooser('Классы машин', d.classes.map((c) => [c.key, c.title]), p.classes);
+  draw();
+  openPr(`Комплекс «${p.name}»`, h('form', {class: 'pr-form', onsubmit: async (e) => {
+    e.preventDefault();
+    if (dia && !dia.value().length && !dia.el.querySelector('input').checked) { toast('Отметьте диаметры или «Все»', true); return; }
+    if (!cls.value().length && !cls.el.querySelector('input').checked) { toast('Отметьте классы машин или «Все»', true); return; }
+    const body = {name: name.value, parts, classes: cls.value()};
+    if (dia) body.diameters = dia.value();
+    const res = await act(() => papi('POST', `/api/price/packages/${p.id}`, body));
+    if (!res) return;
+    closeModal();
+    toast(res.message);
+    loadPackages(p.id);
+  }},
+  h('label', {}, 'Название'), name,
+  h('div', {class: 'pr-pkg-ct'}, 'Что добавит в наряд — по порядку'), list,
+  h('div', {class: 'pr-pkg-add'}, pick, qty, h('button', {type: 'button', class: 'btn', onclick: addPart}, 'Добавить')),
+  dia ? dia.el : null, cls.el,
+  h('div', {class: 'pr-pkg-more'},
+    h('button', {type: 'button', class: 'btn', onclick: async () => {
+      const res = await act(() => papi('POST', `/api/price/packages/${p.id}/hide`, {hidden: true}));
+      if (res) { closeModal(); toast(res.message); loadPackages(); }
+    }}, 'Скрыть'),
+    h('button', {type: 'button', class: 'btn danger', onclick: async () => {
+      if (!await confirmPr('Удалить комплекс', `Удалить комплекс «${p.name}»? В старых нарядах ничего не изменится — там обычные строки.`, 'Удалить', true)) return;
+      const res = await act(() => papi('POST', `/api/price/packages/${p.id}/delete`, {}));
+      if (res) { toast(res.message); loadPackages(); }
+    }}, 'Удалить')),
+  acts('Отмена', 'Сохранить')), 'pr-lg');
+  name.focus();
 }
 
 // --- Шиномонтаж: таблица цен по диаметрам --------------------------------------------

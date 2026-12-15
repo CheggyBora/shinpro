@@ -902,6 +902,8 @@ def wash_rename(key, service_id, name):
         item = _stock_item(db, service)
         if item is not None:
             item.name = name
+        from services.package_service import PackageService
+        PackageService(db).rename_service(directions.WASH, old, name)
         db.commit()
         _log(db, f'Мойка: «{old}» → «{name}»')
         return {'message': f'Теперь «{name}»'}
@@ -1030,11 +1032,111 @@ def wash_delete(key, service_id):
 
 # ----------------------------------------------------------------------
 
+# ----------------------------------------------------------------------
+# Комплексы (владелец 16.12.2026): одна кнопка — несколько строк наряда
+# ----------------------------------------------------------------------
+
+def _package_json(service, row):
+    return {'id': row.id, 'name': row.name, 'parts': row.parts, 'hidden': not row.is_active,
+            'diameters': row.diameter_list, 'classes': row.class_list,
+            'missing': [p['name'] for p in row.parts if p['name'] not in set(service.names_for(row.direction))]}
+
+
+def packages(key, direction):
+    from services.package_service import PackageService, DIAMETERS
+    _check(key)
+    db = _db()
+    try:
+        lane = _direction(db, direction)
+        service = PackageService(db)
+        return {'direction': lane,
+                'packages': [_package_json(service, r) for r in service.all(lane)],
+                'hidden': [_package_json(service, r) for r in service.all(lane, hidden=True)],
+                'names': service.names_for(lane),
+                'diameters': list(DIAMETERS) if lane == directions.TIRE else [],
+                'classes': [{'key': c['key'], 'title': c['title']} for c in service.class_options(lane)]}
+    finally:
+        db.close()
+
+
+def _package_run(key, work):
+    _check(key)
+    db = _db()
+    try:
+        try:
+            return work(db)
+        except ValueError as e:
+            db.rollback()
+            raise ApiError(str(e))
+    finally:
+        db.close()
+
+
+def package_add(key, direction, name):
+    from services.package_service import PackageService
+
+    def work(db):
+        row = PackageService(db).add(_direction(db, direction), name)
+        _log(db, f'Комплекс добавлен: «{row.name}»')
+        return {'id': row.id, 'message': f'Комплекс «{row.name}» добавлен — выберите услуги'}
+    return _package_run(key, work)
+
+
+def package_save(key, package_id, body):
+    """Название, состав, диаметры, классы — что пришло, то и меняем."""
+    from services.package_service import PackageService
+
+    def work(db):
+        service = PackageService(db)
+        row = service.get(package_id)
+        before = row.name
+        if 'name' in body:
+            service.rename(row.id, body.get('name'))
+        if 'parts' in body:
+            if not isinstance(body.get('parts'), list):
+                raise ValueError('Непонятный состав')
+            service.set_parts(row.id, body.get('parts'))
+        if 'diameters' in body:
+            service.set_diameters(row.id, body.get('diameters') or [])
+        if 'classes' in body:
+            service.set_classes(row.id, body.get('classes') or [])
+        db.refresh(row)
+        _log(db, f'Комплекс «{before}»' + (f' → «{row.name}»' if row.name != before else '')
+             + f': {service.parts_text(row) or "пусто"}')
+        return {'package': _package_json(service, row), 'message': 'Сохранено'}
+    return _package_run(key, work)
+
+
+def package_hide(key, package_id, hidden):
+    from services.package_service import PackageService
+
+    def work(db):
+        row = PackageService(db).hide(package_id, bool(hidden))
+        _log(db, f'Комплекс «{row.name}» ' + ('скрыт' if hidden else 'возвращён'))
+        return {'message': f'«{row.name}» ' + ('скрыт: кнопки в наряде нет' if hidden else 'снова в наряде')}
+    return _package_run(key, work)
+
+
+def package_delete(key, package_id):
+    from services.package_service import PackageService
+
+    def work(db):
+        name = PackageService(db).delete(package_id)
+        _log(db, f'Комплекс удалён: «{name}»')
+        return {'message': f'Комплекс «{name}» удалён'}
+    return _package_run(key, work)
+
+
 def _q(q, name='q'):
     return q.get(name, '')
 
 
 ROUTES = [
+    ('GET', ('api', 'price', 'packages'), lambda p, b, q: packages(q.get('key'), q.get('direction'))),
+    ('POST', ('api', 'price', 'packages'), lambda p, b, q: package_add(b.get('key'), b.get('direction'), b.get('name'))),
+    ('POST', ('api', 'price', 'packages', '{id}'), lambda p, b, q: package_save(b.get('key'), p[3], b)),
+    ('POST', ('api', 'price', 'packages', '{id}', 'hide'), lambda p, b, q: package_hide(b.get('key'), p[3], b.get('hidden', True))),
+    ('POST', ('api', 'price', 'packages', '{id}', 'delete'), lambda p, b, q: package_delete(b.get('key'), p[3])),
     ('POST', ('api', 'price', 'delete'), lambda p, b, q: delete(b.get('key'), b.get('name'))),
     ('POST', ('api', 'price', 'wash', '{id}', 'delete'), lambda p, b, q: wash_delete(b.get('key'), p[3])),
     ('GET', ('api', 'price', 'wash', 'hidden'), lambda p, b, q: wash_hidden(q.get('key'))),

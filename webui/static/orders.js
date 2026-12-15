@@ -155,10 +155,11 @@ async function loadServices() {
   const key = state.svcKey;
   const data = await act(() => api('GET', `/api/services?direction=${state.mode}${order}&q=${enc(q)}`));
   if (!data || key !== state.svcKey) return;   // пока ждали — открыли другой наряд
-  $('svcGrid').replaceChildren(...(data.services.length ? data.services.map((s) => h('button', {type: 'button', class: 'svc',
-    onclick: () => addService(s)},
+  $('svcGrid').replaceChildren(...(data.services.length ? data.services.map((s) => h('button', {type: 'button',
+    class: s.package ? 'svc pkg' : 'svc', title: s.package ? 'Комплекс: ' + s.parts : null,
+    onclick: () => (s.package ? addPackage(s) : addService(s))},
     h('b', {}, s.name),
-    h('small', {}, [s.price !== null ? money(s.price) : null, s.minutes ? `${s.minutes} мин` : null, s.goods ? 'товар' : null]
+    h('small', {}, [s.package ? 'комплекс' : null, s.price !== null ? money(s.price) : null, s.minutes ? `${s.minutes} мин` : null, s.goods ? 'товар' : null]
       .filter(Boolean).join(' · ') || ' '))) : [h('p', {class: 'muted'}, 'Ничего не нашлось')]));
   // Сколько кнопок в ряду — такая же сетка откроется в настройках
   const cols = getComputedStyle($('svcGrid')).gridTemplateColumns.split(' ').filter((c) => /^[\d.]+px$/.test(c)).length;
@@ -185,6 +186,24 @@ async function addService(s, direction) {
     if (wheels === null) return null;
   }
   return refreshAfter(api('POST', `/api/order/${o.id}/items`, {service_id: s.id, wheels}));
+}
+
+// Комплекс (16.12.2026): одна кнопка — несколько строк, в порядке и количестве комплекса
+async function addPackage(s, direction) {
+  const o = state.order;
+  if (!o) { toast('Сначала откройте или создайте наряд', true); return null; }
+  if (o.paid) { toast('Наряд уже оплачен', true); return null; }
+  const d = direction || state.mode;
+  if (!o.directions.includes(d)) {
+    toast(`В наряде нет «${TITLES[d]}» — добавьте кнопкой «+ ${TITLES[d]}»`, true);
+    return null;
+  }
+  const data = await act(() => api('POST', `/api/order/${o.id}/package`, {package_id: s.package}));
+  if (data && data.id) {
+    showOrder(data);
+    toast(data.package_message, data.package_skipped.length > 0);
+  }
+  return data;
 }
 
 // --- Схема колёс (как ui/wheel_picker.py) -----------------------------------------
@@ -775,11 +794,13 @@ async function pickServices(o, direction) {
       // Группы услуг: «Мойка», «Детейлинг» — заголовком перед первой услугой группы
       const head = s.group && s.group !== lastGroup ? h('p', {class: 'muted small', style: 'margin:8px 0 2px;font-weight:600'}, s.group) : null;
       lastGroup = s.group;
-      const box = h('input', {type: 'checkbox', id: 's' + s.id, checked: chosen.has(s.id),
-        onchange: (e) => { if (e.target.checked) chosen.set(s.id, s); else chosen.delete(s.id); }});
+      const key = s.package ? 'p' + s.package : 's' + s.id;
+      const box = h('input', {type: 'checkbox', id: key, checked: chosen.has(key),
+        onchange: (e) => { if (e.target.checked) chosen.set(key, s); else chosen.delete(key); }});
       // Плавающая цена — её вписывают в наряде
-      const price = s.editable ? (s.price ? `${money(s.price)} (можно изменить)` : 'цена в наряде') : money(s.price);
-      return [head, h('label', {class: 'opt', for: 's' + s.id}, box, h('span', {}, s.name), h('span', {class: 'r'}, price))].filter(Boolean);
+      const price = s.editable ? (s.price ? `${money(s.price)} (можно изменить)` : 'цена в наряде') : (s.price !== null ? money(s.price) : '');
+      return [head, h('label', {class: 'opt', for: key, title: s.package ? s.parts : null}, box,
+        h('span', {}, s.package ? `Комплекс: ${s.name}` : s.name), h('span', {class: 'r'}, price))].filter(Boolean);
     }) : [h('p', {class: 'muted'}, 'Ничего не нашлось')]));
   };
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 200); });
@@ -787,7 +808,7 @@ async function pickServices(o, direction) {
     h('div', {class: 'acts2'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'),
       h('button', {type: 'button', class: 'btn lg accent', onclick: async () => {
         closeModal();
-        for (const s of chosen.values()) await addService(s, direction);
+        for (const s of chosen.values()) await (s.package ? addPackage(s, direction) : addService(s, direction));
       }}, 'Добавить'))], 'mid');
   fill();
 }

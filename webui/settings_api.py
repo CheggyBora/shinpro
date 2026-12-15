@@ -1261,12 +1261,29 @@ def layout(key, direction=None):
         more = db.query(Service).filter(
             Service.is_active.isnot(False), Service.direction == lane, Service.is_partner.isnot(True),
             Service.is_custom.isnot(True)).order_by(Service.id).all()
-        names = [r['name'] for r in rows] + [s.name for s in more if s.name not in seen]
+        # Комплексы — тоже кнопки: в списке как «pkg:<номер>», подпись — название
+        titles = {}
+        for r in rows:
+            if r.get('package'):
+                titles[f"{service_layout.PACKAGE_PREFIX}{r['package']}"] = 'Комплекс: ' + r['name']
+        names = [f"{service_layout.PACKAGE_PREFIX}{r['package']}" if r.get('package') else r['name'] for r in rows]
+        names += [s.name for s in more if s.name not in seen]
+        from services.package_service import PackageService
+        for p in PackageService(db).all(lane):
+            key = f'{service_layout.PACKAGE_PREFIX}{p.id}'
+            titles[key] = 'Комплекс: ' + p.name
+            if key not in names:
+                names.append(key)
         order = service_layout.places(db, lane)
         names = list(dict.fromkeys(names))
         if order:
-            names.sort(key=lambda n: order.get(n, 10 ** 6))
-        return {'names': names, 'direction': lane, 'changed': bool(order)}
+            packs = {f'{service_layout.PACKAGE_PREFIX}{p.id}': p.button_order for p in PackageService(db).all(lane)}
+
+            def place(n):
+                value = packs.get(n) if n in packs else order.get(n)
+                return 10 ** 6 if value is None else value
+            names.sort(key=place)
+        return {'names': names, 'titles': titles, 'direction': lane, 'changed': bool(order)}
     return _run(key, work, changed=False)
 
 

@@ -289,3 +289,7 @@ body{overflow:hidden}
 .seg.begin{justify-self:start}
 .where{display:contents}
 .where>label{color:var(--muted);font-size:13px}
+
+/* Комплекс (16.12.2026): одна кнопка — несколько строк наряда */
+.svc.pkg{border-color:var(--accent-line);border-style:dashed}
+.svc.pkg small{color:var(--accent)}

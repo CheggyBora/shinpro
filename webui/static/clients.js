@@ -368,7 +368,7 @@ async function details(id) {
         h('td', {class: 'num'}, `${i.discount}%`), h('td', {class: 'num'}, i.price), h('td', {class: 'num'}, i.total)))))),
     kv(d.foot),
     h('p', {class: 'cl-total'}, `Итого: ${d.total}`),
-    // Переходы (16.12.2026): клиент, все наряды машины, хранение
+    // Переходы (16.12.2026): клиент, все наряды машины. Хранения здесь нет — решение владельца
     h('div', {class: 'cl-mfoot cl-links'},
       d.client_id ? h('button', {type: 'button', class: 'btn', onclick: () => {
         if (cl.cardId === d.client_id && !$('cardBack').hidden) { closeModal(); return; }
@@ -376,45 +376,10 @@ async function details(id) {
         cl.cardThen = () => details(d.id);
         openCard(d.client_id);
       }}, 'Клиент') : null,
-      d.plate ? h('button', {type: 'button', class: 'btn', onclick: () => carOrders(d.plate)}, `Все наряды ${d.plate}`) : null,
-      d.storage.map((s) => [
-        h('button', {type: 'button', class: 'btn', onclick: () => storageDocs(s, d.id)}, `Документы · ${s.title}`),
-        s.stored ? h('button', {type: 'button', class: 'btn accent', onclick: () => storageRelease(s, d.id)}, `Выдать с хранения №${s.id}`) : null])),
+      d.plate ? h('button', {type: 'button', class: 'btn', onclick: () => carOrders(d.plate)}, `Все наряды ${d.plate}`) : null),
     h('div', {class: 'cl-mfoot'},
       d.can_delete ? h('button', {type: 'button', class: 'btn danger', onclick: () => deleteOrder(d.id)}, 'Удалить наряд') : null,
       h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Закрыть'))], true);
-}
-
-// Хранение из наряда (16.12.2026): те же документы и выдача, что в «Хранении шин»
-function storageDocs(s, orderId) {
-  const go = (what) => async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true;
-    const res = await act(() => api('POST', `/api/storage/${s.id}/reprint`, {what}));
-    b.disabled = false;
-    if (res) toast(res.message);
-  };
-  box(`Документы · ${s.title}`, [h('div', {class: 'cl-stack'},
-    h('button', {type: 'button', class: 'btn lg wide', onclick: go('accept')}, 'Акт приёма (2 экз.)'),
-    s.stored ? null : h('button', {type: 'button', class: 'btn lg wide', onclick: go('release')}, 'Акт выдачи (2 экз.)'),
-    h('button', {type: 'button', class: 'btn lg wide', onclick: dismissModal}, 'Назад'))], false, true);
-}
-async function storageRelease(s, orderId) {
-  if (!await ask('Выдать комплект', `Выдать комплект №${s.id} (наряд №${orderId})?`, 'Выдать')) { details(orderId); return; }
-  const res = await act(() => api('POST', `/api/storage/${s.id}/release`, {}));
-  if (!res) { details(orderId); return; }
-  const printBtn = h('button', {type: 'button', class: 'btn accent lg wide', onclick: async () => {
-    printBtn.disabled = true;
-    const done = await act(() => api('POST', `/api/storage/${s.id}/release-act`, {}));
-    printBtn.disabled = false;
-    if (done) { toast(done.message); details(orderId); }
-  }}, 'Печать документов');
-  box(`Комплект №${s.id} выдан`, [
-    h('p', {class: 'banner ' + (res.act === false ? 'warn' : 'ok')}, res.act === false ? res.message : `Акт выдачи №${s.id} создан`),
-    h('p', {class: 'muted'}, 'На печать: акт выдачи (2 экз.).'),
-    h('div', {class: 'cl-stack'}, printBtn,
-      h('button', {type: 'button', class: 'btn lg wide', onclick: () => details(orderId)}, 'К наряду'))]);
-  if (cl.history) loadHistory();
 }
 
 // Возврат — по услугам, галочками (решение владельца 15.11.2026)

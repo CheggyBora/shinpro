@@ -675,7 +675,7 @@ def service_buttons(direction, order_id=None, query=''):
             for item in result:
                 order_of.setdefault(item['group'], len(order_of))
             result.sort(key=lambda item: order_of[item['group']])
-        return {'services': result}
+        return {'services': _with_packages(db, direction, order, result, query)}
     finally:
         db.close()
 
@@ -803,7 +803,65 @@ def services(order_id, direction, query=''):
             for item in result:
                 order_of.setdefault(item['group'], len(order_of))
             result.sort(key=lambda item: order_of[item['group']])
-        return {'services': result}
+        return {'services': _with_packages(db, direction, order, result, query)}
+    finally:
+        db.close()
+
+
+def _with_packages(db, direction, order, result, query=''):
+    """
+    Комплексы (16.12.2026) — кнопками среди услуг: подходящие диаметру и классу
+    наряда. Место — то, куда перетащили в «Порядке кнопок»; не ставили — в конце.
+    """
+    from services import search_service, service_layout
+    from services.package_service import PackageService
+    if direction not in (directions.TIRE, directions.WASH):
+        return result
+    service = PackageService(db)
+    packs = service.buttons(direction, order)
+    if query:
+        packs = search_service.filter_rows(packs, query, lambda p: dict(texts=[p.name]))
+    if not packs:
+        return result
+    items = []
+    for p in packs:
+        price = service.price(p, order)
+        items.append({'package': p.id, 'id': None, 'name': p.name, 'goods': False, 'group': '',
+                      'parts': service.parts_text(p), 'price': _money(price) if price is not None else None,
+                      'minutes': None, 'wheels': False, 'editable': False, 'storage': False,
+                      '_place': p.button_order})
+    places = service_layout.places(db, direction)
+    if not places:
+        for item in items:
+            item.pop('_place')
+        return result + items
+    big = 10 ** 6
+    merged = [(places.get(r['name'], big), 0, i, r) for i, r in enumerate(result)]
+    for i, it in enumerate(items):
+        place = it.pop('_place')
+        merged.append((big if place is None else place, 1, i, it))
+    merged.sort(key=lambda m: (m[0], m[1], m[2]))
+    return [m[3] for m in merged]
+
+
+def add_package(order_id, package_id):
+    """Комплекс в наряд: строки по порядку, с количеством; пропущенное — сообщением."""
+    from services.package_service import PackageService
+    db = _db()
+    try:
+        order = _open_order(db, order_id)
+        try:
+            added, skipped = PackageService(db).apply(order.id, int(package_id))
+        except (TypeError, ValueError) as e:
+            raise ApiError(str(e) if str(e) else 'Комплекс не найден')
+        db.refresh(order)
+        result = _order_json(db, order)
+        message = ('Добавлено: ' + ', '.join(added)) if added else 'Ничего не добавлено'
+        if skipped:
+            message += '. Не добавлено: ' + '; '.join(skipped)
+        result['package_message'] = message
+        result['package_skipped'] = skipped
+        return result
     finally:
         db.close()
 

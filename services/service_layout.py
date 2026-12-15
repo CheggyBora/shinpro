@@ -86,14 +86,26 @@ def arrange(db, direction, rows):
     return sorted(rows, key=lambda s: order.get(s.name, len(order) + 10 ** 6)) if order else rows
 
 
+PACKAGE_PREFIX = 'pkg:'
+
+
 def save_places(db, direction, names):
-    """Новый порядок кнопок; names пуст — как было до перестановок."""
-    from models import Service
+    """
+    Новый порядок кнопок; names пуст — как было до перестановок.
+    Комплексы (16.12.2026) приходят как «pkg:<номер>» — их место там же.
+    """
+    from models import Service, ServicePackage
     order = {name: i for i, name in enumerate(dict.fromkeys(names))}
     for row in db.query(Service).filter(Service.direction == direction).all():
         # Скрытую не трогаем: вернут — встанет на своё место
         if row.name in order:
             row.button_order = order[row.name]
+        elif not order:
+            row.button_order = None
+    for row in db.query(ServicePackage).filter(ServicePackage.direction == direction).all():
+        key = f'{PACKAGE_PREFIX}{row.id}'
+        if key in order:
+            row.button_order = order[key]
         elif not order:
             row.button_order = None
     db.commit()

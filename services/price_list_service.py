@@ -213,6 +213,9 @@ class PriceListService:
         for row in rows:
             row.name = new_name
         self._rename_in_settings(name, new_name)
+        # Комплексы (16.12.2026) — состав по названию
+        from services.package_service import PackageService
+        PackageService(self.db).rename_service(direction, name, new_name)
         self.db.commit()
 
     def _rename_in_settings(self, old, new):

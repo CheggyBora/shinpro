@@ -39,6 +39,10 @@
         <button class="btn" type="button" id="auditBtn">Журнал действий</button>
       </div>
     </div>
+    <div class="seg pr-tabs" id="prTabs" role="group" aria-label="Что показать">
+      <button type="button" data-tab="prices" aria-pressed="true">Цены</button>
+      <button type="button" data-tab="packages" aria-pressed="false">Комплексы</button>
+    </div>
     <div class="banner warn" id="pinWarn" hidden>Стоит PIN-код по умолчанию (0000) — цены и ставки зарплаты может изменить кто угодно. Смените его.</div>
 
     <!-- Шиномонтаж: цены по диаметрам -->
@@ -69,6 +73,27 @@
           <p class="pr-empty" id="tireEmpty" hidden></p>
         </div>
         <p class="pr-foot muted">Двойной щелчок по цене — изменить. Правый щелчок по строке или «⋯» — переименовать, свойства, скрыть, удалить.</p>
+      </div>
+    </div>
+
+    <!-- Комплексы (16.12.2026): одна кнопка в наряде — несколько строк -->
+    <div class="pr-page" id="pkgPage" hidden>
+      <div class="pr-bar">
+        <label class="sr" for="pkgSearch">Поиск комплекса</label>
+        <input class="field pr-search" id="pkgSearch" type="search" placeholder="Поиск комплекса" autocomplete="off">
+        <span class="pr-grow"></span>
+        <button class="btn accent" type="button" id="pkgAdd">+ Комплекс</button>
+        <button class="btn" type="button" id="pkgHidden">Скрытые</button>
+      </div>
+      <div class="card pr-tablebox">
+        <div class="pr-scroll">
+          <table class="table pr-table pr-pkg">
+            <thead><tr><th>Комплекс</th><th>Что добавит в наряд</th><th>Диаметры</th><th>Классы машин</th></tr></thead>
+            <tbody id="pkgRows"></tbody>
+          </table>
+          <p class="pr-empty" id="pkgEmpty" hidden></p>
+        </div>
+        <p class="pr-foot muted">Комплекс — кнопка среди услуг наряда: одним нажатием добавляет все строки с количеством, цены — из прайса. Двойной щелчок — изменить. Место кнопки — «Настройки» → «Наряды» → «Настроить порядок кнопок».</p>
       </div>
     </div>
 

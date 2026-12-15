@@ -22,8 +22,10 @@ from .calendar import CalendarTask, Counterparty, TelegramOutbox, PartnerOfferin
 from .stock import StockItem, ServiceMaterial, StockMove
 from .cash import CashOrder
 from .deposit import DepositMove
+from .service_package import ServicePackage
 
 __all__ = [
+    'ServicePackage',
     'PartnerOffering',
     'PaintOption',
     'Employee',
