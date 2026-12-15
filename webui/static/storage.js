@@ -359,7 +359,9 @@ async function loadSets(query, expiring) {
 function drawSets() {
   $('rows').replaceChildren(...sg.rows.map((r) => h('tr', {class: r.tone || null, 'aria-selected': String(r.id === sg.selected),
     title: r.who || null, onclick: () => { sg.selected = r.id; drawSets(); },
-    ondblclick: () => { sg.selected = r.id; reprintWindow(r.id); }},
+    // Двойное нажатие (16.12.2026): лежит — выдать, выдан — документы. Раньше
+    // всегда открывались «Документы» с актом приёма — пытались выдать, а там приём
+    ondblclick: () => { sg.selected = r.id; drawSets(); if (r.stored) releaseSet(r); else reprintWindow(r.id); }},
   h('td', {class: 'num'}, String(r.id)), h('td', {}, h('b', {}, r.plate)), h('td', {}, r.type), h('td', {}, r.diameter),
   h('td', {class: 'sg-brand'}, r.brand), h('td', {class: 'num'}, r.price), h('td', {}, r.accepted),
   h('td', {class: 'sg-until'}, r.until), h('td', {class: 'sg-state'}, r.status), h('td', {}, r.released))));
@@ -440,16 +442,18 @@ $('labelBtn').addEventListener('click', () => {
   if (row) printLabel(row.id);
 });
 
-$('releaseBtn').addEventListener('click', async () => {
+$('releaseBtn').addEventListener('click', () => {
   const row = selectedSet('Выберите комплект для выдачи');
-  if (!row) return;
+  if (row) releaseSet(row);
+});
+async function releaseSet(row) {
   if (!row.stored) { info('Комплект выдан', 'Этот комплект уже был выдан.'); return; }
   if (!await ask('Выдать комплект', `Выдать комплект №${row.id} — ${row.plate}, ${row.title}?`, 'Выдать')) return;
   const res = await act(() => api('POST', `/api/storage/${row.id}/release`, {}));
   if (!res) return;
   loadSets();
   releasedWindow(row.id, res);
-});
+}
 
 // «Акт выдачи создан» → «Печать документов», как старый экран
 function releasedWindow(id, res) {

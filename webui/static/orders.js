@@ -294,6 +294,10 @@ function drawHead(o) {
     // Гарантийная переделка — видно сразу, почему услуги по 0 ₽
     o.warranty ? h('span', {class: 'pill warn'}, o.warranty) : null,
     h('div', {class: 'right'},
+      // Все наряды этой машины (16.12.2026) — история, сверху «← Наряд №»
+      o.plate ? h('button', {type: 'button', class: 'btn', title: 'Все наряды этой машины',
+        onclick: () => nav(`/clients#token=${encodeURIComponent(TOKEN)}&tab=history&car=${encodeURIComponent(o.plate)}&back_order=${o.id}&mode=${state.mode}`)},
+      'Наряды машины') : null,
       o.client ? h('button', {type: 'button', class: 'btn', title: 'Карточка клиента: телефон, машины, история',
         onclick: () => framePopup('/clients', `client=${o.client.id}&mode=${state.mode}`, () => openOrder(o.id))}, 'Клиент')
         : (o.paid ? null : h('button', {type: 'button', class: 'btn', title: 'Прикрепить клиента к наряду',

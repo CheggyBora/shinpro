@@ -242,12 +242,12 @@ def find(db, text):
 
     clients = {c.id: c for c in db.query(Client).all()}
     for client in clients.values():
-        if query.score(texts=[client.name], phones=[client.phone]):
+        if query.score(texts=[client.name], phones=[client.phone, getattr(client, 'phone2', None)]):
             result['client_ids'].add(client.id)
     for car in db.query(Car).all():
         owner = clients.get(car.client_id)
         if query.score(texts=[owner.name] if owner else [], plates=[car.license_plate],
-                       phones=[owner.phone] if owner else []):
+                       phones=[owner.phone, getattr(owner, 'phone2', None)] if owner else []):
             result['car_ids'].add(car.id)
     return result
 
@@ -281,7 +281,7 @@ def plate_suggestions(db, plates, typed, limit=30):
                 continue
             owner = clients.get(car.client_id)
             if query.score(texts=[owner.name] if owner else [], plates=[car.license_plate],
-                           phones=[owner.phone] if owner else []):
+                           phones=[owner.phone, getattr(owner, 'phone2', None)] if owner else []):
                 found.append(car.license_plate)
                 seen.add(car.license_plate)
     return found[:limit]

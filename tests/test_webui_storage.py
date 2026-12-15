@@ -459,7 +459,38 @@ db.close()
 code, res = call('GET', '/api/history')
 if code == 200:
     ids = [r['id'] for r in res['orders']]
-    check('в истории нарядов он есть, чисто хранение — нет', MINE in ids and NEW_ORDER not in ids, str(ids))
+    # Владелец 16.12.2026: хранения в истории видны — и строкой в наряде, и своим нарядом
+    check('в истории нарядов оба: наряд с хранением и чисто хранение', MINE in ids and NEW_ORDER in ids, str(ids))
+    rows = {r['id']: r for r in res['orders']}
+    check('у наряда видно хранение', rows[MINE]['storage'].startswith('Хранение №'), rows[MINE]['storage'])
+    check('у наряда хранения видно хранение', rows[NEW_ORDER]['storage'].startswith('Хранение №'), rows[NEW_ORDER]['storage'])
+    check('у строки есть клиент и телефоны', all('client' in r and 'phones' in r for r in res['orders']))
+    st = SessionLocal().get(TireStorage, NEW)
+    code, res = call('GET', '/api/history?q=' + q(st.client_phone[-7:]))
+    ids = [r['id'] for r in res.get('orders', [])]
+    check('по телефону из комплекта находится наряд хранения', NEW_ORDER in ids, f'{code} {res}')
+    row = next((r for r in res.get('orders', []) if r['id'] == NEW_ORDER), {})
+    check('в строке хранения — имя и телефон из комплекта', row.get('client') == st.client_name and row.get('phones'), str(row))
+
+    print('\n=== Переходы из истории (16.12.2026) ===')
+    code, res = call('GET', '/api/history?car=' + q('а111аа77'))
+    plates = {r['plate'] for r in res.get('orders', [])}
+    check('все наряды машины — только она', code == 200 and plates == {'А111АА77'} and res['car'] == 'А111АА77', f'{code} {plates}')
+    code, res = call('GET', '/api/history')
+    today, yesterday = res['days']['today'], res['days']['yesterday']
+    code, res = call('GET', f'/api/history?from={today}&to={today}')
+    ids = [r['id'] for r in res.get('orders', [])]
+    check('«Сегодня» — сегодняшние', code == 200 and MINE in ids and NEW_ORDER in ids, f'{code} {ids}')
+    code, res = call('GET', f'/api/history?from={yesterday}&to={yesterday}')
+    check('«Вчера» — вчерашних нет', code == 200 and res['orders'] == [], f'{code} {res.get("orders")}')
+    code, res = call('GET', '/api/history?from=31.31.2026')
+    check('непонятная дата — отказ', code == 400, str(res))
+    code, res = call('GET', f'/api/history/{NEW_ORDER}')
+    check('в наряде хранения — комплект, машина и клиент из комплекта',
+          code == 200 and res['storage'] and res['plate'] == 'А111АА77'
+          and any(r[0] == 'Телефон' for r in res['rows']), str(res.get('storage')) + str(res.get('rows')))
+    code, res = call('GET', f'/api/history/{MINE}')
+    check('в наряде с хранением строкой — тоже комплект', code == 200 and res['storage'], str(res.get('storage')))
 else:
     check('история нарядов', False, str(res))
 

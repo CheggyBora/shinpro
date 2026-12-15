@@ -52,6 +52,11 @@ payload = SyncService(db).collect_push()
 row = next(c for c in payload['clients'] if c['local_id'] == anna.id)
 check('второй номер уходит на сервер', row.get('phone2') == '79990000002', str(row))
 
+print('\n=== Поиск «что помню» (история нарядов) по второму номеру ===')
+from services import search_service
+found = search_service.find(db, '0000002')
+check('по цифрам второго номера находится клиент', anna.id in found['client_ids'], str(found))
+
 print('\n=== Убрали второй номер ===')
 clients.update_client(anna.id, phone2='')
 db.refresh(anna)

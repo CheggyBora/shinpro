@@ -338,15 +338,47 @@ def _found(db, text):
     order_ids = set()
     if found['number'] is not None and db.query(WorkOrder).filter(WorkOrder.id == found['number']).first():
         order_ids.add(found['number'])
+    # Хранение (16.12.2026): имя и телефон, вписанные в комплект, — его наряды
+    from models import TireStorage
+    query = search_service.Query(text)
+    sets = [st.id for st in db.query(TireStorage).all()
+            if query.score(texts=[st.client_name], phones=[st.client_phone])]
+    if sets:
+        order_ids.update(st.work_order_id for st in db.query(TireStorage).filter(
+            TireStorage.id.in_(sets), TireStorage.work_order_id.isnot(None)))
+        order_ids.update(i.work_order_id for i in db.query(WorkOrderItem).filter(WorkOrderItem.storage_id.in_(sets)))
     return sorted(car_ids), sorted(client_ids), sorted(order_ids)
 
 
-def history(query='', page=1):
+def _day_arg(value, what):
+    from datetime import datetime
+    value = (value or '').strip()
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date()
+    except ValueError:
+        raise ApiError(f'{what}: непонятная дата')
+
+
+def history(query='', page=1, car='', day_from='', day_to=''):
+    """
+    История: поиск «что помню», машина (все наряды машины, 16.12.2026) и
+    дни. День — рабочий, по смене, как в отчётах (владелец 27.10.2026).
+    """
+    from datetime import timedelta
     from sqlalchemy import or_
     from sqlalchemy.orm import joinedload
     from models import TireStorage
+    from services import workday
+    first, last = _day_arg(day_from, 'С'), _day_arg(day_to, 'По')
+    if first and last and first > last:
+        first, last = last, first
     db = _db()
     try:
+        today = workday.work_day(db)
+        days = {'today': today.isoformat(), 'yesterday': (today - timedelta(days=1)).isoformat()}
+        car = normalize_plate(car or '')
         query = (query or '').strip()
         try:
             page = max(1, int(page or 1))
@@ -372,12 +404,9 @@ def history(query='', page=1):
                     parts.append('наряд №' + ', №'.join(str(i) for i in order_ids))
                 filter_text = f'«{query}» — ' + '; '.join(parts)
 
+            # Наряды хранения — тоже здесь (владелец 16.12.2026: в поиске
+            # должно быть видно, какие есть хранения)
             rows = db.query(WorkOrder).options(joinedload(WorkOrder.items))
-            # Наряды хранения шин — не здесь
-            # (хранение строкой в обычном наряде — обычный наряд)
-            inside = db.query(WorkOrderItem.storage_id).filter(WorkOrderItem.storage_id.isnot(None))
-            rows = rows.filter(WorkOrder.id.notin_(db.query(TireStorage.work_order_id).filter(
-                TireStorage.work_order_id.isnot(None), TireStorage.id.notin_(inside))))
             conditions = []
             if car_ids:
                 conditions.append(WorkOrder.car_id.in_(car_ids))
@@ -387,6 +416,11 @@ def history(query='', page=1):
                 conditions.append(WorkOrder.id.in_(order_ids))
             if conditions:
                 rows = rows.filter(or_(*conditions))
+            if car:
+                same = [c.id for c in db.query(Car).all() if normalize_plate(c.license_plate) == car]
+                rows = rows.filter(WorkOrder.car_id.in_(same or [0]))
+            if first or last:
+                rows = rows.filter(workday.orders_filter(db, first or last, last or first))
             rows = rows.filter(WorkOrder.status == 'paid')
             total = rows.count()
             pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
@@ -399,6 +433,9 @@ def history(query='', page=1):
             raise ApiError(f'Не удалось загрузить историю нарядов: {e}')
 
         result = []
+        stored = {}
+        for st in db.query(TireStorage).filter(TireStorage.work_order_id.in_([o.id for o in orders] or [0])).all():
+            stored.setdefault(st.work_order_id, []).append(st)
         for order in orders:
             items = db.query(WorkOrderItem).filter(WorkOrderItem.work_order_id == order.id).all()
             count = sum(item.quantity or 0 for item in items)
@@ -418,16 +455,58 @@ def history(query='', page=1):
             amount = _rub(paid)
             if refunded > 0:
                 amount = f'{_rub(paid - refunded)} (возврат {_rub(refunded)})'
+            # Хранение: свой наряд оплаты или строка в обычном наряде
+            sets = {st.id: st for st in stored.get(order.id, [])}
+            for item in items:
+                if getattr(item, 'storage_id', None) and item.storage_id not in sets:
+                    st = db.query(TireStorage).filter(TireStorage.id == item.storage_id).first()
+                    if st is not None:
+                        sets[st.id] = st
+            storage = ', '.join(f'№{st.id}' + (' выдан' if st.status != 'stored' else '')
+                                for st in sorted(sets.values(), key=lambda s: s.id))
+            # Наряд хранения без клиента — имя и телефон из комплекта
+            client, phones = _who(order.client), _phones(order.client)
+            if order.client is None:
+                for st in sets.values():
+                    if st.client_name or st.client_phone:
+                        client = st.client_name or 'без имени'
+                        phones = format_phone(st.client_phone) if st.client_phone else ''
+                        break
             result.append({'id': order.id, 'icon': icon, 'state': state, 'hint': hint,
                            'created': _dt(order.created_at), 'paid': _dt(order.paid_at),
                            'plate': order.car.license_plate if order.car else '—',
+                           'client': client, 'phones': phones,
+                           'storage': ('Хранение ' + storage) if storage else '',
                            'services': _services_text(count), 'amount': amount,
                            'payment': order.payment_title, 'warranty': bool(order.is_warranty)})
+        picked = []
+        if car:
+            picked.append(f'машина {car}')
+        if first or last:
+            a, b = first or last, last or first
+            picked.append(a.strftime('%d.%m.%Y') if a == b else f'{a.strftime("%d.%m.%Y")} — {b.strftime("%d.%m.%Y")}')
+        if picked:
+            filter_text = '; '.join(([filter_text] if filter_text else []) + picked)
         return {'orders': result, 'total': total, 'page': page, 'pages': pages, 'query': query,
-                'filter': filter_text,
+                'filter': filter_text, 'car': car, 'days': days,
+                'day_from': first.isoformat() if first else '', 'day_to': last.isoformat() if last else '',
                 'info': f'Найдено нарядов: {total}' if filter_text else f'Всего нарядов: {total}'}
     finally:
         db.close()
+
+
+def _who(client):
+    if client is None:
+        return '—'
+    return client.name or 'без имени'
+
+
+def _phones(client):
+    """Телефоны клиента строкой: основной и второй (11.12.2026)."""
+    if client is None:
+        return ''
+    phones = [format_phone(p) for p in (client.phone, getattr(client, 'phone2', None)) if p]
+    return ', '.join(phones)
 
 
 def _any_order(db, order_id):
@@ -454,6 +533,8 @@ def order_details(order_id):
             if order.client.client_number:
                 who += f' (#{order.client.client_number})'
             rows.append(('Клиент', who or 'без имени'))
+            if _phones(order.client):
+                rows.append(('Телефон', _phones(order.client)))
         rows.append(('Диаметр', order.wheel_diameter or '—'))
         from services import client_discount
         service = OrderService(db)
@@ -475,7 +556,34 @@ def order_details(order_id):
                          + (f' · {order.warranty_reason}' if order.warranty_reason else '')))
         if order.is_deleted:
             foot.append(('Удалён', order.deleted_reason or 'причина не указана'))
+        # Переходы из наряда (16.12.2026): клиент, все наряды машины, хранение
+        from models import TireStorage
+        sets = {st.id: st for st in db.query(TireStorage).filter(TireStorage.work_order_id == order.id)}
+        for item in db.query(WorkOrderItem).filter(WorkOrderItem.work_order_id == order.id,
+                                                   WorkOrderItem.storage_id.isnot(None)):
+            st = db.query(TireStorage).filter(TireStorage.id == item.storage_id).first()
+            if st is not None:
+                sets[st.id] = st
+        storage = [{'id': st.id, 'stored': st.status == 'stored', 'title': f'Хранение №{st.id}'
+                    + (f' · {st.diameter}' if st.diameter else '') + (' · выдан' if st.status != 'stored' else ' · лежит')}
+                   for st in sorted(sets.values(), key=lambda s: s.id)]
+        # Наряд хранения без клиента — клиент из комплекта
+        client_id = order.client_id if order.client else None
+        if order.client is None:
+            for st in sorted(sets.values(), key=lambda s: s.id):
+                known = db.query(Client).filter(Client.id == st.client_id).first() if st.client_id else None
+                if known is not None:
+                    client_id = known.id
+                name = (known.name if known is not None else None) or st.client_name
+                phone = _phones(known) if known is not None else (format_phone(st.client_phone) if st.client_phone else '')
+                if name or phone:
+                    rows.insert(3, ('Клиент', name or 'без имени'))
+                    if phone:
+                        rows.insert(4, ('Телефон', phone))
+                    break
         return {'id': order.id, 'rows': [list(r) for r in rows], 'items': items,
+                'client_id': client_id,
+                'plate': order.car.license_plate if order.car else '', 'storage': storage,
                 'foot': [list(r) for r in foot], 'total': _rub(order.total_amount),
                 # Оплаченный — только возврат, удалить нельзя (решение 26.10.2026)
                 'can_delete': order.status != 'paid' and not order.is_deleted}
@@ -649,7 +757,8 @@ ROUTES = [
     ('POST', ('api', 'clients', '{id}', 'cars', 'delete'), lambda p, b, q: delete_car(
         p[2], b.get('plate'), bool(b.get('confirmed')))),
 
-    ('GET', ('api', 'history'), lambda p, b, q: history(q.get('q', ''), q.get('page', 1))),
+    ('GET', ('api', 'history'), lambda p, b, q: history(q.get('q', ''), q.get('page', 1), q.get('car', ''),
+                                                       q.get('from', ''), q.get('to', ''))),
     ('GET', ('api', 'history', '{id}'), lambda p, b, q: order_details(p[2])),
     ('GET', ('api', 'history', '{id}', 'refund'), lambda p, b, q: refund_form(p[2])),
     ('POST', ('api', 'history', '{id}', 'refund'), lambda p, b, q: refund(

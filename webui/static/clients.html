@@ -19,6 +19,7 @@
   </header>
 
   <div class="cl-tabs">
+    <button class="btn" type="button" id="backBtn" hidden></button>
     <div class="seg" id="pages" role="group" aria-label="Что показать">
       <button type="button" data-page="clients" aria-pressed="true">Клиенты</button>
       <button type="button" data-page="history" aria-pressed="false">История нарядов</button>
@@ -64,6 +65,19 @@
         <button class="btn accent" type="submit">Найти</button>
         <button class="btn" type="button" id="historyAll">Показать все</button>
       </form>
+      <div class="row cl-days">
+        <span class="cl-label">Дни</span>
+        <div class="seg" id="dayPick" role="group" aria-label="Дни">
+          <button type="button" data-day="all" aria-pressed="true">Все</button>
+          <button type="button" data-day="today" aria-pressed="false">Сегодня</button>
+          <button type="button" data-day="yesterday" aria-pressed="false">Вчера</button>
+        </div>
+        <label class="cl-label" for="dayFrom">с</label>
+        <input class="field cl-date" type="date" id="dayFrom">
+        <label class="cl-label" for="dayTo">по</label>
+        <input class="field cl-date" type="date" id="dayTo">
+        <button class="btn" type="button" id="carOff" hidden></button>
+      </div>
       <p class="cl-hint ok" id="historyFilter" hidden></p>
     </div>
 
@@ -75,7 +89,7 @@
       <div class="cl-scroll">
         <table class="table cl-table">
           <thead><tr><th class="cl-ic" aria-label="Отметка"></th><th>Создан</th><th>Пробит</th><th class="num">Наряд №</th>
-            <th>Автомобиль</th><th>Услуг</th><th class="num">Сумма</th><th>Оплата</th></tr></thead>
+            <th>Автомобиль</th><th>Клиент</th><th>Услуг</th><th class="num">Сумма</th><th>Оплата</th></tr></thead>
           <tbody id="historyRows"></tbody>
         </table>
         <p class="cl-empty" id="historyEmpty" hidden>Нарядов нет</p>
@@ -139,7 +153,12 @@
       <h3 class="cl-h3">Рекомендации мастера</h3>
       <div class="cl-recs" id="cRecs"></div>
 
-      <h3 class="cl-h3">История визитов</h3>
+      <div class="cl-sec-head">
+        <h3 id="visitHead">История визитов</h3>
+        <span class="cl-foot">нажмите машину выше — только её наряды; двойной щелчок по визиту — наряд</span>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="visitAll" hidden>Все машины</button>
+      </div>
       <div class="cl-box cl-visits">
         <table class="table cl-table cl-static">
           <thead><tr><th>Дата</th><th class="num">Наряд №</th><th>Автомобиль</th><th class="num">Услуг</th><th class="num">Сумма</th><th></th></tr></thead>

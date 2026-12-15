@@ -6,7 +6,7 @@
 const cl = {mode: PARAMS.get('mode') || localGet('mode') || 'tire', enabled: ['tire'],
   page: PARAMS.get('tab') || localGet('cl.page') || 'clients',
   clients: [], selected: null, applied: '',
-  history: null, hQuery: '', hPage: 1, hSelected: null,
+  history: null, hQuery: '', hPage: 1, hSelected: null, hCar: '', hFrom: '', hTo: '',
   card: null, cardId: null, car: null};
 
 // --- Окна ----------------------------------------------------------------------
@@ -129,23 +129,33 @@ function drawCardLists() {
   $('cRecs').replaceChildren(...(d.recommendations.length
     ? d.recommendations.map((r) => h('p', {}, h('b', {}, `${r.date} · ${r.plate}`), r.text))
     : [h('p', {class: 'muted'}, 'Рекомендаций пока нет')]));
-  $('visitRows').replaceChildren(...d.visits.map((v) => h('tr', {},
+  // Нажали машину — только её наряды (16.12.2026)
+  const visits = cl.car ? d.visits.filter((v) => v.plate === cl.car) : d.visits;
+  $('visitHead').textContent = cl.car ? `История визитов · ${cl.car}` : 'История визитов';
+  $('visitAll').hidden = !cl.car;
+  $('visitRows').replaceChildren(...visits.map((v) => h('tr', {class: 'cl-click', title: 'Двойной щелчок — наряд',
+    ondblclick: () => details(v.id)},
     h('td', {}, v.date), h('td', {class: 'num'}, String(v.id)), h('td', {}, v.plate),
     h('td', {class: 'num'}, String(v.count)), h('td', {class: 'num'}, v.total),
     h('td', {class: 'cl-back'}, v.refunded ? h('span', {class: 'muted'}, `возвращено ${v.refunded}`) : null,
       v.can_refund ? h('button', {type: 'button', class: 'btn cl-mini', onclick: () => refundOrder(v.id)}, 'Возврат') : null))));
-  $('visitEmpty').hidden = d.visits.length > 0;
+  $('visitEmpty').hidden = visits.length > 0;
 }
 
 function closeCard() {
   if ($('cardBack').hidden) return;
   $('cardBack').hidden = true;
   cl.cardId = null;
+  // Открыли из наряда — закрыли карточку, вернулись к наряду
+  const then = cl.cardThen;
+  cl.cardThen = null;
+  if (then) { then(); return; }
   if (EMBED) return;
   // Клиенту могли добавить машину или поправить телефон — список свежий
   loadClients();
 }
 $('cardClose').addEventListener('click', closeCard);
+$('visitAll').addEventListener('click', () => { cl.car = null; drawCardLists(); });
 $('cardDone').addEventListener('click', closeCard);
 // Esc: сначала закрывается окно-вопрос (common.js), потом — карточка
 window.addEventListener('keydown', (e) => {
@@ -256,8 +266,11 @@ $('carDelete').addEventListener('click', async () => {
 async function loadHistory(query, page) {
   const q = query !== undefined ? query : cl.hQuery;
   const p = page !== undefined ? page : cl.hPage;
-  const data = await act(() => api('GET', `/api/history?q=${encodeURIComponent(q)}&page=${p}`));
-  if (!data) return null;
+  const enc = encodeURIComponent;
+  // Ответ на устаревший запрос не рисуем: пришёл позже нового — перекрыл бы его
+  const seq = cl.hSeq = (cl.hSeq || 0) + 1;
+  const data = await act(() => api('GET', `/api/history?q=${enc(q)}&page=${p}&car=${enc(cl.hCar)}&from=${cl.hFrom}&to=${cl.hTo}`));
+  if (!data || seq !== cl.hSeq) return null;
   // Ничего не нашлось — список остаётся, как был
   if (data.nothing) { info('Ничего не найдено', data.nothing); return null; }
   cl.history = data;
@@ -277,9 +290,20 @@ function drawHistory() {
     'aria-selected': String(o.id === cl.hSelected),
     onclick: () => { cl.hSelected = o.id; drawHistory(); }, ondblclick: () => { cl.hSelected = o.id; details(o.id); }},
   h('td', {class: 'cl-ic', title: o.hint || null}, o.icon), h('td', {}, o.created), h('td', {}, o.paid),
-  h('td', {class: 'num'}, h('b', {}, String(o.id))), h('td', {}, h('b', {}, o.plate)), h('td', {}, o.services),
+  h('td', {class: 'num'}, h('b', {}, String(o.id))), h('td', {}, h('b', {}, o.plate)),
+  h('td', {}, o.client, o.phones ? h('div', {class: 'muted'}, o.phones) : null),
+  h('td', {}, o.services, o.storage ? h('div', {class: 'muted'}, o.storage) : null),
   h('td', {class: 'num'}, o.amount), h('td', {}, o.payment))));
   $('historyEmpty').hidden = d.orders.length > 0;
+  // Дни и машина (16.12.2026)
+  $('dayFrom').value = d.day_from || '';
+  $('dayTo').value = d.day_to || '';
+  const day = !d.day_from && !d.day_to ? 'all'
+    : d.day_from === d.day_to && d.day_from === d.days.today ? 'today'
+      : d.day_from === d.day_to && d.day_from === d.days.yesterday ? 'yesterday' : '';
+  for (const b of $('dayPick').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.day === day));
+  $('carOff').hidden = !d.car;
+  $('carOff').textContent = d.car ? `Машина ${d.car}  ×` : '';
   $('pageText').textContent = `Страница ${d.page} из ${d.pages}`;
   $('prevPage').disabled = d.page <= 1;
   $('nextPage').disabled = d.page >= d.pages;
@@ -291,7 +315,37 @@ $('historyForm').addEventListener('submit', (e) => {
   if (!q) { toast('Введите номер машины, телефон, имя или номер наряда', true); return; }
   loadHistory(q, 1);
 });
-$('historyAll').addEventListener('click', () => { $('historyQuery').value = ''; loadHistory('', 1); });
+$('historyAll').addEventListener('click', () => {
+  $('historyQuery').value = '';
+  cl.hCar = cl.hFrom = cl.hTo = '';
+  loadHistory('', 1);
+});
+$('dayPick').addEventListener('click', (e) => {
+  const day = e.target.dataset.day;
+  if (!day || !cl.history) return;
+  const value = day === 'all' ? '' : cl.history.days[day];
+  cl.hFrom = cl.hTo = value;
+  loadHistory(cl.hQuery, 1);
+});
+for (const id of ['dayFrom', 'dayTo']) $(id).addEventListener('change', () => {
+  cl.hFrom = $('dayFrom').value;
+  cl.hTo = $('dayTo').value || $('dayFrom').value;
+  if (!cl.hFrom) cl.hFrom = cl.hTo;
+  loadHistory(cl.hQuery, 1);
+});
+$('carOff').addEventListener('click', () => { cl.hCar = ''; loadHistory(cl.hQuery, 1); });
+// Все наряды машины: история только по ней, без поиска и дней
+function carOrders(plate) {
+  if (!$('cardBack').hidden) { cl.cardThen = null; closeCard(); }
+  closeModal();
+  $('historyQuery').value = '';
+  cl.hCar = plate;
+  cl.hFrom = cl.hTo = '';
+  cl.history = null;
+  cl.hQuery = '';
+  cl.hPage = 1;
+  showPage('history');   // сама загрузит — уже по машине
+}
 $('prevPage').addEventListener('click', () => loadHistory(cl.hQuery, cl.hPage - 1));
 $('nextPage').addEventListener('click', () => loadHistory(cl.hQuery, cl.hPage + 1));
 
@@ -314,9 +368,53 @@ async function details(id) {
         h('td', {class: 'num'}, `${i.discount}%`), h('td', {class: 'num'}, i.price), h('td', {class: 'num'}, i.total)))))),
     kv(d.foot),
     h('p', {class: 'cl-total'}, `Итого: ${d.total}`),
+    // Переходы (16.12.2026): клиент, все наряды машины, хранение
+    h('div', {class: 'cl-mfoot cl-links'},
+      d.client_id ? h('button', {type: 'button', class: 'btn', onclick: () => {
+        if (cl.cardId === d.client_id && !$('cardBack').hidden) { closeModal(); return; }
+        closeModal();
+        cl.cardThen = () => details(d.id);
+        openCard(d.client_id);
+      }}, 'Клиент') : null,
+      d.plate ? h('button', {type: 'button', class: 'btn', onclick: () => carOrders(d.plate)}, `Все наряды ${d.plate}`) : null,
+      d.storage.map((s) => [
+        h('button', {type: 'button', class: 'btn', onclick: () => storageDocs(s, d.id)}, `Документы · ${s.title}`),
+        s.stored ? h('button', {type: 'button', class: 'btn accent', onclick: () => storageRelease(s, d.id)}, `Выдать с хранения №${s.id}`) : null])),
     h('div', {class: 'cl-mfoot'},
       d.can_delete ? h('button', {type: 'button', class: 'btn danger', onclick: () => deleteOrder(d.id)}, 'Удалить наряд') : null,
       h('button', {type: 'button', class: 'btn', onclick: closeModal}, 'Закрыть'))], true);
+}
+
+// Хранение из наряда (16.12.2026): те же документы и выдача, что в «Хранении шин»
+function storageDocs(s, orderId) {
+  const go = (what) => async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    const res = await act(() => api('POST', `/api/storage/${s.id}/reprint`, {what}));
+    b.disabled = false;
+    if (res) toast(res.message);
+  };
+  box(`Документы · ${s.title}`, [h('div', {class: 'cl-stack'},
+    h('button', {type: 'button', class: 'btn lg wide', onclick: go('accept')}, 'Акт приёма (2 экз.)'),
+    s.stored ? null : h('button', {type: 'button', class: 'btn lg wide', onclick: go('release')}, 'Акт выдачи (2 экз.)'),
+    h('button', {type: 'button', class: 'btn lg wide', onclick: dismissModal}, 'Назад'))], false, true);
+}
+async function storageRelease(s, orderId) {
+  if (!await ask('Выдать комплект', `Выдать комплект №${s.id} (наряд №${orderId})?`, 'Выдать')) { details(orderId); return; }
+  const res = await act(() => api('POST', `/api/storage/${s.id}/release`, {}));
+  if (!res) { details(orderId); return; }
+  const printBtn = h('button', {type: 'button', class: 'btn accent lg wide', onclick: async () => {
+    printBtn.disabled = true;
+    const done = await act(() => api('POST', `/api/storage/${s.id}/release-act`, {}));
+    printBtn.disabled = false;
+    if (done) { toast(done.message); details(orderId); }
+  }}, 'Печать документов');
+  box(`Комплект №${s.id} выдан`, [
+    h('p', {class: 'banner ' + (res.act === false ? 'warn' : 'ok')}, res.act === false ? res.message : `Акт выдачи №${s.id} создан`),
+    h('p', {class: 'muted'}, 'На печать: акт выдачи (2 экз.).'),
+    h('div', {class: 'cl-stack'}, printBtn,
+      h('button', {type: 'button', class: 'btn lg wide', onclick: () => details(orderId)}, 'К наряду'))]);
+  if (cl.history) loadHistory();
 }
 
 // Возврат — по услугам, галочками (решение владельца 15.11.2026)
@@ -434,6 +532,15 @@ $('hDelete').addEventListener('click', () => { const id = selectedOrder(); if (i
   // В рамке (из наряда) — только карточка: закрыли её — закрылось окно
   embedWatch($('cardBack'));
   if (client) { await openCard(client); if (EMBED && $('cardBack').hidden) embedClosed(); }
+  // Из наряда (16.12.2026): все наряды машины, сверху — назад к наряду
+  const carParam = PARAMS.get('car');
+  const fromOrder = Number(PARAMS.get('back_order')) || null;
+  if (fromOrder) {
+    $('backBtn').hidden = false;
+    $('backBtn').textContent = `← Наряд №${fromOrder}`;
+    $('backBtn').addEventListener('click', () => goOrder(fromOrder));
+  }
+  if (carParam) carOrders(carParam);
   const order = Number(PARAMS.get('details'));
   if (order) { if (cl.page !== 'history') showPage('history'); cl.hSelected = order; details(order); }
   const back = Number(PARAMS.get('refund'));

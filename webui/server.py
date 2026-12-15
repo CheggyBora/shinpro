@@ -379,6 +379,13 @@ def _brand_icon():
     return None
 
 
+class _Server(ThreadingHTTPServer):
+    # Очередь входящих соединений (16.12.2026). У стандартного сервера — 5 мест:
+    # окно открывает раздел пачкой запросов, и пока программа занята (обмен,
+    # копия базы), лишние Windows сбрасывает — в окне «Failed to fetch»
+    request_queue_size = 256
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'RIF'
 
@@ -476,7 +483,7 @@ def start(port=0):
     global _server
     with _lock:
         if _server is None:
-            _server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+            _server = _Server(('127.0.0.1', port), Handler)
             _server.daemon_threads = True
             threading.Thread(target=_server.serve_forever, name='webui', daemon=True).start()
             log.info(f'Новый вид: сервер на 127.0.0.1:{_server.server_address[1]}')
