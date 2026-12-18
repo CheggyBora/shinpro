@@ -132,103 +132,34 @@ ClientGroupService(db).add('55', 'Негатив', 'Ничего не предл
 db.close()
 
 print()
-print('=== Значок в наряде ===')
-import tkinter as tk
-import ui.orders_tab
-import ui.client_group_badge as badge_module
+print('=== Код группы в наряде (новый вид) ===')
+from webui import api as order_api, clients_api
+db = SessionLocal()
+other = OrderService(db).create_order('К900ОР99', 'R16', 'car', client_phone='79161234567')
+groups = ClientGroupService(db)
+g55 = next(g for g in groups.groups() if g.code == '55')
+g11 = next(g for g in groups.groups() if g.code == '11')
+groups.set_group(client_id, g55.id)
+open_order = OrderService(db).create_order('А123ВВ777', 'R16', 'car', client_id=client_id)
+OTHER, OPEN, G55, G11 = other.id, open_order.id, g55.id, g11.id
+db.close()
 
-_setup.silence_dialogs(ui.orders_tab, badge_module)
-from ui import MainWindow
-
-root = tk.Tk()
-root.withdraw()
-app = MainWindow(root)
-root.update()
-
-orders = app.orders_tab
-ui_db = orders.db
-other = OrderService(ui_db).create_order('К900ОР99', 'R16', 'car',
-                                         client_phone='79161234567')
-ui_groups = ClientGroupService(ui_db)
-g55 = next(g for g in ui_groups.groups() if g.code == '55')
-ui_groups.set_group(client_id, g55.id)
-
-# Как в экране нового наряда: нашли клиента по номеру — передали его
-found = ui_db.get(Client, client_id)
-open_order = OrderService(ui_db).create_order('А123ВВ777', 'R16', 'car',
-                                              client_id=found.id)
-orders.open_order_tab(open_order)
-orders.open_order_tab(other)
-root.update()
-
-
-def all_widgets(widget):
-    yield widget
-    for child in widget.winfo_children():
-        yield from all_widgets(child)
-
-
-def texts(widget):
-    found = []
-    for w in all_widgets(widget):
-        try:
-            found.append(str(w.cget('text')))
-        except tk.TclError:
-            pass
-    return found
-
-
-marked = orders.active_orders[open_order.id]
-plain = orders.active_orders[other.id]
-check('наряд того же клиента', open_order.client_id == client_id)
-
-marked_texts = texts(marked.frame)
-plain_texts = texts(plain.frame)
-check('кнопка «⋯» в наряде есть', badge_module.BADGE_TEXT in marked_texts)
-check('у клиента без группы — тоже', badge_module.BADGE_TEXT in plain_texts)
-check('код группы виден сразу, без нажатия', '55' in marked_texts,
-      str([t for t in marked_texts if '55' in t]))
-check('у клиента без группы кода нет', '55' not in plain_texts and '11' not in plain_texts)
-check('что код значит — на экране нет', not any('Негатив' in t for t in marked_texts))
+marked = order_api.order(OPEN)
+plain = order_api.order(OTHER)
+check('наряд того же клиента', marked['client']['id'] == client_id)
+check('код группы виден сразу', marked['client']['group'] == '55', str(marked['client']))
+check('у клиента без группы кода нет', plain['client']['group'] is None, str(plain['client']))
+check('что код значит — в наряде нет', 'Негатив' not in json.dumps(marked, ensure_ascii=False)
+      and 'Ничего не предлагать' not in json.dumps(marked, ensure_ascii=False))
 
 print()
-print('=== Нажали «⋯» — только коды, можно поменять ===')
-button = next(w for w in all_widgets(marked.frame)
-              if isinstance(w, tk.ttk.Button)
-              and w.cget('text') == badge_module.BADGE_TEXT)
-button.invoke()
-root.update()
-popup = next(w for w in all_widgets(root)
-             if isinstance(w, tk.Toplevel) and w.winfo_exists()
-             and 'Клиент' == w.title())
-popup_texts = texts(popup)
-check('в окошке коды', '55' in popup_texts and '11' in popup_texts, str(popup_texts))
-check('названия нет', not any('Негатив' in t or 'лояльный' in t for t in popup_texts),
-      str(popup_texts))
-check('как говорить — тоже нет', not any('Ничего не предлагать' in t for t in popup_texts))
-check('заголовок окна ничего не выдаёт', popup.title() == 'Клиент')
+print('=== Окошко группы: только коды, можно поменять ===')
+box = clients_api.groups(client_id)
+check('в окошке коды', [g['code'] for g in box['groups']] == ['11', '55'] and box['current'] == G55, str(box))
+check('названий и «как говорить» нет', 'Негатив' not in json.dumps(box, ensure_ascii=False)
+      and 'лояльный' not in json.dumps(box, ensure_ascii=False))
+clients_api.set_group(client_id, G11)
+check('теперь клиент в 11', ClientGroupService(SessionLocal()).group_of(client_id).code == '11')
+check('новый код виден в наряде', order_api.order(OPEN)['client']['group'] == '11')
 
-choose_11 = next(w for w in all_widgets(popup)
-                 if isinstance(w, tk.ttk.Button)
-                 and str(w.cget('text')) == '11')
-choose_11.invoke()
-root.update()
-check('окошко закрылось', not popup.winfo_exists())
-ui_db.expire_all()
-check('теперь клиент в 11', ui_groups.group_of(client_id).code == '11')
-marked_texts = texts(marked.frame)
-check('новый код виден сразу, старого нет', '11' in marked_texts and '55' not in marked_texts,
-      str([t for t in marked_texts if t in ('11', '55')]))
-
-print()
-print('=== В настройках группы правятся ===')
-from ui.client_groups_editor import ClientGroupsEditor
-holder = tk.Toplevel(root)
-editor = ClientGroupsEditor(holder, ui_db, holder)
-listed = [editor.tree.item(r)['values'][0] for r in editor.tree.get_children()]
-check('список групп показан', [str(c) for c in listed] == ['11', '55'],
-      str(listed))
-holder.destroy()
-
-root.destroy()
 finish()

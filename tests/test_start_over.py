@@ -100,8 +100,36 @@ check('клиент и машина заведены', db.query(Client).count() 
 check('повторный перенос ничего не двоит', old_storage.take(db, old_path)['moved'] == 0 and db.query(TireStorage).count() == 3)
 check('наряды снова с №1', OrderService(db).create_order('А111АА77', 'R16', 'car', create_client=False).id == 1)
 
+print('=== Только кнопкой в настройках, под ПИН (владелец 18.12.2026) ===')
+main_src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'main.py'), encoding='utf-8').read()
+check('при запуске старую базу не ищем', 'start_over' not in main_src.replace('# Старую базу', ''))
+check('окна-вопроса при запуске больше нет', not hasattr(start_over, 'offer'))
+from webui import settings_api
+from webui.api import ApiError
+from services.sync_service import SyncService
+_find = start_over.find
+start_over.find = lambda app_dir=None: _find(folder)
+try:
+    settings_api.old_base('чужой')
+    check('без ПИН — нельзя', False)
+except ApiError:
+    check('без ПИН — нельзя', True)
+KEY = settings_api.login('0000')['key']
+got = settings_api.old_base(KEY)
+check('кнопка «Найти»: что в старой базе', got['found'] and got['stored'] == 2 and got['released'] == 1, str(got))
+got = settings_api.old_base_take(KEY)
+check('«Взять хранение» — только недостающее', got['message'] == 'Добавлено комплектов: 0, уже были: 3', str(got))
+SyncService._call = lambda self, method, path, payload=None, **kw: {'allowed': False}
+try:
+    settings_api.old_base_start_over(KEY)
+    check('чистый лист без разрешения сервера — отказ', False)
+except ApiError as e:
+    check('чистый лист без разрешения сервера — отказ', 'не разрешил' in str(e), str(e))
+check('ничего не стёрто', SessionLocal().query(TireStorage).count() == 3)
+
 old.close()
-start_over._put_away(old_path)
+start_over.put_away(old_path)
 check('сделано — больше не спросит', start_over.find(folder) is None)
+check('кнопка «Найти»: старой базы нет', settings_api.old_base(KEY) == {'found': False})
 db.close()
 finish()

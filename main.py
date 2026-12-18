@@ -6,7 +6,6 @@ make_output_safe()
 
 import tkinter as tk
 from tkinter import messagebox
-from ui import MainWindow
 from config import init_db, get_db_file_path
 from init_data import initialize_data
 from services.backup_service import create_backup
@@ -102,12 +101,8 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Ошибка инициализации БД: {e}")
 
-    # Рядом положили старую базу: начать с чистого листа, кроме хранения
-    try:
-        from services import start_over
-        start_over.offer()
-    except Exception as e:
-        log.error(f"Перенос хранения не предложен: {e}")
+    # Старую базу программа сама не ищет и не трогает (владелец 18.12.2026):
+    # перенос — только кнопкой в «Настройках» → «Хранение шин», под ПИН
 
     try:
         from config import get_db
@@ -154,17 +149,14 @@ if __name__ == "__main__":
     except Exception as e:
         log.error(f"Проверка обновлений не запущена: {e}")
 
+    # Программа — только окно нового вида (владелец 18.12.2026: старых экранов
+    # нет совсем). Tk — невидимый: часы двигателя и окна-сообщения
     root = tk.Tk()
     set_app_icon(root)
-    app = MainWindow(root)
-    # Новый вид — главное окно (владелец 29.11.2026). Выключить можно
-    # настройкой ui_new_main = 0 — тогда, как раньше, старое окно
-    try:
-        from services.settings_service import SettingsService
-        if SettingsService(app.db).get('ui_new_main', '1') != '0':
-            app.start_new_look_main()
-    except Exception as e:
-        log.error(f"Новый вид не запущен, работаем в старом окне: {e}")
+    root.withdraw()
+    from engine import Engine
+    app = Engine(root)
+    app.open_window()
     try:
         root.mainloop()
     except Exception:

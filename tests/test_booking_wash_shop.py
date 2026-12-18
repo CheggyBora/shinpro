@@ -70,45 +70,4 @@ from services.live_queue_service import LiveQueueService
 seen = [a.license_plate for a in LiveQueueService(db)._today_bookings()]
 check('записи мойки в очереди шиномонтажа нет', 'Р200РР77' not in seen, str(seen))
 db.close()
-
-print()
-print('=== В окне: «Запись» в режиме «Мойка» и «Приехал» ===')
-import tkinter as tk
-import ui.appointment_dialogs as dialogs_module
-shown = _setup.silence_dialogs(dialogs_module)
-from ui import MainWindow
-root = tk.Tk()
-root.withdraw()
-app = MainWindow(root)
-ShiftService(app.db).open_shift(open_posts=2)
-EmployeeService(app.db).register_employee(1)
-EmployeeService(app.db).start_shift(1)
-app.set_mode('wash')
-root.update()
-tab = app.appointments_tab
-check('запись в режиме мойки', tab.direction == 'wash' and tab.booking.direction == 'wash')
-check('живая очередь у мойки спрятана', tab.tabs.tab(tab.queue.frame, 'state') == 'hidden')
-check('строки постов по дням нет', not tab.posts_row.winfo_manager())
-
-from ui.appointment_dialogs import AppointmentDialog, AppointmentDetailsDialog
-dialog = AppointmentDialog(root, app.db, when=at + timedelta(hours=3))
-check('окно записи — мойка', dialog.direction == 'wash')
-dialog.plate_entry.insert(0, 'М777ММ77')
-dialog.phone_entry.insert(0, '79160000009')
-dialog.save()
-check('без класса не записать', any('класс' in (t or '').lower() for _k, _ti, t in shown))
-dialog.wash_class_var.set('Джип')
-dialog.save()
-made = app.db.query(Appointment).filter(Appointment.license_plate == 'М777ММ77').first()
-check('записали на мойку с классом', made is not None and made.direction == 'wash'
-      and made.wash_class == 'jeep' and made.duration_minutes == 40)
-
-details = AppointmentDetailsDialog(root, app.db, today_wash.id, orders_tab=app.orders_tab)
-details.mark_arrived()
-order = app.db.query(WorkOrder).order_by(WorkOrder.id.desc()).first()
-check('«Приехал» — наряд мойки', order is not None and order.directions == 'wash'
-      and order.wash_class == 'sedan' and order.wash_post_number == 1)
-app.set_mode('tire')
-check('вернулись — живая очередь снова есть', tab.tabs.tab(tab.queue.frame, 'state') == 'normal')
-root.destroy()
 finish()

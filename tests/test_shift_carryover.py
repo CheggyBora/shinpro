@@ -48,22 +48,15 @@ check('неоплаченный — в списке открытых', [o.id for
 shifts.close_shift(first.id)
 
 print()
-print('=== Перезапуск: наряд снова на экране ===')
-import tkinter as tk
-from ui import MainWindow
-root = tk.Tk()
-root.withdraw()
-app = MainWindow(root)
-root.update()
-check('вкладка неоплаченного наряда открыта', order.id in app.orders_tab.active_orders,
-      str(list(app.orders_tab.active_orders)))
-
-widget = app.orders_tab.active_orders[order.id]
-shown.clear()
-widget.process_payment()
-check('без смены пробить нельзя', any('Откройте смену' in (text or '') for _k, _t, text in shown),
-      str(shown[-1:]))
-root.destroy()
+print('=== Перезапуск, смены нет: пробить нельзя ===')
+from webui import orders_api
+from webui.api import ApiError
+try:
+    orders_api.pay_check(order.id)
+    refused = ''
+except ApiError as e:
+    refused = str(e)
+check('без смены пробить нельзя', 'Откройте смену' in refused, refused)
 
 print()
 print('=== Утро: новая смена, пробили ===')

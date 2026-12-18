@@ -3,9 +3,6 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 block_cipher = None
 
-# Collect theme files for ttkthemes
-ttkthemes_datas = collect_data_files('ttkthemes')
-
 # Collect all SQLAlchemy dialects
 sqlalchemy_hiddenimports = collect_submodules('sqlalchemy.dialects')
 
@@ -40,7 +37,7 @@ a = Analysis(
         ('README_USER.txt', '.'),
         # Новый вид (страницы, стили) — webui/server.py отдаёт их из webui/static
         ('webui/static', 'webui/static'),
-    ] + ttkthemes_datas,
+    ],
     hiddenimports=[
         'sqlalchemy.ext.declarative',
         'sqlalchemy.sql.default_comparator',
@@ -48,7 +45,6 @@ a = Analysis(
         'sqlalchemy.dialects.sqlite.pysqlite',
         'tkinter',
         'tkinter.ttk',
-        'ttkthemes',
         'reportlab',
         'reportlab.pdfgen',
         'reportlab.lib',

@@ -4,14 +4,10 @@
 поиском, сроки (на исходе / вышел), выдача с актом, заказ со склада,
 «Надо отвезти на склад» → «Отвезли», «Едут со склада» → «Приехало».
 
-Действия — те же, что в старом экране (ui/tire_storage_tab.py: вкладки
-«Приём на хранение» и «Выдача с хранения», окна WarehouseOrderDialog и
-TransitDialog): проверяют и записывают services (TireStorageService,
-OrderService, CalendarService, LabelService, PrintService, telegram_outbox).
-Приёмка с оплатой жила только в Tk-файле (accept_storage_with_payment) —
-здесь повторена шаг в шаг. Акты приёма и выдачи собирает тот же код, что
-в старом экране (TireStorageTab.print_receipt / print_release_receipt):
-документ один и тот же, откуда бы его ни печатали.
+Проверяют и записывают services (TireStorageService, OrderService,
+CalendarService, LabelService, PrintService, telegram_outbox). Акты приёма
+и выдачи — services/storage_acts.py: тот же документ, что печатал старый
+экран (старые экраны убраны 18.12.2026).
 """
 import os
 from datetime import timedelta
@@ -651,9 +647,9 @@ def details(storage_id):
 # ---------------------------------------------------------------------------
 
 def _acts():
-    # Акты рисует старый экран: шапка компании, поля, подписи — один документ
-    from ui.tire_storage_tab import TireStorageTab
-    return TireStorageTab
+    # Акты хранения — services/storage_acts (те же, что печатал старый экран)
+    from services import storage_acts
+    return storage_acts
 
 
 def print_accept(storage_id):
@@ -669,7 +665,7 @@ def print_accept(storage_id):
             if order is not None and order.status == 'paid':
                 files.append(PrintService().generate_receipt(
                     order, OrderService(db).get_order_items(order.id), float(order.total_amount or storage.price)))
-            _acts().print_receipt(None, storage, copies=2)
+            _acts().print_receipt(storage, copies=2)
             files.append(f'receipts/storage_{storage.id}.pdf')
         except Exception as e:
             db.rollback()
@@ -704,7 +700,7 @@ def release(storage_id):
         path = f'receipts/release_{storage.id}.pdf'
         try:
             os.makedirs('receipts', exist_ok=True)
-            _acts().print_release_receipt(None, storage, copies=2)
+            _acts().print_release_receipt(storage, copies=2)
         except Exception as e:
             return {'ok': True, 'id': storage.id, 'act': False,
                     'message': f'Комплект №{storage.id} выдан, но акт не собран: {e}'}
@@ -722,7 +718,7 @@ def print_release(storage_id):
             raise ApiError('Комплект ещё не выдан — акта выдачи нет')
         path = f'receipts/release_{storage.id}.pdf'
         try:
-            _acts().print_release_receipt(None, storage, copies=2)
+            _acts().print_release_receipt(storage, copies=2)
         except Exception as e:
             raise ApiError(f'Не удалось собрать акт: {e}')
         printed = _print(path)
@@ -745,12 +741,12 @@ def reprint(storage_id, what):
         storage = _set(db, storage_id)
         try:
             if what == 'accept':
-                _acts().print_receipt(None, storage, copies=2)
+                _acts().print_receipt(storage, copies=2)
                 path, title = f'receipts/storage_{storage.id}.pdf', 'акт приёма (2 экз.)'
             elif what == 'release':
                 if storage.status != 'released' or storage.released_date is None:
                     raise ApiError('Комплект ещё не выдан — акта выдачи нет')
-                _acts().print_release_receipt(None, storage, copies=2)
+                _acts().print_release_receipt(storage, copies=2)
                 path, title = f'receipts/release_{storage.id}.pdf', 'акт выдачи (2 экз.)'
             elif what == 'receipt':
                 order = storage.work_order

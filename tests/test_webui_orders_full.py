@@ -320,6 +320,10 @@ check('наряд с услугами не в работе — черновик,
 code, res = call('GET', f'/api/order/{OID}/pay')
 check('цена партнёра не вписана — не пробить, сказано', not res['ok'] and 'цены партнёра' in res['problem'], str(res))
 code, cash_card = call('POST', f"/api/cash/partners/{partner['job_id']}/prices", {'our': '3500', 'theirs': '2000'})
+code, order = call('GET', f'/api/order/{OID}')
+row = next((i for i in order['items'] if i['block'] == 'partner'), {})
+check('в строке наряда — наша цена, цены партнёра нет',
+      row.get('price') == 3500 and '2000' not in json.dumps(row), str(row))
 code, res = call('GET', f'/api/order/{OID}/pay')
 check('всё готово — окно оплаты, отзыв можно предложить', res['ok'] and res['review'] and res['total'] > 0, str(res))
 code, res = call('POST', f'/api/order/{OID}/receipt')

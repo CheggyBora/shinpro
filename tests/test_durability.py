@@ -22,6 +22,4 @@ check('база SQLite', IS_SQLITE)
 check('журнал упреждающей записи (WAL)', str(journal).lower() == 'wal', str(journal))
 check('каждая запись — сразу на диск (FULL)', int(sync) == 2, str(sync))
 
-from ui.order_screen.widget import OrderWidget
-check('в наряде можно заказать комплект со склада', hasattr(OrderWidget, 'storage_order'))
 finish()

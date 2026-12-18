@@ -43,41 +43,6 @@ def cover_file(order, db=None):
     return path if os.path.exists(path) else None
 
 
-def load_image(path, width, height=None):
-    """Картинка для окна, вписанная в width×height. None — не открылась."""
-    try:
-        from PIL import Image, ImageTk
-        with Image.open(path) as image:
-            image = image.convert('RGB')
-            image.thumbnail((width, height or width * 3 // 4))
-            return ImageTk.PhotoImage(image)
-    except Exception as e:
-        log.warning(f'Обложка {path} не открылась: {e}')
-        return None
-
-
-def show_full(parent, path, title='Фото машины'):
-    """Снимок на весь экран (почти): щелчок или Esc — закрыть."""
-    import tkinter as tk
-    window = tk.Toplevel(parent)
-    window.title(title)
-    window.configure(bg='black')
-    width = int(window.winfo_screenwidth() * 0.8)
-    height = int(window.winfo_screenheight() * 0.8)
-    image = load_image(path, width, height)
-    if image is None:
-        window.destroy()
-        return None
-    label = tk.Label(window, image=image, bg='black', cursor='hand2')
-    label.image = image
-    label.pack()
-    label.bind('<Button-1>', lambda e: window.destroy())
-    window.bind('<Escape>', lambda e: window.destroy())
-    window.transient(parent.winfo_toplevel())
-    window.focus_set()
-    return window
-
-
 class ArrivalService:
     def __init__(self, db):
         self.db = db

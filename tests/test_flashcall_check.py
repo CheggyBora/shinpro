@@ -81,40 +81,4 @@ check('подтверждён, с какого номера', flashcall.status('
       (flashcall.CONFIRMED, '+79099018931'))
 check('звонка не было', flashcall.status('KEY', 'c1x8')[0] == flashcall.EXPIRED)
 
-print('\n=== Окно проверки ===')
-import tkinter as tk
-import styles
-import ui.call_key_check as screen
-
-root = tk.Tk()
-root.geometry('+-3000+0')
-styles.apply_modern_styles(root)
-screen.POLL_MS = 50
-fake([{'id': 'c2', 'phone': '+74950000001', 'expiresIn': 60},
-      {'status': 'PENDING'}, {'status': 'CONFIRMED', 'callerPhone': '+79099018931'}])
-window = screen.CallKeyCheck(root, 'KEY', '+7 909 901-89-31')
-window.start()
-for _ in range(60):
-    root.update()
-    root.after(20)
-    if 'работает' in window.state.cget('text'):
-        break
-check('номер для звонка показан', window.dial.cget('text') == '+74950000001')
-check('дошло до «всё работает»', 'Всё работает' in window.state.cget('text'),
-      window.state.cget('text'))
-window.close()
-
-fake([urllib.error.HTTPError('u', 401, 'bad', {}, io.BytesIO(b'{}'))])
-window = screen.CallKeyCheck(root, 'WRONG', '+7 909 901-89-31')
-window.start()
-for _ in range(40):
-    root.update()
-    root.after(20)
-    if '✗' in window.state.cget('text'):
-        break
-check('неверный ключ — в окне так и написано', 'не принят' in window.state.cget('text'),
-      window.state.cget('text'))
-window.close()
-root.destroy()
-
 finish()

@@ -58,19 +58,6 @@ SyncService(db)._apply_storage_request({'storage_local_id': second.id, 'requeste
 db.refresh(second)
 check('отменил — из «едут» убран', second.delivery_state is None and not service.in_transit())
 
-print('\n=== Окно «Едут со склада» ===')
-import tkinter as tk
-from ui.tire_storage_tab import TransitDialog
-CalendarService(db).storage_from_warehouse(second, day, None, None)
-root = tk.Tk()
-dialog = TransitDialog(root, db)
-check('в окне — комплект', list(dialog.tree.get_children()) == [str(second.id)])
-dialog.tree.selection_set(str(second.id))
-dialog.arrived()
-db.refresh(second)
-check('«Приехало» из окна', second.delivery_state == 'arrived' and 'empty' in dialog.tree.get_children())
-root.destroy()
-
 print('\n=== Надо отвезти на склад ===')
 third = service.accept_storage('С333СС77', 'AB3', 'Шины', 'R15', 'Kama', '', '')
 CalendarService(db).storage_to_warehouse(third, date.today() + timedelta(days=1))

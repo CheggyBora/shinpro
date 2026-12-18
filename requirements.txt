@@ -1,7 +1,6 @@
 python-dotenv
 reportlab
 sqlalchemy
-ttkthemes
 pyinstaller
 tkcalendar
 qrcode

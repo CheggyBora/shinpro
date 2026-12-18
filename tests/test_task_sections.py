@@ -16,7 +16,6 @@ from _setup import use_temp_db, check, finish
 use_temp_db('task_sections')
 shown = _setup.silence_dialogs()
 
-import tkinter as tk
 from datetime import date
 
 from config import init_db, SessionLocal
@@ -109,37 +108,6 @@ service.announce(task, chats=[], personal=False)
 telegram_outbox.flush(db)
 check('сняли всех и контрагента — не уходит никому', sent == [], str(sent))
 check('и в очереди не висит', not telegram_outbox.pending(db))
-
-print('\n=== Окно задачи: «Уведомить» ===')
-import styles
-from ui.task_dialog import TaskDialog
-root = tk.Tk()
-root.geometry('+-3000+0')
-styles.apply_modern_styles(root)
-dialog = TaskDialog(root, db, defaults={'category': 'paint', 'direction': 'tire'})
-root.update()
-ticked = {chat for chat, var in dialog.notify_vars.items() if var.get()}
-check('раздел «Покраска» — отмечен маляр', ticked == {'202'}, str(ticked))
-dialog.category.set('c1')
-dialog._category_chosen()
-ticked = {chat for chat, var in dialog.notify_vars.items() if var.get()}
-check('сменили раздел — отметки по новому', ticked == {'303'}, str(ticked))
-dialog.notify_vars['101'].set(True)
-dialog._touched()
-dialog.category.set('paint')
-dialog._category_chosen()
-check('тронули руками — раздел отметки не сбивает', dialog.notify_vars['101'].get())
-dialog.party.set('Покраска «Колор»')
-dialog._draw_personal()
-check('контрагент с ником — строка «лично»', dialog.personal_var is not None and dialog.personal_var.get())
-dialog.title.insert(0, 'Отвезти диски')
-sent.clear()
-dialog.save()
-telegram_outbox.flush(db)
-check('сохранили — ушло отмеченным и контрагенту',
-      sorted(c for c, _ in sent) == ['101', '303', '404'],
-      str(sent))
-root.destroy()
 
 print('\n=== На сервер ===')
 settings = SyncService(db).collect_push()['settings']

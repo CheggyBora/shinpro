@@ -2,9 +2,9 @@
 Наряд по фото машины — сторона цеха (docs/order_photo.md).
 
 Телефон снял машину, сервер прочитал номер. Цех забирает «машину с
-телефона», скачивает снимок и открывает окно создания с номером. Наряд
-создаёт приёмщик; снимок становится обложкой — в шапке наряда, на
-вкладке и во «Всё по машине». Закрыли окно — машина снимается.
+телефона» и скачивает снимок. Наряд создаёт приёмщик; снимок становится
+обложкой — в наряде и во «Всё по машине». Закрыли окно — машина снимается.
+Окно создания в новом виде — test_webui_orders_full.py.
 """
 import _setup
 from _setup import use_temp_db, check, finish
@@ -76,91 +76,37 @@ ArrivalService(db).pending()
 check('второй раз не качаем', server['downloads'] == 1)
 
 print()
-print('=== Окно создания ===')
-import tkinter as tk
-from ui import MainWindow
-root = tk.Tk()
-root.withdraw()
-app = MainWindow(root)
-root.update()
-app._show_arrivals(arrivals)
-root.update()
-dialog = app.orders_tab.create_dialog
-check('открылось окно создания', dialog is not None and dialog.winfo_exists())
-
-
-def widgets(parent):
-    for child in parent.winfo_children():
-        yield child
-        yield from widgets(child)
-
-
-texts = [w.cget('text') for w in widgets(dialog) if isinstance(w, tk.Label) or w.winfo_class() == 'TLabel']
-check('номер подставлен, видно, что с телефона', any('А123ВВ777 · с телефона' in str(t) for t in texts))
-check('снимок в окне', any(isinstance(w, tk.Label) and str(w.cget('image')) for w in widgets(dialog)))
-app._show_arrivals(arrivals)
-check('пока окно открыто, второе не открываем', app.orders_tab.create_dialog is dialog)
-
-combos = [w for w in widgets(dialog) if w.winfo_class() == 'TCombobox']
-combos[0].set('R16')
-create = next(w for w in widgets(dialog) if w.winfo_class() == 'TButton' and w.cget('text') == 'Создать наряд')
-create.invoke()
-root.update()
-import time
-for _ in range(20):
-    if server['done']:
-        break
-    time.sleep(0.1)
-order = db.query(WorkOrder).order_by(WorkOrder.id.desc()).first()
-check('наряд создан приёмщиком', order is not None and order.car.license_plate == 'А123ВВ777')
+print('=== Наряд по машине с телефона ===')
+from services import OrderService, EmployeeService
+EmployeeService(db).register_employee(1)
+EmployeeService(db).start_shift(1)
+order = OrderService(db).create_order(arrivals[0]['plate'], 'R16', 'car', create_client=False, directions=['tire'])
+ArrivalService(db).attach(order, arrivals[0]['photo'])
+ArrivalService(db).done(arrivals[0]['id'], order.id)
 check('снимок стал обложкой', cover_file(order) is not None and order.cover_path == f'order_{order.id}.jpg')
 check('сервер узнал номер наряда', server['done'] == [(7, order.id)], str(server['done']))
-widget = app.orders_tab.active_orders[order.id]
-check('на вкладке — картинка', widget._tab_image is not None
-      and app.orders_tab.order_notebook.tab(widget.frame, 'image'))
-check('в шапке наряда — миниатюра', any(isinstance(w, tk.Label) and str(w.cget('image'))
-                                        for w in widgets(widget.frame)))
 
 print()
-print('=== Закрыли окно, не создав ===')
+print('=== Не создали наряд — машина снята ===')
 server['arrivals'].append({'id': 8, 'plate': 'К555КК77', 'directions': [], 'photo_id': 80,
                           'created_at': '2026-10-26T15:00:00'})
 fresh = ArrivalService(db).pending()
-app._show_arrivals(fresh)
-root.update()
-dialog = app.orders_tab.create_dialog
-dialog.protocol('WM_DELETE_WINDOW')
-dialog.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
-for _ in range(20):
-    if len(server['done']) == 2:
-        break
-    time.sleep(0.1)
+check('пришла вторая', [a['id'] for a in fresh] == [8], str(fresh))
+ArrivalService(db).done(8)
 check('машина снята без наряда', server['done'][-1] == (8, None), str(server['done']))
-check('окно закрыто', not dialog.winfo_exists())
 
 print()
 print('=== Всё по машине ===')
-from ui.car_info import CarInfo
-info = CarInfo(root, db, 'А123ВВ777')
-images = [w for w in widgets(info.body) if isinstance(w, tk.Label) and str(w.cget('image'))]
-check('крупное последнее фото и маленькое у визита', len(images) == 2)
-info.dialog.destroy()
+found, path = ArrivalService(db).latest_for_car(order.car_id)
+check('последнее фото машины', found is not None and found.id == order.id and path == cover_file(order))
 
 print()
 print('=== Выключили у шиномонтажа ===')
-check('QR на месте, пока включено', app.orders_tab.qr_button.winfo_manager() == 'pack')
 directions.set_photo_on(db, 'tire', False)
-root.update()
-check('кнопки QR нет', app.orders_tab.qr_button.winfo_manager() == '')
 check('обложка не видна', cover_file(order, db) is None and cover_file(order) is not None)
-info = CarInfo(root, db, 'А123ВВ777')
-check('и во «Всё по машине» нет', not [w for w in widgets(info.body)
-                                      if isinstance(w, tk.Label) and str(w.cget('image'))])
-info.dialog.destroy()
+check('и во «Всё по машине» нет', ArrivalService(db).latest_for_car(order.car_id) == (None, None))
 directions.set_photo_on(db, 'tire', True)
-root.update()
-check('включили — QR вернулся', app.orders_tab.qr_button.winfo_manager() == 'pack')
+check('включили — снова видна', cover_file(order, db) is not None)
 
-root.destroy()
 db.close()
 finish()

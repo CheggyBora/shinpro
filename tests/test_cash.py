@@ -156,31 +156,15 @@ second = shifts.open_shift(cash_start=9200)
 check('новая смена — свой остаток', cash.expected(second) == 9200 and cash.lines(second)[0]['tag'] == 'start')
 
 print()
-print('=== Окна ===')
-import tkinter as tk
-import styles
-root = tk.Tk()
-root.withdraw()
-styles.apply_modern_styles(root)
-from ui.cash_tab import CashTab, CashOrderDialog, CountDialog
-tab = CashTab(root, db)
-check('открыта текущая смена', tab.shift.id == second.id)
-dialog = CashOrderDialog(tab.frame, db, KIND_OUT, tab._changed)
-dialog.category.set('Вода')
-dialog.amount.insert(0, '700')
-dialog.save()
-check('ордер из окна', cash.expected(second) == 8500 and len(tab.tree.get_children()) == 2)
-tab.shift = shift
-tab.load(keep=True)
-check('прошлая смена: строки и пересчёт', tab.shift.id == shift.id and len(tab.tree.get_children()) > 5
-      and any('9 200' in w.cget('text') for t in tab.tiles.winfo_children() for w in t.winfo_children()))
-counting = CountDialog(tab.frame, db, second)
-counting.save()
-check('без суммы смену не закрыть', not counting.ok)
-counting.counted.insert(0, '8500')
-counting.save()
-check('сошлось — можно закрывать', counting.ok and second.cash_diff == 0)
-root.destroy()
+print('=== Ордер и пересчёт при закрытии ===')
+cash.create(KIND_OUT, 'Вода', '700')
+check('расходный ордер', cash.expected(second) == 8500, str(cash.expected(second)))
+try:
+    cash.count(second, '')
+    check('без суммы смену не закрыть', False, 'приняли пустую сумму')
+except (CashError, ValueError) as e:
+    check('без суммы смену не закрыть', True, str(e))
+check('сошлось — можно закрывать', cash.count(second, '8500') == 0 and second.cash_diff == 0)
 
 print()
 print('=== Ревью 26.10.2026: возврат в другой смене, выдачи ===')

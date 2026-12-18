@@ -1059,6 +1059,13 @@ function pageTireStorage() {
       flagOf('season_reminders_enabled', 'Звать на сезонную перекидку'),
       grid([['season_autumn_at', fieldOf('season_autumn_at', {class: 'field st-num' + (st.bad.has('season_autumn_at') ? ' st-bad' : ''), placeholder: 'дд.мм'})],
         ['season_spring_at', fieldOf('season_spring_at', {class: 'field st-num' + (st.bad.has('season_spring_at') ? ' st-bad' : ''), placeholder: 'дд.мм'})]])),
+    // Старая программа (владелец 18.12.2026): сама программа её не ищет — только эти кнопки
+    card('oldbase', 'Хранение из старой программы',
+      hint('Программа сама старую базу не ищет и со старой программой никак не связана. Нужно перенести хранение — положите папку «старая» с файлом tire_shop.db рядом с программой и нажмите «Найти старую базу».'),
+      h('p', {class: 'st-status', id: 'oldStatus'}, ''),
+      btns(btn('Найти старую базу', oldBaseFind),
+        btn('Взять хранение', oldBaseTake, '', {id: 'oldTake', hidden: true}),
+        btn('Начать с чистого листа…', oldBaseStartOver, 'danger', {id: 'oldWipe', hidden: true}))),
     // Фото колёс при сдаче (решение владельца 29.11.2026): выключено — у мастеров нет вкладки
     card('storagephoto', 'Фото колёс при сдаче',
       hint('Мастера в кабинете на телефоне (вкладка «Хранение») снимают каждое колесо принятого комплекта и отмечают: «Без повреждений», «Царапина»… Снимать не обязательно. Фото видно здесь, в «Хранении шин» → «Фото при сдаче».'),
@@ -1069,6 +1076,27 @@ function pageTireStorage() {
       }),
       st.form.storage_photo_enabled ? flagOf('storage_photo_client', 'Показывать эти фото клиенту в личном кабинете') : null),
   ];
+}
+function oldStatus(text, ok) {
+  const el = $('oldStatus');
+  if (el) { el.textContent = text; el.className = 'st-status' + (ok === true ? ' ok' : ok === false ? ' bad' : ''); }
+}
+async function oldBaseFind() {
+  const r = await act(() => sapi('GET', '/api/settings/oldbase'));
+  if (!r) return;
+  for (const id of ['oldTake', 'oldWipe']) { const b = $(id); if (b) b.hidden = !r.found; }
+  if (!r.found) { oldStatus('Старой базы рядом с программой нет', false); return; }
+  oldStatus(`Нашлась: ${r.path}. На хранении ${r.stored}, выдано ${r.released}, последняя приёмка ${r.last}`, true);
+}
+async function oldBaseTake() {
+  if (!await ask('Хранение из старой программы', 'Добавить комплекты, которых здесь ещё нет? Наряды и всё остальное не трогаются.', 'Добавить')) return;
+  const r = await act(() => sapi('POST', '/api/settings/oldbase/take', {}));
+  if (r) { oldStatus(r.message, true); toast(r.message); }
+}
+async function oldBaseStartOver() {
+  if (!await ask('Начать с чистого листа', 'Стереть наряды, смены, кассу, зарплату, клиентов, записи и задачи здесь и на сервере, а хранение взять из старой программы? Сотрудники, прайс и настройки останутся. Нужно разрешение на сервере.', 'Стереть и взять хранение', true)) return;
+  const r = await act(() => sapi('POST', '/api/settings/oldbase/start-over', {}));
+  if (r) { oldStatus(r.message, true); toast(r.message); for (const id of ['oldTake', 'oldWipe']) { const b = $(id); if (b) b.hidden = true; } }
 }
 function groupForm(group) {
   const code = h('input', {class: 'field st-short', value: group ? group.code : '', maxlength: 10, 'aria-label': 'Код'});

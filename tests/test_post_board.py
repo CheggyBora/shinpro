@@ -109,28 +109,14 @@ check('живая очередь: пост 1 занят второй машин�
       and busy[1]['order'].id == second.id, str(busy[1]))
 
 print('\n=== С шиномонтажа на мойку ===')
-import tkinter as tk
-root = tk.Tk()
-root.geometry('+-3000+0')
-import styles
-styles.apply_modern_styles(root)
-import ui.order_screen.directions as screen_directions
-screen_directions.ask_choice = lambda parent, title, prompt, options: (
-    'sedan' if 'Класс' in prompt else options[0][0])
-from ui.order_screen.widget import OrderWidget
-widget = OrderWidget(tk.Frame(root), second, db, orders, SalaryService(db), None, lambda *a: None, None)
-widget.pick_services = lambda direction: None
-texts = [w.cget('text') for w in widget.post_timers['tire'].winfo_children() if w.winfo_class() == 'TButton']
-check('в блоке шиномонтажа — «Готово» и «На мойку →»', 'Готово' in texts and 'На мойку →' in texts, str(texts))
-check('у шиномонтажа на постах — колонка «Мин»', 'Мин' in widget.trees['tire']['displaycolumns'])
-widget.move_to('tire', 'wash')
+from webui import api as order_api
+moved = order_api.move(second.id, 'tire', 'wash', wash_class='sedan')
 db.refresh(second)
 check('шиномонтаж «Готово», пост свободен', second.finished_at is not None)
 check('мойка добавилась и встала на пост мойки', 'wash' in directions.parse(second.directions)
       and second.wash_post_number is not None, f'{second.directions} {second.wash_post_number}')
-check('наряд тот же', second.id == widget.order.id)
+check('наряд тот же', moved['id'] == second.id, str(moved.get('id')))
 check('клиенту «готово» не писали — машина ещё моется', second.client_told_at is None)
-root.destroy()
 
 print('\n=== Оплата ===')
 orders.finish_work(first.id)

@@ -55,18 +55,43 @@ check('вернули «нет», а не исключение',
 
 print()
 print('=== Пачкой, а не по событию ===')
-# Пачку собирает главное окно: пока досылка отложена, следующие
-# просьбы к ней присоединяются
-import inspect
+# Пачку собирает двигатель программы (engine.py): пока досылка отложена,
+# следующие просьбы к ней присоединяются
+import engine
 
-import ui.main_window as main_window
 
-source = inspect.getsource(main_window.MainWindow.sync_soon_after)
-check('повторную просьбу не заводим',
-      'self.sync_soon is not None' in source, source)
-check('и поверх идущего обмена тоже',
-      'self.sync_running' in source, source)
-check('обмен выключен — не ходим', 'is_enabled()' in source, source)
+class Root:
+    def __init__(self):
+        self.planned = []
+
+    def after(self, delay, action):
+        self.planned.append(delay)
+        return len(self.planned)
+
+
+class Fake:
+    sync_soon = None
+    sync_running = False
+    on = True
+    _nudged_sync = None
+
+    def __init__(self):
+        self.root = Root()
+
+    def _sync_on(self):
+        return self.on
+
+
+fake = Fake()
+check('первая просьба — обмен запланирован', engine.Engine.sync_soon_after(fake, 5000, 'а') is True
+      and fake.root.planned == [5000])
+check('повторную просьбу не заводим', engine.Engine.sync_soon_after(fake, 5000, 'б') is False
+      and fake.root.planned == [5000])
+fake.sync_soon, fake.sync_running = None, True
+check('и поверх идущего обмена тоже', engine.Engine.sync_soon_after(fake, 5000, 'в') is False)
+fake.sync_running, fake.on = False, False
+check('обмен выключен — не ходим', engine.Engine.sync_soon_after(fake, 5000, 'г') is False
+      and fake.root.planned == [5000])
 
 print()
 print('=== События, после которых надо выйти на связь ===')
@@ -79,7 +104,7 @@ WATCHED = [
     ('services/shift_service.py', 'смена закрыта'),
     ('services/tire_storage_service.py', 'приняли комплект на хранение'),
     ('services/tire_storage_service.py', 'выдали комплект'),
-    ('ui/settings_dialog.py', 'изменены настройки'),
+    ('webui/settings_api.py', 'изменены настройки'),
 ]
 
 import io
@@ -91,7 +116,8 @@ for path, reason in WATCHED:
     text = io.open(os.path.join(ROOT, path), encoding='utf-8').read()
     check(f"{reason} → обмен",
           f"sync_nudge.request('{reason}')" in text
-          or f"_tell_server('{reason}')" in text)
+          or f"_tell_server('{reason}')" in text
+          or f"_nudge('{reason}')" in text)
 
 sync_nudge.set_runner(None)
 finish()

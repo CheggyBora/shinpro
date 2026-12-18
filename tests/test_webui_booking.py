@@ -92,6 +92,13 @@ form = {'direction': 'tire', 'date': today, 'time': '10:00', 'plate': 'а111аа
         'phone': '+7 999 111-22-33', 'wheels': 'assembled'}
 code, res = call('POST', '/api/booking', form)
 check('записали на 10:00', code == 200 and '10:00' in res['message'], str(res))
+from config import SessionLocal as _S
+from services.client_service import ClientService as _CS
+_db = _S()
+_car = _CS(_db).get_car('А111АА77')
+check('новый клиент и машина заведены, колёса записаны',
+      _car is not None and _car.client.name == 'Анна' and _car.wheels_assembled is True, str(_car))
+_db.close()
 code, res = call('POST', '/api/booking', dict(form, plate='в222вв77', time='10:15'))
 check('то же время при одном посте — отказ понятным текстом',
       code == 400 and 'Выберите другое время' in res['error'], str(res))

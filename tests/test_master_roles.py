@@ -269,41 +269,8 @@ check('округляется итог, а не строки: 3000 × 40% ÷ 3 =
 db.close()
 
 print()
-print('=== Экран: категория в списке и в настройках ===')
-import tkinter as tk
-import ui.employees_tab
-import ui.employee_roles_editor as editor_module
-
-_setup.silence_dialogs(ui.employees_tab, editor_module)
-root = tk.Tk()
-root.withdraw()
-
+print('=== Разбор смены ===')
 ui_db = SessionLocal()
-tab = ui.employees_tab.EmployeesTab(root, ui_db)
-rows = {str(tab.employees_tree.item(r)['values'][0]):
-        tab.employees_tree.item(r)['values'] for r in tab.employees_tree.get_children()}
-check('в списке есть категория', rows['1'][2] == 'Мастер', str(rows['1']))
-check('при создании категорию выбирают из списка',
-      'Мастер' in tab.employee_role_box.cget('values'),
-      str(tab.employee_role_box.cget('values')))
-
-holder = tk.Toplevel(root)
-editor = editor_module.EmployeeRolesEditor(holder, ui_db, holder)
-root.update()
-check('категории показаны', editor.roles_list.size() == 3,
-      str(editor.roles_list.get(0, 'end')))
-editor.roles_list.selection_clear(0, 'end')
-editor.roles_list.selection_set(1)
-editor.pick()
-check('услуги галочками', 'Правка литого диска' in editor.checks,
-      str(list(editor.checks)))
-editor.checks['Правка литого диска'].set(True)
-editor.save()
-ui_db.expire_all()
-picked = EmployeeRoleService(ui_db).roles()[1]
-check('галочка сохранилась сразу', picked.excluded == {'Правка литого диска'},
-      str(picked.excluded))
-
 from services.shift_service import ShiftService as _Shift
 shift = _Shift(ui_db).get_current_shift()
 details = _Shift(ui_db).get_shift_salary_details(shift.id)
@@ -312,6 +279,5 @@ check('в разборе смены у Саши видно, что не начи
       bool(loader_rows) and 'Правка литого диска' in loader_rows[0]['skipped'],
       str(loader_rows[:1]))
 
-holder.destroy()
-root.destroy()
+ui_db.close()
 finish()

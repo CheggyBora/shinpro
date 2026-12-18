@@ -58,7 +58,6 @@ ROUTES = [
     ('POST', ('api', 'order', '{id}', 'pay'), lambda p, b, q: api.pay(
         p[2], b.get('method'), b.get('cash'), b.get('expected_total'), bool(b.get('review')), b.get('rest'),
         b.get('method_id'), b.get('ref'), b.get('parts'))),
-    ('POST', ('api', 'order', '{id}', 'classic'), lambda p, b, q: open_classic(p[2])),
 
     # Наряды: всё остальное старого экрана (webui/orders_api.py)
     ('GET', ('api', 'orders', 'top'), lambda p, b, q: orders_api.top(q.get('mode'))),
@@ -267,18 +266,6 @@ def update_install():
         raise api.ApiError(str(e))
     finally:
         db.close()
-
-
-# Главное окно ставит сюда «открыть наряд в старом виде» (вызывается из
-# потока сервера — само окно переносит работу в свой поток)
-on_open_classic = None
-
-
-def open_classic(order_id):
-    if on_open_classic is None:
-        raise api.ApiError('Старый вид сейчас недоступен')
-    on_open_classic(int(order_id))
-    return {'ok': True}
 
 
 # Открытые страницы нового вида: номер страницы → когда последний раз

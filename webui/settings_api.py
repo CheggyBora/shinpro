@@ -313,6 +313,8 @@ BLOCKS = [
     ('tire_storage', 'storage', 'Хранение и сезон',
      'хранение шин срок хранения месяцев предупредить вызов со склада сезонная перекидка осенью весной напоминание',
      'tire'),
+    ('tire_storage', 'oldbase', 'Хранение из старой программы',
+     'старая программа старая база перенос хранения комплекты с чистого листа стереть', 'tire'),
     ('tire_storage', 'storagephoto', 'Фото колёс при сдаче',
      'фото колёс диски снимки повреждения хранение кабинет мастера телефон показывать клиенту личный кабинет',
      'tire'),
@@ -1305,6 +1307,64 @@ def layout_reset(key, direction):
         save_places(db, _lane(direction), [])
     _run(key, work)
     return layout(key, direction)
+
+
+# ----------------------------------------------------------------------
+# Хранение из старой программы (владелец 18.12.2026): только кнопкой здесь
+# ----------------------------------------------------------------------
+
+def _old_base():
+    from services import start_over
+    path = start_over.find()
+    if not path:
+        raise ApiError('Старой базы нет. Положите папку «старая» с файлом tire_shop.db рядом с программой')
+    return path
+
+
+def old_base(key):
+    """Что лежит в старой базе — ничего не меняя."""
+    from services import old_storage, start_over
+
+    def work(db):
+        path = start_over.find()
+        if not path:
+            return {'found': False}
+        info = old_storage.summary(path)
+        return {'found': True, 'path': info['path'], 'stored': info['stored'],
+                'released': info['released'], 'last': info['last']}
+    return _run(key, work, changed=False)
+
+
+def old_base_take(key):
+    """Добавить комплекты, которых ещё нет. Ничего не стирает."""
+    from services import old_storage
+
+    def work(db):
+        result = old_storage.take(db, _old_base())
+        return {'message': f"Добавлено комплектов: {result['moved']}, уже были: {result['had']}"}
+    return _run(key, work)
+
+
+def old_base_start_over(key):
+    """С чистого листа, хранение из старой: только если сервер разрешил этой точке."""
+    from services import start_over
+    from services.sync_service import SyncService, SyncError
+
+    def work(db):
+        path = _old_base()
+        try:
+            allowed = SyncService(db)._call('GET', '/sync/start-over').get('allowed')
+        except SyncError as e:
+            raise ApiError(f'Нет связи с сервером: {e}')
+        if not allowed:
+            raise ApiError('Очистку этой точки сервер не разрешил — ничего не стёрто')
+        result = start_over.run(db, path)
+        try:
+            start_over.put_away(path)
+        except OSError as e:
+            log.warning(f'Папка со старой базой не переименована: {e}')
+        return {'message': f"Программа чистая. На хранении — {result['stored']} комплектов"}
+    return _run(key, work)
 
 
 def wheel_names(key, query=''):
@@ -2326,6 +2386,9 @@ ROUTES = [
     ('POST', S + ('wash', 'takes'), lambda p, b, q: wash_takes(b.get('key'), b.get('post'), b.get('yes'))),
     ('POST', S + ('wash', 'booking'), lambda p, b, q: wash_booking(b.get('key'), b.get('name'), b.get('value'))),
     # Наряды
+    ('GET', S + ('oldbase',), lambda p, b, q: old_base(q.get('key'))),
+    ('POST', S + ('oldbase', 'take'), lambda p, b, q: old_base_take(b.get('key'))),
+    ('POST', S + ('oldbase', 'start-over'), lambda p, b, q: old_base_start_over(b.get('key'))),
     ('GET', S + ('layout',), lambda p, b, q: layout(q.get('key'), q.get('direction'))),
     ('POST', S + ('layout',), lambda p, b, q: layout_save(b.get('key'), b.get('direction'), b.get('names'))),
     ('POST', S + ('layout', 'reset'), lambda p, b, q: layout_reset(b.get('key'), b.get('direction'))),

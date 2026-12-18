@@ -317,7 +317,7 @@ print()
 print('=== Удалили наряд — место в очереди закрыто ===')
 gone = queue.add('Ю111ЮЮ77', '79160000111', 'R16', True)
 gone_order = queue.open_order(gone.id)
-ok, _ = orders.hard_delete_unpaid_order(gone_order.id) if hasattr(orders, 'hard_delete_unpaid_order') else (False, '')
+ok, _ = orders.hard_delete_unpaid_order(gone_order.id)
 db.refresh(gone)
 check('удалили черновик — место закрыто', gone.status == LEFT, gone.status)
 
@@ -433,107 +433,4 @@ queue.set_mode('on')
 check('посты включены — всегда', queue.enabled(date(2027, 1, 15)) is True)
 
 db.close()
-
-print()
-print('=== Раздел «Живая очередь» в цеху ===')
-import tkinter as tk
-import ui.live_queue_panel as panel_module
-import ui.orders_tab
-
-_setup.silence_dialogs(panel_module, ui.orders_tab)
-from ui import MainWindow
-
-root = tk.Tk()
-root.withdraw()
-app = MainWindow(root)
-root.update()
-panel = app.appointments_tab.queue
-check('вкладка называется «Живая очередь»',
-      any('Живая очередь' in app.appointments_tab.tabs.tab(t, 'text')
-          for t in app.appointments_tab.tabs.tabs()))
-
-ui_queue = panel.service
-fresh = ui_queue.add('М777ММ77', '79160000007', 'R17', False, source='qr')
-panel.load()
-rows = [panel.tree.item(r)['values'] for r in panel.tree.get_children()]
-plates = [str(r[1]) for r in rows]
-check('в списке видна машина', 'М777ММ77' in plates, str(plates))
-mine = next(r for r in rows if str(r[1]) == 'М777ММ77')
-check('колёса и диаметр видны', 'R17' in [str(v) for v in mine] and 'только шины' in mine, str(mine))
-check('видно, что встал по QR', 'по QR' in mine, str(mine))
-
-post_titles = [w.cget('text') for box in panel.posts_frame.winfo_children()
-               for w in box.winfo_children() if isinstance(w, tk.Label)]
-check('посты нарисованы', any(t.startswith('Пост 1') for t in post_titles), str(post_titles))
-
-panel._call(fresh.id, 3)
-panel.tree.selection_set(str(fresh.id))
-opened = []
-panel.on_order_opened = lambda: opened.append(True)
-panel.open_order()
-root.update()
-check('наряд открылся во вкладке «Наряды»',
-      any(o.post_number == 3 for o in [w.order for w in app.orders_tab.active_orders.values()]),
-      str([(o, w.order.post_number) for o, w in app.orders_tab.active_orders.items()]))
-check('главное окно переключили на наряды', opened == [True])
-order = next(w.order for w in app.orders_tab.active_orders.values() if w.order.post_number == 3)
-names = sorted(i.service.name for i in OrderService(app.db).get_order_items(order.id))
-check('в наряде шиномонтаж — только шины',
-      names == ['Балансировка', 'Мойка', 'Съем+Установка', 'Шиномонтаж'], str(names))
-
-print()
-print('=== Обычный наряд — на свободный пост ===')
-app.orders_tab.license_entry.delete(0, 'end')
-app.orders_tab.license_entry.insert(0, 'Н555НН77')
-app.orders_tab.prefilled_data = {'diameter': 'R16', 'vehicle_type': 'car'}
-app.orders_tab.create_new_order()
-root.update()
-
-def all_widgets(widget):
-    yield widget
-    for child in widget.winfo_children():
-        yield from all_widgets(child)
-
-dialog = next(w for w in all_widgets(root)
-              if isinstance(w, tk.Toplevel) and w.title() == 'Детали наряда')
-
-def buttons(widget):
-    for child in widget.winfo_children():
-        if isinstance(child, tk.ttk.Button):
-            yield child
-        yield from buttons(child)
-
-next(b for b in buttons(dialog) if b.cget('text') == 'Создать наряд').invoke()
-root.update()
-made = next(w.order for w in app.orders_tab.active_orders.values()
-            if w.order.car.license_plate == 'Н555НН77')
-check('у обычного наряда есть пост', made.post_number is not None, str(made.post_number))
-
-print()
-print('=== Посты выключены: наряд как обычно, раздел очереди выключен ===')
-from services.settings_service import SettingsService as _Settings
-_Settings(app.db).set('tire_posts_enabled', '0')
-panel.load()
-root.update()
-check('раздел говорит, что выключено', panel.off.winfo_manager() == 'pack'
-      and not panel.inner.winfo_manager())
-app.orders_tab.license_entry.delete(0, 'end')
-app.orders_tab.license_entry.insert(0, 'Н666НН77')
-app.orders_tab.prefilled_data = {'diameter': 'R16', 'vehicle_type': 'car'}
-app.orders_tab.create_new_order()
-root.update()
-dialog = next(w for w in all_widgets(root)
-              if isinstance(w, tk.Toplevel) and w.title() == 'Детали наряда')
-next(b for b in buttons(dialog) if b.cget('text') == 'Создать наряд').invoke()
-root.update()
-plain = next(w for w in app.orders_tab.active_orders.values()
-             if w.order.car.license_plate == 'Н666НН77')
-check('у наряда нет поста', plain.order.post_number is None, str(plain.order.post_number))
-check('и в шапке нет «Сменить пост»', not hasattr(plain, 'post_label'))
-_Settings(app.db).set('tire_posts_enabled', '1')
-panel.load()
-root.update()
-check('включили — раздел снова рабочий', panel.inner.winfo_manager() == 'pack')
-
-root.destroy()
 finish()

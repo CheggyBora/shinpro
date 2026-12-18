@@ -1,55 +1,57 @@
 """
-QR для отзыва при пробитии (решение владельца 13.11.2026).
+QR для отзыва при пробитии (решение владельца 13.11.2026), окно оплаты нового вида.
 
-  · кнопка в окне оплаты открывает большой QR со страницей отзыва;
-  · адрес программа берёт у сервера и помнит: нет связи — QR по прошлому;
+  · QR ведёт на страницу отзыва, адрес программа берёт у сервера и помнит:
+    нет связи — QR по прошлому адресу;
   · ссылки не вписаны — подсказка, куда их вписать.
 """
 import _setup
 from _setup import use_temp_db, check, finish
 
 use_temp_db('review_qr')
-shown = _setup.silence_dialogs()
 
-import tkinter as tk
-from config import init_db, SessionLocal
+from config import init_db
 from services.sync_service import SyncService, SyncError
-from ui import review_qr
+from webui import orders_api
+from webui.api import ApiError
 
 init_db()
-db = SessionLocal()
-root = tk.Tk()
 answers = [{'url': 'https://rif.rif-service.ru/otzyv/rif', 'has_links': True}]
+asked = []
 
 
 def fake_call(self, method, path, payload=None, raw=False):
+    asked.append(path)
     if not answers:
         raise SyncError('Нет связи с сервером')
     return answers[0]
 
 
 SyncService._call = fake_call
+drawn = []
+orders_api._qr = lambda url: drawn.append(url) or [[1]]
 
-window = review_qr.show(root, db)
-check('окно с QR открылось на адрес страницы отзыва', window is not None
-      and window.url == 'https://rif.rif-service.ru/otzyv/rif')
-window.destroy()
+
+def qr():
+    try:
+        return orders_api.review_qr()
+    except ApiError as e:
+        return str(e)
+
+
+res = qr()
+check('QR на адрес страницы отзыва от сервера', isinstance(res, dict) and drawn[-1:] == ['https://rif.rif-service.ru/otzyv/rif']
+      and asked[-1] == '/sync/review-link', f'{res} {drawn}')
 
 answers.clear()
-window = review_qr.show(root, db)
-check('нет связи — QR по запомненному адресу', window is not None
-      and window.url == 'https://rif.rif-service.ru/otzyv/rif')
-window.destroy()
+res = qr()
+check('нет связи — QR по запомненному адресу', isinstance(res, dict) and len(drawn) == 2
+      and drawn[-1] == 'https://rif.rif-service.ru/otzyv/rif', f'{res} {drawn}')
 
 answers.append({'url': 'https://rif.rif-service.ru/otzyv/rif', 'has_links': False})
-window = review_qr.show(root, db)
-check('ссылок нет — подсказка про дашборд', window is None and shown
-      and 'Оформление' in str(shown[-1]), str(shown[-1:]))
+res = qr()
+check('ссылок нет — подсказка про дашборд', isinstance(res, str) and 'Оформление' in res, str(res))
 
-print('\n=== Кнопка в окне оплаты ===')
-source = open(review_qr.__file__.replace('review_qr.py', 'order_screen/payment.py'), encoding='utf-8').read()
-check('в окне оплаты кнопка «QR для отзыва»', 'QR для отзыва — показать клиенту' in source)
-
-root.destroy()
-db.close()
+source = open(orders_api.__file__.replace('orders_api.py', 'static/orders.js'), encoding='utf-8').read()
+check('в окне оплаты нового вида есть QR для отзыва', 'review-qr' in source)
 finish()

@@ -1,5 +1,5 @@
 """
-Настройки на новой точке: «Сохранить» срабатывает сразу.
+Настройки на новой точке: «Сохранить» срабатывает сразу (новый вид).
 
 На свежей базе часы записи и даты сезона брались из базы с пустой
 строкой вместо значения по умолчанию — поля открывались пустыми, и
@@ -7,140 +7,91 @@
 ключ звонков, и вход в дашборд по звонку не включался (30.10.2026).
 
 Решение владельца 30.10.2026 после этого:
-  · ошибка в одном поле не останавливает сохранение остальных — поле
-    подсвечено, сказано, что и где не сохранилось;
-  · удачный пробный звонок сохраняет ключ сам, без «Сохранить».
+  · ошибка в одном поле не останавливает сохранение остальных — сказано,
+    что и где не сохранилось;
+  · удачный пробный звонок сохраняет ключ сам, без «Сохранить»;
+  · закрытие записи раньше открытия (и одинаковые часы) не сохраняется,
+    круглые сутки — 00:00–24:00 — сохраняются;
+  · выключатель записи сохраняется в обе стороны.
 """
 import _setup
-from _setup import use_temp_db, check, finish, silence_dialogs
+from _setup import use_temp_db, check, finish
 
 use_temp_db('settings_fresh')
-shown = silence_dialogs()
 
-import tkinter as tk
 from config import init_db, SessionLocal
-import styles
-import ui.settings_dialog as settings_module
 from services.settings_service import SettingsService
 from services.sync_service import SyncService
+from webui import settings_api as api
 
 init_db()
-db = SessionLocal()
-root = tk.Tk()
-root.geometry('+-3000+0')
-styles.apply_modern_styles(root)
+api._nudge = lambda reason: None
+KEY = api.login('0000')['key']
 
-dialog = settings_module.SettingsDialog(root, db)
-root.update()
-check('часы записи — по умолчанию', dialog.time_fields['booking_opens_at'].get() == '07:00'
-      and dialog.time_fields['booking_closes_at'].get() == '24:00')
-check('даты сезона — по умолчанию', dialog.season_fields['season_autumn_at'].get() == '01.10')
 
-key = dialog.text_fields['call_token']
-key.delete(0, 'end')
-key.insert(0, 'KEY-FROM-FLASHCALL')
-dialog.save()
-check('сохранилось без ошибок', not any(kind == 'showerror' for kind, *_ in shown), str(shown))
+def settings():
+    return SettingsService(SessionLocal())
 
-settings = SettingsService(SessionLocal())
-check('ключ звонков записан, звонок включён', settings.get('call_token') == 'KEY-FROM-FLASHCALL'
-      and settings.get('call_provider') == 'flashcall')
+
+form = api._form(SessionLocal())
+check('часы записи — по умолчанию', form['booking_opens_at'] == '07:00' and form['booking_closes_at'] == '24:00',
+      f"{form['booking_opens_at']} {form['booking_closes_at']}")
+check('даты сезона — по умолчанию', form['season_autumn_at'] == '01.10', form['season_autumn_at'])
+
+res = api.save(KEY, form, {'call_token': 'KEY-FROM-FLASHCALL'})
+check('сохранилось без ошибок', res.get('saved') is True, str(res))
+check('ключ звонков записан, звонок включён', settings().get('call_token') == 'KEY-FROM-FLASHCALL'
+      and settings().get('call_provider') == 'flashcall')
 sent = SyncService(SessionLocal()).collect_push()['settings']
-check('ключ уходит на сервер', sent['call_provider'] == 'flashcall'
-      and sent['call_token'] == 'KEY-FROM-FLASHCALL')
+check('ключ уходит на сервер', sent['call_provider'] == 'flashcall' and sent['call_token'] == 'KEY-FROM-FLASHCALL')
 
 print('\n=== Ошибка в одном поле ===')
-# Встроенные настройки — как в программе: после сохранения не закрываются
-host = tk.Frame(root)
-host.pack()
-dialog = settings_module.SettingsDialog(root, db, host=host)
-root.update()
-key = dialog.text_fields['call_token']
-shown.clear()
-dialog.time_fields['booking_opens_at'].delete(0, 'end')
-dialog.numeric_fields['booking_posts'].delete(0, 'end')
-dialog.numeric_fields['booking_posts'].insert(0, '5')
-key.delete(0, 'end')
-key.insert(0, 'SECOND-KEY')
-dialog.save()
-settings = SettingsService(SessionLocal())
-check('ключ всё равно сохранён', settings.get('call_token') == 'SECOND-KEY')
-check('и другое правильное поле', settings.get('booking_posts') == '5')
-check('неправильное осталось как было', settings.get('booking_opens_at') == '07:00')
-warning = [m for kind, title, m in shown if kind == 'showwarning']
-check('сказано, что и где не сохранилось', warning and 'Приём машин → Записывать с' in warning[0]
-      and 'остальное сохранено' in warning[0], str(shown))
-check('поле подсвечено', str(dialog.time_fields['booking_opens_at'].cget('style')) == 'Bad.TEntry')
-dialog.time_fields['booking_opens_at'].insert(0, '08:00')
-shown.clear()
-dialog.save()
-check('поправили — сохранилось и подсветка снята',
-      SettingsService(SessionLocal()).get('booking_opens_at') == '08:00'
-      and str(dialog.time_fields['booking_opens_at'].cget('style')) == 'TEntry'
-      and shown and shown[0][0] == 'showinfo', str(shown))
+res = api.save(KEY, {**form, 'booking_opens_at': '', 'booking_posts': '5'}, {'call_token': 'SECOND-KEY'})
+check('ключ всё равно сохранён', settings().get('call_token') == 'SECOND-KEY')
+check('и другое правильное поле', settings().get('booking_posts') == '5')
+check('неправильное осталось как было', settings().get('booking_opens_at') == '07:00')
+check('сказано, что и где не сохранилось', res.get('saved') is False and 'остальное сохранено' in res['message']
+      and [p['key'] for p in res['problems']] == ['booking_opens_at'], str(res))
+res = api.save(KEY, {'booking_opens_at': '08:00'})
+check('поправили — сохранилось', res.get('saved') is True and settings().get('booking_opens_at') == '08:00', str(res))
+
+print('\n=== Часы записи ===')
+for opens, closes, name in (('20:00', '09:00', 'закрытие раньше открытия'), ('09:00', '09:00', 'одинаковые часы')):
+    res = api.save(KEY, {'booking_opens_at': opens, 'booking_closes_at': closes})
+    check(f'{name} — не сохранено, сказано', res.get('saved') is False
+          and 'раньше открытия' in res['problems'][0]['text'] and settings().get('booking_opens_at') == '08:00', str(res))
+res = api.save(KEY, {'booking_opens_at': '00:00', 'booking_closes_at': '24:00'})
+check('круглые сутки сохраняются', settings().get('booking_opens_at') == '00:00'
+      and settings().get('booking_closes_at') == '24:00', str(res))
+
+print('\n=== Выключатель записи ===')
+check('по умолчанию запись включена', api._form(SessionLocal())['booking_enabled'] is True)
+api.save(KEY, {'booking_enabled': False})
+check('выключили — сохранилось', settings().get('booking_enabled') == '0')
+api.save(KEY, {'booking_enabled': True})
+check('и включается обратно', settings().get('booking_enabled') == '1')
 
 print('\n=== Пробный звонок сохраняет ключ ===')
-import ui.call_key_check as call_screen
 from services import flashcall
-answers = [('c1', '+74950000001', 60), (flashcall.CONFIRMED, '+79099018931')]
-flashcall.get_phone = lambda token, phone: answers.pop(0)
-flashcall.status = lambda token, check_id: answers.pop(0)
-call_screen.POLL_MS = 50
-dialog.text_fields['call_token'].delete(0, 'end')
-dialog.text_fields['call_token'].insert(0, 'CHECKED-KEY')
+flashcall.get_phone = lambda token, phone: ('c1', '+74950000001', 60)
+flashcall.status = lambda token, check_id: (flashcall.CONFIRMED, '+79099018931')
 SettingsService(SessionLocal()).set('call_provider', 'off')
-check_window = dialog.check_call_key()
-check_window.start()
-for _ in range(80):
-    root.update()
-    root.after(20)
-    if 'Ключ сохранён' in check_window.state.cget('text'):
-        break
-check('в окне — «ключ сохранён»', 'Ключ сохранён' in check_window.state.cget('text'),
-      check_window.state.cget('text'))
-settings = SettingsService(SessionLocal())
-check('ключ записан без «Сохранить»', settings.get('call_token') == 'CHECKED-KEY'
-      and settings.get('call_provider') == 'flashcall')
-check_window.close()
+started = api.call_start(KEY, 'CHECKED-KEY', '+7 909 901-89-31')
+check('номер для звонка выдан', started['dial'] == '+74950000001', str(started))
+res = api.call_poll(KEY, started['check'])
+check('«всё работает, ключ сохранён»', res['state'] == 'ok' and 'Ключ сохранён' in res['message'], str(res))
+check('ключ записан без «Сохранить»', settings().get('call_token') == 'CHECKED-KEY'
+      and settings().get('call_provider') == 'flashcall')
 
-print('\n=== Telegram: проверка без получателей ===')
-# Получатели появляются после «Старт» по ссылке на бота — значит, токен
-# проверяется и сохраняется раньше, чем есть кому писать
-from services.telegram_service import TelegramService
-calls = []
-
-
-def fake_call(self, method, fields, files=None):
-    calls.append(method)
-    return {'username': 'rif_test_bot'}
-
-
-TelegramService._call = fake_call
-# Бот живёт на сервере (13.11.2026): токен приходит обменом
-TelegramService(db).adopt_org_bot({'username': 'rif_test_bot', 'token': '123:BOT-TOKEN'}, [])
-# Без mainloop окно не примет ответ из чужого потока — проверка идёт здесь же
-import threading
-
-
-class InPlace:
-    def __init__(self, target=None, daemon=None):
-        self.target = target
-
-    def start(self):
-        self.target()
-
-
-real_thread, threading.Thread = threading.Thread, InPlace
-dialog.test_telegram()
-threading.Thread = real_thread
-for _ in range(100):
-    root.update()
-    root.after(20)
-    if 'отвечает' in dialog.telegram_status.cget('text'):
-        break
-check('бот проверен без получателей', 'rif_test_bot отвечает' in dialog.telegram_status.cget('text')
-      and calls == ['getMe'], dialog.telegram_status.cget('text'))
-check('токен сохранён сразу', TelegramService(SessionLocal()).get_token() == '123:BOT-TOKEN')
-
-root.destroy()
+print('\n=== Telegram: отчёт за смену и проверка без бота ===')
+from services.telegram_service import TelegramService, Recipient
+db = SessionLocal()
+TelegramService(db).save_recipients([Recipient('-100500', 'Владелец'), Recipient('-100600', 'Бухгалтер', enabled=False)])
+db.close()
+api.tg_route(KEY, 'shift', ['-100500', '-100600'])
+people = TelegramService(SessionLocal()).get_recipients()
+check('галочка «Отчёт за смену» включает получателя', [p.enabled for p in people] == [True, True],
+      str([(p.chat_id, p.enabled) for p in people]))
+res = api.tg_test(KEY)
+check('бота нет — сказано, где подключить (дашборд)', res['ok'] is False and 'дашборд' in res['message'], str(res))
 finish()

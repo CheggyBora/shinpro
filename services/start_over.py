@@ -2,7 +2,8 @@
 «Начать с чистого листа, кроме хранения» (решение владельца 04.12.2026).
 
 Рядом с программой кладут папку «старая» с базой старой программы.
-При запуске спрашиваем — и стираем наряды, смены, кассу, зарплату,
+Сама программа её не ищет (владелец 18.12.2026): только кнопкой в
+«Настройках» → «Хранение шин», под ПИН администратора. Тогда стираем наряды, смены, кассу, зарплату,
 клиентов, записи и задачи здесь и на сервере. Остаются сотрудники, прайс
 и настройки, а хранение берём из старой базы (services/old_storage).
 
@@ -71,7 +72,7 @@ def run(db, path, call=None):
     return result
 
 
-def _put_away(path):
+def put_away(path):
     """Сделано — чтобы не спрашивать при каждом запуске."""
     folder = os.path.dirname(path)
     target = folder if os.path.basename(folder).lower() == FOLDER else path
@@ -80,49 +81,3 @@ def _put_away(path):
     while os.path.exists(new):
         new, number = f'{target} — перенесено {number}', number + 1
     os.rename(target, new)
-
-
-def offer():
-    path = find()
-    if not path:
-        return
-    from config import get_db
-    from services import old_storage
-    from services.sync_service import SyncService
-    db = get_db()
-    import tkinter as tk
-    from tkinter import messagebox
-    root = tk.Tk()
-    root.withdraw()
-    root.attributes('-topmost', True)
-    try:
-        try:
-            info = old_storage.summary(path)
-            allowed = SyncService(db)._call('GET', '/sync/start-over').get('allowed')
-        except Exception as e:
-            messagebox.showwarning('Перенос хранения', f'Не получилось: {e}\n\nНичего не изменилось.', parent=root)
-            return
-        if not allowed:
-            log.info('Рядом старая база, но очистка точки на сервере не разрешена')
-            return
-        if not messagebox.askyesno(
-                'Начать с чистого листа',
-                f"В старой программе на хранении {info['stored']} комплектов, последняя приёмка {info['last']}.\n\n"
-                'Стереть наряды, смены, кассу, зарплату, клиентов, записи и задачи, а хранение взять из старой?\n\n'
-                'Сотрудники, прайс и настройки останутся.', default='no', icon='warning', parent=root):
-            return
-        try:
-            result = run(db, path)
-        except Exception as e:
-            log.exception('Начать с чистого листа не получилось')
-            messagebox.showerror('Начать с чистого листа', f'Не получилось: {e}\n\n'
-                                 'Данные в программе не тронуты. Попробуйте ещё раз.', parent=root)
-            return
-        try:
-            _put_away(path)
-        except OSError as e:
-            log.warning(f'Папка со старой базой не переименована: {e}')
-        messagebox.showinfo('Готово', f"Программа чистая. На хранении — {result['stored']} комплектов.", parent=root)
-    finally:
-        db.close()
-        root.destroy()
