@@ -92,6 +92,7 @@ function clearForm() {
   sg.clientId = null;
   sg.orderId = null;
   sg.into = null;
+  sg.ownPrice = false;
   $('payBtn').textContent = 'Оплатить';
   sg.touched = new Set();
   sg.auto = new Set();
@@ -253,8 +254,16 @@ function drawPrice() {
   // Цена — по диаметру; разноширокие с разными диаметрами — по большему
   const ds = [$('fSize1').value, $('fStaggered').checked ? $('fSize2').value : ''].map(diameterOf).filter(Boolean);
   const price = sg.form && ds.length ? sg.form.prices['R' + Math.max(...ds)] : null;
-  $('fPrice').textContent = price ? money(price) : '—';
+  // Вписали свою сумму (19.12.2026) — её не трогаем, рядом — сколько по прайсу
+  if (!sg.ownPrice) $('fPrice').value = price || '';
+  $('listPrice').textContent = price ? `по прайсу ${money(price)}` : '';
+  $('listPrice').hidden = !sg.ownPrice || !price;
 }
+$('fPrice').addEventListener('input', () => {
+  sg.ownPrice = $('fPrice').value.trim() !== '';
+  if (sg.ownPrice) drawPrice();
+});
+$('fPrice').addEventListener('change', drawPrice);
 $('fType').addEventListener('change', drawWheel);
 for (const id of ['fSize1', 'fSize2']) $(id).addEventListener('input', drawPrice);
 
@@ -262,6 +271,7 @@ function formBody() {
   return {plate: $('fPlate').value, name: $('fName').value, phone: $('fPhone').value,
     vehicle: $('fVehicle').value, storage_type: $('fType').value, wheel_type: $('fWheel').value,
     sizes: sizesBody(), damage: $('fDamage').value, wear: $('fWear').value,
+    price: sg.ownPrice ? $('fPrice').value : null,
     comments: $('fComments').value, warehouse_day: $('fWarehouse').value, client_id: sg.clientId};
 }
 
@@ -305,6 +315,33 @@ function payWindow(check) {
     h('div', {class: 'acts2 sg-acts'}, h('button', {type: 'button', class: 'btn lg', onclick: closeModal}, 'Отмена'), pay)]);
 }
 
+// «Изменить сумму» (19.12.2026): что вписали, то и в акте, и в наряде. Пробит — сумма как в чеке
+// Отдаёт [сумма для списка, кнопка или пусто]
+function priceLine(d, tail) {
+  const text = h('span', {}, d.price_text + (tail || ''));
+  if (!d.price_edit) return [text, null];
+  return [text, h('button', {type: 'button', class: 'btn lg wide', onclick: () => {
+    const input = h('input', {class: 'field', inputmode: 'decimal', value: String(Math.round(d.price)), 'aria-label': 'Сумма хранения, ₽'});
+    openModal(`Сумма хранения · комплект №${d.id}`, h('form', {class: 'sg-form', autocomplete: 'off', onsubmit: async (e) => {
+      e.preventDefault();
+      const res = await act(() => api('POST', `/api/storage/${d.id}/price`, {price: input.value}));
+      if (!res) return;
+      // Окно комплекта под этим — то же, меняем только сумму
+      d.price = res.price;
+      text.textContent = res.price_text + (tail || '');
+      dismissModal();
+      toast(res.message);
+      loadSets();
+    }},
+    h('label', {}, 'Сумма, ₽'), input,
+    h('p', {class: 'sg-note full'}, d.order_id ? `Изменится и в наряде №${d.order_id}, и в акте.` : 'Эта сумма будет в акте.'),
+    h('div', {class: 'acts2 full sg-acts'},
+      h('button', {type: 'button', class: 'btn lg', onclick: dismissModal}, 'Отмена'),
+      h('button', {type: 'submit', class: 'btn accent lg'}, 'Сохранить'))), null, true);
+    input.select();
+  }}, 'Изменить сумму')];
+}
+
 // «Документы готовы»: чек и акт приёма, наклейка — если печать наклеек включена
 async function docsWindow(id, done) {
   const d = await act(() => api('GET', `/api/storage/${id}`));
@@ -315,14 +352,16 @@ async function docsWindow(id, done) {
     printBtn.disabled = false;
     if (res) { closeModal(); toast(res.message); }
   }}, 'Печать документов');
+  const [sum, sumBtn] = priceLine(d, d.unpaid ? ' · в наряде, ещё не пробит' : '');
   box(`Комплект №${d.id} принят`, [
     done ? h('p', {class: 'banner ok'}, `${done.message}. ` + (done.in_order ? `Цена — в наряде №${done.order_id}, оплата вместе с ним.` : 'Оплата прошла.')) : null,
     kv([['Комплект', d.title], ['Автомобиль', d.plate + (d.who ? ' · ' + d.who : '')],
-      ['Оплата', d.method_title ? `${d.method_title} · ${d.price_text}` : d.price_text + (d.unpaid ? ' · в наряде, ещё не пробит' : '')],
+      ['Оплата', d.method_title ? `${d.method_title} · ${d.price_text}`
+        : sum],
       d.order_id ? ['Наряд', `№${d.order_id}`] : null,
       done && done.warehouse ? ['Отвезти на склад', `к ${done.warehouse} — в «Надо отвезти на склад»`] : null]),
     h('p', {class: 'sg-note'}, d.unpaid ? 'На печать: акт приёма (2 экз.). Чек — после оплаты наряда.' : 'На печать: чек оплаты (1 экз.) и акт приёма (2 экз.).'),
-    h('div', {class: 'sg-stack'}, printBtn,
+    h('div', {class: 'sg-stack'}, printBtn, sumBtn,
       d.label_enabled ? h('button', {type: 'button', class: 'btn lg wide', onclick: () => printLabel(id)}, 'Печать наклейки') : null,
       h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, fromOrder ? 'Вернуться в наряд' : 'Закрыть'))], 'mid');
   if (done) thenOrder();
@@ -422,13 +461,16 @@ async function reprintWindow(id) {
     btn.disabled = false;
     if (res) toast(res.message);
   };
+  const [sum, sumBtn] = priceLine(d);
   box(`Документы · комплект №${d.id}`, [
     kv([['Комплект', d.title], ['Автомобиль', d.plate + (d.who ? ' · ' + d.who : '')],
+      ['Стоимость', sum],
       ['Принят', d.accepted], d.released ? ['Выдан', d.released] : null]),
     h('div', {class: 'sg-stack'},
       h('button', {type: 'button', class: 'btn accent lg wide', onclick: go('accept')}, 'Акт приёма (2 экз.)'),
       d.released ? h('button', {type: 'button', class: 'btn accent lg wide', onclick: go('release')}, 'Акт выдачи (2 экз.)') : null,
       d.order_id ? h('button', {type: 'button', class: 'btn lg wide', onclick: go('receipt')}, 'Чек оплаты хранения') : null,
+      sumBtn,
       d.label_enabled ? h('button', {type: 'button', class: 'btn lg wide', onclick: () => printLabel(id)}, 'Наклейка') : null,
       h('button', {type: 'button', class: 'btn lg wide', onclick: closeModal}, 'Закрыть'))], 'mid');
 }

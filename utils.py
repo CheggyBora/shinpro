@@ -124,6 +124,20 @@ def normalize_plate(plate):
     return _fix_full_plate(result.translate(_LATIN_TO_CYRILLIC))
 
 
+def plate_entered(plate):
+    """
+    Похоже ли вписанное на номер машины (19.12.2026, «Контроль»). Наряд без
+    номера не завести, поэтому вместо него пишут «1», «777», «БЕЗ НОМЕРА».
+    Номер — от пяти знаков, есть и буква, и хотя бы две цифры, и это не
+    одни нули: так проходят и прицепы, и мотоциклы, и иностранные.
+    """
+    plate = normalize_plate(plate)
+    digits = [ch for ch in plate if ch.isdigit()]
+    if len(plate) < 5 or len(digits) < 2 or len(digits) == len(plate):
+        return False
+    return not re.match(r'^\D*0+(\D|$)', plate)
+
+
 def normalize_phone(phone):
     """
     Привести номер телефона к единому виду для поиска и сравнения.

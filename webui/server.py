@@ -143,7 +143,7 @@ NAV = {'Наряды': '/orders', 'Запись': '/booking'}
 # ({'Касса': '/cash'}). Файла ещё нет — раздел просто остаётся в старом окне
 SECTION_MODULES = ('staff_api', 'calendar_api', 'clients_api', 'storage_api', 'paint_api', 'shop_api',
                    'stock_api', 'cash_api', 'reports_api', 'price_api', 'settings_api', 'deposit_api',
-                   'welcome_api', 'phone_api')
+                   'welcome_api', 'phone_api', 'news_api')
 
 
 def _load_sections():
@@ -227,8 +227,10 @@ def nav_items():
             update = updater.banner(db)
         except Exception:
             update = None
+        # Обновились — что появилось нового (19.12.2026), пока не нажмут «Понятно»
+        from services import whats_new
         wash_title = directions.title(db, directions.WASH)
-        return {'brand': brand, 'sections': flat, 'update': update,
+        return {'brand': brand, 'sections': flat, 'update': update, 'news': whats_new.strip(db),
                 'common': [{'title': t, 'key': t, 'path': NAV.get(t)} for t in common],
                 'directions': [{'key': key, 'title': wash_title if key == 'wash' else title,
                                 'items': [{'title': _label(label, wash_title), 'key': nav, 'path': NAV.get(nav), 'extra': extra}

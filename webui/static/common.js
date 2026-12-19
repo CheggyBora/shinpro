@@ -468,6 +468,26 @@ function drawNavRows() {
   $('nav2').replaceChildren(...items);
   row.hidden = !dirs.length;
   drawUpdateStrip(data.update);
+  drawNewsStrip(data.news);
+}
+
+// После обновления (владелец 19.12.2026): что появилось нового. Висит, пока не
+// нажмут «Посмотреть» или «Понятно»; тексты — services/whats_new.py
+function drawNewsStrip(news) {
+  let strip = $('news-strip');
+  const top = $('top2') || document.querySelector('.top');
+  if (EMBED || !news || !top || location.pathname === '/news') { if (strip) strip.remove(); return; }
+  if (strip) return;
+  const more = news.titles.length - 3;
+  strip = h('div', {class: 'update-strip', id: 'news-strip', role: 'status'}, h('b', {}, 'Программа обновилась'),
+    h('span', {class: 'muted'}, `Новое: ${news.titles.slice(0, 3).join('; ')}` + (more > 0 ? ` и ещё ${more}` : '')),
+    h('button', {type: 'button', class: 'btn main', onclick: () => nav(navHref('/news'))}, 'Посмотреть'),
+    h('button', {type: 'button', class: 'btn', onclick: async () => {
+      if (!await act(() => api('POST', '/api/news/seen', {}))) return;
+      navData.news = null;
+      strip.remove();
+    }}, 'Понятно'));
+  top.after(strip);
 }
 
 // Новая версия программы (30.11.2026): полоска под шапкой с «Обновить»

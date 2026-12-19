@@ -245,6 +245,8 @@ class OrderService:
                 quantity=count,
                 wheels=join(wheels),
                 price=price,
+                # Гарантия — 0 ₽ по правилу, с прайсом не сверяем
+                list_price=None if getattr(order, 'is_warranty', False) else (price or None),
                 discount_percent=initial_discount,
                 # Снимок себестоимости: подорожание закупки не должно
                 # менять уже начисленные зарплаты. У товара себестоимость —

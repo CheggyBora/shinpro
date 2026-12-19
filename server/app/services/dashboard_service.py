@@ -37,7 +37,10 @@ from sqlalchemy.orm import selectinload
 
 from app.models import (Visit, VisitItem, SalaryAccrual, SalaryPayout,
                         ShopEmployee, ShopShift, PENDING)
-from app.utils import now as shop_now
+from app.utils import now as shop_now, plate_entered
+
+# Продажа магазина без машины: так её шлёт цех (services/shop_service.SALE_PLATE)
+SALE_PLATE = 'МАГАЗИН'
 
 TIRE = 'tire'
 WASH = 'wash'
@@ -398,7 +401,8 @@ class DashboardService:
 
     def control(self, orders, period):
         """
-        Контроль (решение владельца 13.11.2026): крупные скидки, возвраты,
+        Контроль (решение владельца 13.11.2026): крупные скидки, изменённые
+        цены, наряды без номера машины (19.12.2026), возвраты,
         расхождения кассы за период — показать, а не будить.
         """
         from app.models import ShopShift
@@ -411,8 +415,16 @@ class DashboardService:
                 pass
             break
         titles = self._shop_titles()
-        discounts = []
+        discounts, prices, no_plate = [], [], []
         for order in orders:
+            row = {'local_id': order.local_id, 'plate': order.license_plate or '', 'shop': titles.get(order.shop_id)}
+            if order.license_plate != SALE_PLATE and not plate_entered(order.license_plate):
+                no_plate.append({**row, 'amount': round(order.total_amount or 0, 2)})
+            for i in order.items:
+                was, now = i.list_price or 0, i.price
+                if was > 0 and now is not None and abs(now - was) / was * 100 >= edge:
+                    prices.append({**row, 'service': i.service_name, 'was': was, 'now': now,
+                                   'amount': round((now - was) * (i.quantity or 1), 2)})
             biggest = max([int(order.general_discount or 0)]
                           + [int(i.discount_percent or 0) for i in order.items])
             if biggest >= edge:
@@ -431,7 +443,8 @@ class DashboardService:
         cash = [{'local_id': s.local_id, 'shop': titles.get(s.shop_id), 'diff': round(s.cash_diff, 2),
                  'reason': s.cash_diff_reason or ''}
                 for s in shifts.all() if abs(s.cash_diff or 0) >= 0.01]
-        return {'threshold': edge, 'discounts': discounts, 'refunds': refunds, 'cash': cash}
+        return {'threshold': edge, 'discounts': discounts, 'prices': prices, 'no_plate': no_plate,
+                'refunds': refunds, 'cash': cash}
 
     def by_day(self, day_from, day_to, period=None):
         """

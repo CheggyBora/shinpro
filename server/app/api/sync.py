@@ -95,6 +95,9 @@ class VisitItemIn(BaseModel):
     quantity: int = 1
     unit_price: float = 0.0
     discount_percent: int = 0
+    # Цена прайса и цена в наряде до скидки — для «Контроля» (19.12.2026)
+    list_price: Optional[float] = None
+    price: Optional[float] = None
     total: float = 0.0
     consumable_cost: float = 0.0
     comment: Optional[str] = None
@@ -647,6 +650,8 @@ def push(payload: PushIn, db: Session = Depends(get_db),
                     quantity=line.quantity,
                     unit_price=line.unit_price,
                     discount_percent=line.discount_percent,
+                    list_price=line.list_price,
+                    price=line.price,
                     total=line.total,
                     consumable_cost=line.consumable_cost,
                     comment=line.comment,

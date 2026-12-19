@@ -61,7 +61,15 @@ with TestClient(app) as http:
                    visit(3, 2000, 2000, refunded_amount=500, refunded_at=moment.isoformat(),
                          refund_reason='клиент недоволен'),
                    visit(4, 0, 0, master=2, is_warranty=True, warranty_of_local_id=1,
-                         accruals=[{'employee_local_id': 2, 'amount': 0}])]})
+                         accruals=[{'employee_local_id': 2, 'amount': 0}]),
+                   # Вместо номера — «777»; продажа магазина — без машины, это не замечание
+                   visit(5, 1000, 1000, license_plate='777'),
+                   visit(6, 1000, 1000, license_plate='МАГАЗИН', directions='shop'),
+                   visit(7, 400, 400, items=[
+                       {'service_name': 'Ремонт', 'quantity': 1, 'unit_price': 400, 'total': 400,
+                        'list_price': 1000, 'price': 400},
+                       {'service_name': 'Мелочь', 'quantity': 1, 'unit_price': 0, 'total': 0,
+                        'list_price': 1000, 'price': 900}])]})
     check('обмен принят', answer.status_code == 200, answer.text[:300])
 
     db = SessionLocal()
@@ -72,6 +80,10 @@ with TestClient(app) as http:
     check('возврат 500 с причиной', control['refunds'] and control['refunds'][0]['amount'] == 500
           and control['refunds'][0]['reason'] == 'клиент недоволен', str(control['refunds']))
     check('недостача 300', control['cash'] and control['cash'][0]['diff'] == -300, str(control['cash']))
+    check('без номера — только «777»', [(r['local_id'], r['amount']) for r in control['no_plate']] == [(5, 1000)],
+          str(control['no_plate']))
+    check('цена 1000 → 400 видна, 1000 → 900 — нет', [(r['local_id'], r['service'], r['amount'])
+          for r in control['prices']] == [(7, 'Ремонт', -600)], str(control['prices']))
     masters = {m['employee_local_id']: m for m in DashboardService(db).masters(day, day)}
     ivan = masters.get(1, {})
     check('у Ивана гарантийная переделка — по его наряду', ivan.get('warranty') == 1, str(ivan))

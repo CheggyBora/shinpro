@@ -10,6 +10,10 @@ class WorkOrderItem(Base):
     service_id = Column(Integer, ForeignKey('services.id'), nullable=False)
     quantity = Column(Integer, default=1)
     price = Column(Float, nullable=False)
+    # Цена прайса на момент добавления (19.12.2026): price в наряде правят,
+    # а «Контроль» показывает, где она сильно разошлась с прайсом. Пусто —
+    # старая строка или прайсовой цены нет
+    list_price = Column(Float, nullable=True)
     discount_percent = Column(Integer, default=0)
     comment = Column(Text, nullable=True)
 

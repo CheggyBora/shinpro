@@ -182,7 +182,14 @@ def _control_rows(report):
     rows = []
     for r in report['discounts']:
         rows.append({'what': f"Скидка {r['percent']}%", 'tone': 'wait', 'where': f"№{r['order_id']} {r['plate']}",
-                     'amount': -_money(r['amount']), 'detail': f"порог — {report['threshold']}%"})
+                     'amount': -_money(r['amount']), 'minus': True, 'detail': f"порог — {report['threshold']}%"})
+    for r in report['prices']:
+        rows.append({'what': 'Цена изменена', 'tone': 'wait', 'where': f"№{r['order_id']} {r['plate']}",
+                     'amount': _money(r['amount']), 'minus': r['amount'] < 0,
+                     'detail': f"{r['service']}: по прайсу {r['was']:.0f} ₽, в наряде {r['now']:.0f} ₽"})
+    for r in report['no_plate']:
+        rows.append({'what': 'Нет номера машины', 'tone': 'late', 'where': f"№{r['order_id']}",
+                     'amount': _money(r['total']), 'detail': f"вписано «{r['plate']}»"})
     for r in report['deleted']:
         rows.append({'what': 'Удалён наряд', 'tone': 'late', 'where': f"№{r['order_id']} {r['plate']}",
                      'amount': _money(r['total']), 'detail': 'был оплачен' if r['paid'] else 'не оплачен'})
@@ -255,14 +262,7 @@ def _build_export(db, section, start, end):
     elif section == 'control':
         report = _control(db, start, end)
         headers = ['Что', 'Наряд / смена', 'Сумма', 'Подробно']
-        rows = ([[f"Скидка {r['percent']}%", f"№{r['order_id']} {r['plate']}", -r['amount'], '']
-                 for r in report['discounts']]
-                + [['Удалён наряд', f"№{r['order_id']} {r['plate']}", r['total'],
-                    'был оплачен' if r['paid'] else 'не оплачен'] for r in report['deleted']]
-                + [['Возврат', f"№{r['order_id']} {r['plate']}", r['amount'], r['reason']]
-                   for r in report['refunds']]
-                + [['Недостача' if r['diff'] < 0 else 'Излишек', f"смена №{r['shift_id']}", r['diff'], r['reason']]
-                   for r in report['cash']])
+        rows = [[r['what'], r['where'], r['amount'], r['detail']] for r in _control_rows(report)]
         name, title = 'контроль', 'Контроль'
     else:
         headers = ['Услуга', 'Норматив, мин', 'Фактически, мин', 'Расхождение', 'Замеров']

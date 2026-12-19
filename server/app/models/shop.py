@@ -295,6 +295,10 @@ class VisitItem(Base):
     quantity = Column(Integer, default=1, nullable=False)
     unit_price = Column(Float, default=0.0, nullable=False)
     discount_percent = Column(Integer, default=0, nullable=False)
+    # Цена прайса и цена в наряде до скидки (19.12.2026) — «Контроль»
+    # показывает, где её сильно поправили руками. Пусто — старый наряд
+    list_price = Column(Float, nullable=True)
+    price = Column(Float, nullable=True)
     total = Column(Float, default=0.0, nullable=False)
     consumable_cost = Column(Float, default=0.0, nullable=False)
     comment = Column(Text, nullable=True)

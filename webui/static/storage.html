@@ -76,8 +76,9 @@
         <p class="sg-hint">Попадёт в «Надо отвезти на склад» на вкладке выдачи. Пусто — комплект остаётся здесь.</p>
       </div>
       <div class="sg-pay">
-        <span class="sg-price-label">Цена хранения</span>
-        <b class="sg-price" id="fPrice">—</b>
+        <label class="sg-price-label" for="fPrice">Цена хранения, ₽</label>
+        <input class="field sg-price" id="fPrice" inputmode="decimal" maxlength="10" placeholder="—">
+        <span class="sg-price-label" id="listPrice" hidden></span>
         <span class="grow"></span>
         <button class="btn accent sg-paybtn" id="payBtn" type="submit">Оплатить</button>
       </div>

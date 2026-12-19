@@ -50,6 +50,19 @@ def normalize_plate(plate):
     return _fix_full_plate(result.translate(_LATIN_TO_CYRILLIC))
 
 
+def plate_entered(plate):
+    """
+    Похоже ли вписанное на номер машины (19.12.2026, «Контроль»): от пяти
+    знаков, есть буква и хотя бы две цифры, не одни нули. То же правило,
+    что в программе цеха (utils.plate_entered).
+    """
+    plate = normalize_plate(plate)
+    digits = [ch for ch in plate if ch.isdigit()]
+    if len(plate) < 5 or len(digits) < 2 or len(digits) == len(plate):
+        return False
+    return not re.match(r'^\D*0+(\D|$)', plate)
+
+
 def normalize_phone(phone):
     """«+7 (909) 901-89-31», «8 909 901 89 31» -> «79099018931»."""
     if not phone:

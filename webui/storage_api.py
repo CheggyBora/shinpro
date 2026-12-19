@@ -39,6 +39,26 @@ def _rub(value):
     return f'{int(float(value or 0)):,}'.replace(',', ' ') + ' ₽'
 
 
+def _price(db, storage):
+    from services.tire_storage_service import TireStorageService
+    return TireStorageService(db).price_of(storage)
+
+
+def _sum(value):
+    """Вписанная сумма хранения; пусто — None, берём прайс."""
+    from utils import money_round
+    text = str(value if value is not None else '').replace(' ', '').replace('\xa0', '').replace('₽', '').replace(',', '.')
+    if not text:
+        return None
+    try:
+        price = float(text)
+    except ValueError:
+        raise ApiError('Сумма — числом')
+    if not 0 <= price < 10_000_000:
+        raise ApiError('Сумма хранения — от нуля')
+    return money_round(price)
+
+
 def _dt(moment, fmt='%d.%m.%Y %H:%M'):
     return as_naive(moment).strftime(fmt) if moment else '—'
 
@@ -118,11 +138,11 @@ def _tone(storage, now):
     return ''
 
 
-def _row(storage, now):
+def _row(storage, now, price):
     from services.calendar_service import storage_title
     from services import tire_sizes
     return {'id': storage.id, 'plate': storage.car_number, 'type': storage.storage_type,
-            'diameter': tire_sizes.label(storage) or storage.diameter, 'brand': storage.brand or '—', 'price': _rub(storage.price),
+            'diameter': tire_sizes.label(storage) or storage.diameter, 'brand': storage.brand or '—', 'price': _rub(price),
             'accepted': _dt(storage.accepted_date), 'until': _dt(storage.expires_at, '%d.%m.%Y'),
             'status': _status(storage), 'released': _dt(storage.released_date) if storage.released_date else '—',
             'tone': _tone(storage, now), 'stored': storage.status == 'stored',
@@ -152,7 +172,8 @@ def sets(query='', expiring=False):
             db.rollback()
             raise ApiError(f'Не удалось найти: {e}')
         now = as_naive(get_moscow_time())
-        result = [_row(r, now) for r in rows]
+        prices = service.prices_of(rows)
+        result = [_row(r, now, prices[r.id]) for r in rows]
         if expiring:
             status = (f'Срок кончается в ближайшие {EXPIRING_DAYS} дней или уже вышел: {len(result)}' if result
                       else f'В ближайшие {EXPIRING_DAYS} дней срок ни у кого не кончается')
@@ -321,7 +342,7 @@ def _clean(body):
             'name': text('name', 200), 'phone': text('phone', 50), 'client_id': client_id,
             # Класс проверит создание наряда (vehicle_classes.pair)
             'vehicle': str(body.get('vehicle') or 'car')[:20],
-            'warehouse_day': warehouse_day}
+            'price': _sum(body.get('price')), 'warehouse_day': warehouse_day}
 
 
 def check_accept(body):
@@ -332,6 +353,8 @@ def check_accept(body):
     try:
         from services import tire_sizes
         price = TireStorageService(db).calculate_price(data['diameter'])
+        if data['price'] is not None:
+            price = data['price']
         return {'ok': True, 'plate': data['plate'], 'price': int(price), 'price_text': _rub(price),
                 'size': tire_sizes.text(data['sizes']) if data['sizes'] else data['diameter'],
                 'methods': [[k, v] for k, v in METHODS.items()]}
@@ -368,7 +391,9 @@ def accept(body):
                 raise ApiError(f'В наряде №{target.id} другая машина. Верните её номер или примите шины '
                                'в разделе «Хранение шин» — без наряда')
         service = TireStorageService(db)
-        price = service.calculate_price(data['diameter'])
+        # Сумму можно выбрать свою (19.12.2026), прайс — чтобы «Контроль» увидел разницу
+        list_price = service.calculate_price(data['diameter'])
+        price = list_price if data['price'] is None else data['price']
         # Услугу ищем до того, как что-то записали: без неё приёмка не
         # проходит (старый экран отказывал уже после записи комплекта)
         storage_service = db.query(Service).filter(Service.name == 'Хранение шин').first()
@@ -394,9 +419,11 @@ def accept(body):
                     if not car.wheel_diameter:
                         car.wheel_diameter = data['diameter']
             storage.work_order_id = work_order.id
+            storage.price = price
             # Зарплаты с хранения нет; общая скидка наряда его не трогает
             db.add(WorkOrderItem(work_order_id=work_order.id, service_id=storage_service.id,
-                                 quantity=1, price=price, discount_percent=0, no_salary=True,
+                                 quantity=1, price=price, list_price=list_price or None,
+                                 discount_percent=0, no_salary=True,
                                  discount_manual=target is not None,
                                  storage_id=storage.id if target is not None else None))
             if target is None:
@@ -626,8 +653,11 @@ def details(storage_id):
     try:
         storage = _set(db, storage_id)
         order = storage.work_order
+        price = _price(db, storage)
         return {'id': storage.id, 'plate': storage.car_number, 'title': storage_title(storage),
-                'who': _who(storage), 'price_text': _rub(storage.price), 'stored': storage.status == 'stored',
+                'who': _who(storage), 'price_text': _rub(price), 'stored': storage.status == 'stored',
+                # Сумму меняют, пока наряд не пробит
+                'price': price, 'price_edit': order is None or order.status != 'paid',
                 'accepted': _dt(storage.accepted_date),
                 'released': _dt(storage.released_date) if storage.released_date else None,
                 'order_id': storage.work_order_id,
@@ -638,6 +668,25 @@ def details(storage_id):
                 'call_day': (as_naive(get_moscow_time()) + timedelta(days=1)).date().isoformat(),
                 'call_time': '10:00', 'call_why': 'Запись на перекидку',
                 'label_enabled': LabelService(db).is_enabled()}
+    finally:
+        db.close()
+
+
+def set_price(storage_id, value):
+    """«Изменить сумму» комплекта — и в его строке непробитого наряда (19.12.2026)."""
+    from services.tire_storage_service import TireStorageService
+    price = _sum(value)
+    if price is None:
+        raise ApiError('Впишите сумму хранения')
+    db = _db()
+    try:
+        storage = _set(db, storage_id)
+        try:
+            TireStorageService(db).set_price(storage, price)
+        except ValueError as e:
+            raise ApiError(str(e))
+        _changed()
+        return {'ok': True, 'price': price, 'price_text': _rub(price), 'message': f'Комплект №{storage.id}: хранение — {_rub(price)}'}
     finally:
         db.close()
 
@@ -664,8 +713,8 @@ def print_accept(storage_id):
             order = storage.work_order
             if order is not None and order.status == 'paid':
                 files.append(PrintService().generate_receipt(
-                    order, OrderService(db).get_order_items(order.id), float(order.total_amount or storage.price)))
-            _acts().print_receipt(storage, copies=2)
+                    order, OrderService(db).get_order_items(order.id), float(order.total_amount or 0)))
+            _acts().print_receipt(storage, _price(db, storage), copies=2)
             files.append(f'receipts/storage_{storage.id}.pdf')
         except Exception as e:
             db.rollback()
@@ -700,7 +749,7 @@ def release(storage_id):
         path = f'receipts/release_{storage.id}.pdf'
         try:
             os.makedirs('receipts', exist_ok=True)
-            _acts().print_release_receipt(storage, copies=2)
+            _acts().print_release_receipt(storage, _price(db, storage), copies=2)
         except Exception as e:
             return {'ok': True, 'id': storage.id, 'act': False,
                     'message': f'Комплект №{storage.id} выдан, но акт не собран: {e}'}
@@ -718,7 +767,7 @@ def print_release(storage_id):
             raise ApiError('Комплект ещё не выдан — акта выдачи нет')
         path = f'receipts/release_{storage.id}.pdf'
         try:
-            _acts().print_release_receipt(storage, copies=2)
+            _acts().print_release_receipt(storage, _price(db, storage), copies=2)
         except Exception as e:
             raise ApiError(f'Не удалось собрать акт: {e}')
         printed = _print(path)
@@ -741,12 +790,12 @@ def reprint(storage_id, what):
         storage = _set(db, storage_id)
         try:
             if what == 'accept':
-                _acts().print_receipt(storage, copies=2)
+                _acts().print_receipt(storage, _price(db, storage), copies=2)
                 path, title = f'receipts/storage_{storage.id}.pdf', 'акт приёма (2 экз.)'
             elif what == 'release':
                 if storage.status != 'released' or storage.released_date is None:
                     raise ApiError('Комплект ещё не выдан — акта выдачи нет')
-                _acts().print_release_receipt(storage, copies=2)
+                _acts().print_release_receipt(storage, _price(db, storage), copies=2)
                 path, title = f'receipts/release_{storage.id}.pdf', 'акт выдачи (2 экз.)'
             elif what == 'receipt':
                 order = storage.work_order
@@ -755,7 +804,7 @@ def reprint(storage_id, what):
                 if order.status != 'paid':
                     raise ApiError(f'Наряд №{order.id} ещё не пробит — чек будет после оплаты')
                 path = PrintService().generate_receipt(
-                    order, OrderService(db).get_order_items(order.id), float(order.total_amount or storage.price))
+                    order, OrderService(db).get_order_items(order.id), float(order.total_amount or 0))
                 title = 'чек оплаты'
             else:
                 raise ApiError('Что печатать: акт приёма, чек или акт выдачи')
@@ -913,6 +962,7 @@ ROUTES = [
     ('GET', ('api', 'storage', 'transit'), lambda p, b, q: transit(q.get('mode'))),
     ('POST', ('api', 'storage', 'transit'), lambda p, b, q: transit_done(b.get('mode'), b.get('ids'))),
     ('GET', ('api', 'storage', '{id}'), lambda p, b, q: details(p[2])),
+    ('POST', ('api', 'storage', '{id}', 'price'), lambda p, b, q: set_price(p[2], (b or {}).get('price'))),
     ('GET', ('api', 'storage', '{id}', 'photos'), lambda p, b, q: photos(p[2])),
     ('POST', ('api', 'storage', '{id}', 'documents'), lambda p, b, q: print_accept(p[2])),
     ('POST', ('api', 'storage', '{id}', 'release'), lambda p, b, q: release(p[2])),

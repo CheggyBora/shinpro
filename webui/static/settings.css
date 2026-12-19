@@ -10,6 +10,9 @@ body{overflow:hidden}
 .st-login-card{width:min(400px,100%);padding:28px 28px 24px;display:flex;flex-direction:column;align-items:stretch;gap:12px;text-align:center}
 .st-login-card h1{margin:0;font-size:22px;font-weight:800}
 .st-login-card p{margin:0 0 6px;line-height:1.45}
+.st-newslink{color:var(--accent-text);font-weight:600;text-decoration:none;padding:6px}
+.st-newslink:hover{text-decoration:underline}
+a.st-page{text-decoration:none}
 .st-pin{height:var(--h-lg);font-size:22px;text-align:center;letter-spacing:.3em}
 
 /* Каркас: список разделов и содержимое */
@@ -24,7 +27,7 @@ body{overflow:hidden}
 .st-page:hover{background:var(--hover)}
 .st-page[aria-current="page"]{background:var(--accent-bg);color:var(--accent-text);font-weight:700}
 .st-page:focus-visible,.st-item:focus-visible,.st-wheel:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.st-side-foot{flex:none;padding:10px 12px 12px;border-top:1px solid var(--line2)}
+.st-side-foot{flex:none;padding:8px;border-top:1px solid var(--line2)}
 
 .st-content{min-height:0;min-width:0;display:flex;flex-direction:column;gap:12px}
 .st-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}

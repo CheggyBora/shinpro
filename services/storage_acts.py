@@ -2,7 +2,8 @@
 Акты хранения шин: приёма (с чеком) и выдачи — PDF в папке receipts.
 
 Перенесены из старого экрана «Хранение шин» (владелец 18.12.2026: старые
-экраны убрать) без изменений: документы те же, что печатались всегда.
+экраны убрать): документы те же, что печатались всегда. Сумму дают снаружи
+(19.12.2026): в наряде её правят, а storage.price — цена на день приёма.
 """
 import os
 import sys
@@ -85,7 +86,8 @@ def draw_company_header(c, width, height, font_name):
     return y - 30  # Возвращаем y-позицию для продолжения контента
 
 
-def print_receipt(storage, copies=2):
+def print_receipt(storage, price, copies=2):
+    """Акт приёма. price — сколько взяли (TireStorageService.price_of)."""
     if not os.path.exists('receipts'):
         os.makedirs('receipts')
 
@@ -170,7 +172,7 @@ def print_receipt(storage, copies=2):
         y -= 35
         c.setFont(font_name, 16)
         c.drawString(50, y, "СТОИМОСТЬ ХРАНЕНИЯ:")
-        c.drawRightString(width-50, y, f"{int(storage.price)} ₽")
+        c.drawRightString(width-50, y, f"{int(price)} ₽")
 
         y -= 10
         c.line(50, y, width-50, y)
@@ -187,7 +189,8 @@ def print_receipt(storage, copies=2):
 
     c.save()
 
-def print_release_receipt(storage, copies=2):
+def print_release_receipt(storage, price, copies=2):
+    """Акт выдачи. price — сколько взяли (TireStorageService.price_of)."""
     if not os.path.exists('receipts'):
         os.makedirs('receipts')
 
@@ -278,7 +281,7 @@ def print_release_receipt(storage, copies=2):
         y -= 35
         c.setFont(font_name, 16)
         c.drawString(50, y, "СТОИМОСТЬ ХРАНЕНИЯ:")
-        c.drawRightString(width-50, y, f"{int(storage.price)} ₽")
+        c.drawRightString(width-50, y, f"{int(price)} ₽")
 
         y -= 10
         c.line(50, y, width-50, y)

@@ -654,6 +654,9 @@ class SyncService:
                     'quantity': item.quantity or 1,
                     'unit_price': service.item_unit_price(item),
                     'discount_percent': item.discount_percent or 0,
+                    # Для «Контроля» на дашборде: работа партнёра — не по прайсу
+                    'list_price': None if item.partner_task_uid else item.list_price,
+                    'price': item.price,
                     'total': service.item_total(item),
                     'consumable_cost': service.item_consumables(item),
                     'comment': item.comment,

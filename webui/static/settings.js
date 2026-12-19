@@ -1532,7 +1532,8 @@ function updateCard() {
     say(`${res.update.title} — нажмите «Обновить» вверху`, true);
   });
   return card('update', 'Обновление программы',
-    hint('Программа узнаёт о новой версии сама, за минуту-две. Вышла — вверху появится «Обновить».'), btns(go), status);
+    hint('Программа узнаёт о новой версии сама, за минуту-две. Вышла — вверху появится «Обновить».'),
+    btns(go, btn('Что нового', () => nav(navHref('/news')))), status);
 }
 function pageSync() {
   return [planCard(), updateCard(), card('main', 'Приложение для клиентов',
@@ -1816,6 +1817,7 @@ const PAGES = {company: pageCompany, what: pageWhat, shift: pageShift, payments:
 function showLogin() {
   $('mainPage').hidden = true;
   $('loginPage').hidden = false;
+  $('newsLink').href = navHref('/news');
   drawHeader();
   $('pin').focus();
 }
@@ -1826,6 +1828,7 @@ $('loginForm').addEventListener('submit', async (e) => {
   if (!res) { $('pin').focus(); return; }
   setKey(res.key);
   await enter();
+  if (!$('mainPage').hidden && PARAMS.get('block')) go(st.page, PARAMS.get('block'));   // пришли из «Что нового»
 });
 $('lockBtn').addEventListener('click', async () => {
   if (dirty() && !await ask('Закрыть доступ', 'Есть несохранённые поля. Закрыть доступ и забыть их?', 'Закрыть доступ', true)) return;
@@ -1841,6 +1844,7 @@ async function enter() {
   if (!await reload(false, true)) return;
   $('loginPage').hidden = true;
   $('mainPage').hidden = false;
+  $('newsPage').href = navHref('/news');
   drawHeader();
   drawSide();
   drawPage();

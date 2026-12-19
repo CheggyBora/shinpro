@@ -42,6 +42,9 @@ def mark_install(db, fresh):
     settings.set(INSTALL_KEY, 'new' if fresh else 'legacy')
     if fresh:
         settings.set(KEY, 'pending')
+        # Программа новая целиком — «обновилась» говорить не о чем
+        from services import whats_new
+        whats_new.mark_seen(db)
 
 
 def pending(db=None):

@@ -14,6 +14,7 @@ class AuditService:
     ORDER_HARD_DELETE = 'order.hard_delete'
     PRICE_CHANGE = 'price.change'
     STORAGE_PRICE_CHANGE = 'price.storage_change'
+    STORAGE_SUM = 'storage.price'
     SALARY_PERCENT_CHANGE = 'employee.salary_percent'
     STORAGE_RELEASE = 'storage.release'
     SALARY_PAYOUT = 'salary.payout'
@@ -28,6 +29,7 @@ class AuditService:
         ORDER_HARD_DELETE: 'Удаление черновика',
         PRICE_CHANGE: 'Изменение цены',
         STORAGE_PRICE_CHANGE: 'Изменение цены хранения',
+        STORAGE_SUM: 'Изменение суммы хранения',
         SALARY_PERCENT_CHANGE: 'Изменение ставки ЗП',
         STORAGE_RELEASE: 'Выдача шин',
         SALARY_PAYOUT: 'Выдача зарплаты',

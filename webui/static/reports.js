@@ -104,7 +104,7 @@ function drawControl(d) {
   const n = d.rows.length;
   $('controlTitle').textContent = 'Контроль за период — ' + (n ? `замечаний: ${n}` : 'замечаний нет');
   fill('controlRows', 'controlEmpty', d.rows.map((r) => {
-    const amount = r.what.startsWith('Скидка') ? '−' + rub(Math.abs(r.amount)) : rub(Math.abs(r.amount));
+    const amount = (r.minus ? '−' : '') + rub(Math.abs(r.amount));
     return h('tr', {}, cell(r.what, 'tone-' + r.tone), cell(r.where), num(amount), cell(r.detail || '—', 'wrap'));
   }));
 }

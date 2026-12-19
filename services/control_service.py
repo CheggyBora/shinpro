@@ -5,6 +5,10 @@
 
   · крупные скидки — общая на наряд или на строку не меньше порога
     (Настройки → «Контроль», по умолчанию 15%);
+  · цена в наряде разошлась с прайсом на тот же порог, в любую сторону
+    (19.12.2026);
+  · пробитые наряды, где вместо номера машины вписано что попало
+    (19.12.2026; не пробитый — просто посчитали цену, не замечание);
   · удалённые наряды;
   · возвраты;
   · расхождение кассы при пересчёте на закрытии смены.
@@ -13,7 +17,7 @@
 """
 from models import WorkOrder, WorkOrderItem
 from models.shift import Shift
-from utils import as_naive
+from utils import as_naive, plate_entered
 
 THRESHOLD_KEY = 'control_discount_percent'
 THRESHOLD_DEFAULT = 15
@@ -36,13 +40,23 @@ def _within(moment, start, end):
     return moment is not None and as_naive(start) <= moment <= as_naive(end)
 
 
+def _price_change(item, edge):
+    """Цену в строке поправили сильнее порога. Работа партнёра — не по прайсу, её не сверяем."""
+    was, now = float(item.list_price or 0), float(item.price or 0)
+    if was <= 0 or item.partner_task_uid or abs(now - was) / was * 100 < edge:
+        return None
+    return {'service': item.service.name if item.service else '—', 'was': was, 'now': now,
+            'amount': round((now - was) * (item.quantity or 1), 2)}
+
+
 def control(db, start, end):
-    """Что показать за период: {'discounts', 'deleted', 'refunds', 'cash', 'threshold'}."""
+    """Что показать за период: {'discounts', 'prices', 'no_plate', 'deleted', 'refunds', 'cash', 'threshold'}."""
     from services import client_discount
     from services.order_service import OrderService
+    from services.shop_service import ShopService
     edge = threshold(db)
 
-    discounts = []
+    discounts, prices = [], []
     paid = db.query(WorkOrder).filter(WorkOrder.status == 'paid', WorkOrder.paid_at.isnot(None)).all()
     for order in paid:
         if order.is_deleted or not _within(order.paid_at, start, end):
@@ -56,6 +70,13 @@ def control(db, start, end):
             full = sum(OrderService.item_total_without_discount(i) for i in items)
             discounts.append({'order_id': order.id, 'plate': _plate(order), 'percent': biggest,
                               'amount': round(full - float(order.total_amount or 0), 2)})
+        prices += [{'order_id': order.id, 'plate': _plate(order), **row}
+                   for row in map(lambda i: _price_change(i, edge), items) if row]
+
+    no_plate = [{'order_id': o.id, 'plate': _plate(o), 'total': float(o.total_amount or 0)}
+                for o in sorted(paid, key=lambda o: o.id)
+                if not o.is_deleted and _within(o.paid_at, start, end)
+                and not ShopService.is_sale(o) and not plate_entered(_plate(o))]
 
     deleted = [{'order_id': o.id, 'plate': _plate(o), 'total': float(o.total_amount or 0),
                 'paid': o.status == 'paid', 'at': as_naive(o.deleted_at)}
@@ -72,7 +93,7 @@ def control(db, start, end):
             for s in db.query(Shift).filter(Shift.cash_diff.isnot(None)).all()
             if abs(float(s.cash_diff or 0)) >= 0.01 and _within(s.end_time or s.start_time, start, end)]
 
-    return {'discounts': discounts, 'deleted': deleted, 'refunds': refunds, 'cash': cash,
+    return {'discounts': discounts, 'prices': prices, 'no_plate': no_plate, 'deleted': deleted, 'refunds': refunds, 'cash': cash,
             'threshold': edge}
 
 
@@ -81,6 +102,11 @@ def lines(report):
     out = []
     for row in report['discounts']:
         out.append(f"  скидка {row['percent']}%: №{row['order_id']} {row['plate']} — −{row['amount']:.0f} ₽")
+    for row in report['prices']:
+        out.append(f"  цена изменена: №{row['order_id']} {row['plate']} — {row['service']}, "
+                   f"{row['was']:.0f} → {row['now']:.0f} ₽")
+    for row in report['no_plate']:
+        out.append(f"  без номера машины: №{row['order_id']} «{row['plate']}» — {row['total']:.0f} ₽")
     for row in report['deleted']:
         out.append(f"  удалён наряд №{row['order_id']} {row['plate']}"
                    + (f" ({row['total']:.0f} ₽, был оплачен)" if row['paid'] else ''))

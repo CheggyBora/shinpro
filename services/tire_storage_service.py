@@ -68,6 +68,54 @@ class TireStorageService:
 
         return float(DEFAULT_STORAGE_PRICES[diameter_num])
 
+    def line_of(self, storage):
+        """Строка наряда с этим комплектом. Принят без наряда — её нет."""
+        from models import WorkOrder, WorkOrderItem
+        return self.db.query(WorkOrderItem).join(WorkOrder, WorkOrder.id == WorkOrderItem.work_order_id).filter(
+            WorkOrderItem.storage_id == storage.id, WorkOrder.is_deleted.isnot(True)).first()
+
+    def price_of(self, storage):
+        """
+        Сколько за хранение берут с клиента (владелец 19.12.2026): цену и
+        скидку правят в наряде, и в акте должна стоять та же сумма, а не
+        цена прайса на день приёма.
+        """
+        return self.prices_of([storage])[storage.id]
+
+    def prices_of(self, storages):
+        """То же для списка — одним запросом: {номер комплекта: сумма}."""
+        from models import WorkOrder, WorkOrderItem
+        from services.order_service import OrderService
+        query = self.db.query(WorkOrderItem).join(WorkOrder, WorkOrder.id == WorkOrderItem.work_order_id).filter(
+            WorkOrderItem.storage_id.isnot(None), WorkOrder.is_deleted.isnot(True))
+        if len(storages) == 1:
+            query = query.filter(WorkOrderItem.storage_id == storages[0].id)
+        lines = {line.storage_id: line for line in query.all()}
+        return {s.id: OrderService.item_total(lines[s.id]) if s.id in lines else float(s.price or 0)
+                for s in storages}
+
+    def set_price(self, storage, price):
+        """
+        Поменять сумму в «Хранении». Комплект в наряде — меняется и строка
+        наряда. Наряд пробит — нельзя: клиент заплатил ту сумму, что в чеке.
+        """
+        from services.audit_service import AuditService
+        line = self.line_of(storage)
+        order = line.work_order if line is not None else storage.work_order
+        if order is not None and order.status == 'paid':
+            raise ValueError(f'Наряд №{order.id} уже пробит — сумма как в чеке, её не меняют')
+        before = self.price_of(storage)
+        if line is not None:
+            # Выбрали итог, поэтому скидка с него уже не вычитается
+            line.price, line.discount_percent, line.discount_manual = price, 0, True
+        storage.price = price
+        self.db.commit()
+        if before != price:
+            AuditService(self.db).log(
+                AuditService.STORAGE_SUM, f'Комплект №{storage.id} ({storage.car_number}): {before:.0f} -> {price:.0f}',
+                entity_type='tire_storage', entity_id=storage.id)
+        return storage
+
     def sync_service_prices(self):
         """
         Цена хранения одна — та, что в блоке «Цены на хранение шин». Услуга
@@ -380,6 +428,8 @@ class TireStorageService:
                     f"{storage.released_date.strftime('%d.%m.%Y') if storage.released_date else ''}"
                 )
 
+            # Строку выданного из наряда можно убрать — сумму запоминаем
+            storage.price = self.price_of(storage)
             storage.status = 'released'
             storage.released_date = get_moscow_time()
             self.db.commit()

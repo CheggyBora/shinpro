@@ -1,0 +1,26 @@
+/* «Что нового»: выпуски по датам, у каждой функции — зачем и куда нажимать */
+body{overflow:hidden}
+.page{height:100%;display:flex;flex-direction:column}
+.nw-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:14px 20px 32px}
+.nw-inner{max-width:860px;margin:0 auto}
+.nw-title h1{margin:2px 0 0;font-size:20px;font-weight:800}
+.nw-title p{margin:4px 0 0}
+.nw-rel{margin-top:22px}
+.nw-rel h2{margin:0 0 8px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.nw-new{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-bg);color:var(--accent-text)}
+.nw-rel .card{padding:0;overflow:hidden}
+.nw-item+.nw-item{border-top:1px solid var(--line2)}
+.nw-item summary{list-style:none;cursor:pointer;padding:13px 16px;display:flex;align-items:baseline;gap:10px}
+.nw-item summary::-webkit-details-marker{display:none}
+.nw-item summary:hover{background:var(--hover)}
+.nw-item summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nw-item summary b{font-size:15px;font-weight:700}
+.nw-item summary::after{content:"";margin-left:auto;align-self:center;flex:none;width:8px;height:8px;border:solid var(--muted);
+  border-width:0 2px 2px 0;transform:rotate(45deg)}
+.nw-item[open] summary::after{transform:rotate(225deg)}
+.nw-body{padding:0 16px 16px;line-height:1.5}
+.nw-body p{margin:0}
+.nw-body ol{margin:10px 0 0;padding-left:22px}
+.nw-body li{margin-top:5px}
+.nw-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.nw-foot .btn{text-decoration:none}

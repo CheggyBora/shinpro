@@ -1713,6 +1713,13 @@ function controlCard(data) {
   data.discounts.forEach(function (r) {
     rows.push(['Скидка ' + r.percent + '%', '№' + r.local_id + ' ' + r.plate, '−' + money(r.amount), r.shop || '']);
   });
+  data.prices.forEach(function (r) {
+    rows.push(['Цена изменена', '№' + r.local_id + ' ' + r.plate, (r.amount < 0 ? '−' : '+') + money(Math.abs(r.amount)),
+      r.service + ': по прайсу ' + money(r.was) + ', в наряде ' + money(r.now)]);
+  });
+  data.no_plate.forEach(function (r) {
+    rows.push(['Нет номера машины', '№' + r.local_id, money(r.amount), 'вписано «' + r.plate + '»']);
+  });
   data.refunds.forEach(function (r) {
     rows.push(['Возврат', '№' + r.local_id + ' ' + r.plate, money(r.amount), r.reason]);
   });
@@ -1722,7 +1729,7 @@ function controlCard(data) {
   return '<div class="card"><h2>Контроль</h2>' + (rows.length ? rows.map(function (r) {
     return '<div class="row"><div class="main"><b>' + escape(r[0]) + ' · ' + escape(r[1]) + '</b><span>'
       + escape(r[3] || '') + '</span></div><div class="money">' + r[2] + '</div></div>';
-  }).join('') : '<div class="hint">Замечаний нет. Скидки от ' + data.threshold + '%, возвраты и '
+  }).join('') : '<div class="hint">Замечаний нет. Скидки и изменённые цены от ' + data.threshold + '%, наряды без номера машины, возвраты и '
     + 'расхождения кассы появятся здесь.</div>') + '</div>';
 }
 
