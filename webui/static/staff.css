@@ -83,6 +83,7 @@ body{overflow:hidden}
   padding:2px 0 2px 14px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .st-earn-sum{text-align:right;white-space:nowrap}
 .st-earn-skip{min-width:0;overflow-wrap:anywhere}
+.st-earn-min{padding:3px 0 0 14px;font-size:13px;color:var(--muted)}
 
 /* Выдача и история */
 .st-pay-list{flex:0 1 auto;min-height:120px;max-height:300px}

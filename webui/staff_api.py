@@ -218,7 +218,7 @@ def _admin(handler):
 
 def cards():
     """«Настройки» → «Сотрудники»: карточки всех людей."""
-    from services import EmployeeService, directions, tariff
+    from services import EmployeeService, directions, tariff, shift_minimum
     from services.employee_role_service import EmployeeRoleService
     from services.settings_service import SettingsService
 
@@ -238,6 +238,8 @@ def cards():
                            'percent': _percent_text(db, emp, roles), 'rates': _rate_choices(db, emp),
                            'pin': bool(emp.phone_pin_hash), 'partners': bool(emp.can_partners),
                            'orders': bool(emp.can_orders), 'calendar': int(emp.calendar_access or 0),
+                           'min_pay': f'{emp.min_shift_pay:g}' if emp.min_shift_pay else '',
+                           'min_people': str(emp.min_shift_people) if emp.min_shift_people else '',
                            'created': as_naive(emp.created_at).strftime('%d.%m.%Y') if emp.created_at else ''})
         people.sort(key=lambda p: (['tire', 'wash', 'both', 'admin'].index(p['place']), p['id']))
         where = ' и '.join({'tire': 'шиномонтажа', 'wash': 'мойки'}[d] for d in directions.enabled(db))
@@ -247,6 +249,7 @@ def cards():
                 'phone_lock': None if tariff.allowed(db, 'master') else tariff.lock_text(db, 'master'),
                 'salary_on': _salary_on(db),
                 'salary_visible': SettingsService(db).get('master_salary_visible', '0') == '1',
+                'minimum_on': shift_minimum.enabled(db) and _salary_on(db),
                 'removed': len(service.removed_employees())}
     return _run(build)
 
@@ -449,6 +452,37 @@ def set_rate(employee_id, direction, percent):
     return _run(run)
 
 
+def set_minimum(employee_id, body):
+    """Минимум за смену в карточке: сумма за 24 часа и «не больше N человек»."""
+    def number(raw, what, kind):
+        text = str(raw if raw is not None else '').strip().replace(' ', '').replace(',', '.')
+        if not text or text == '0':
+            return None
+        try:
+            value = kind(float(text)) if kind is int else round(float(text), 2)
+        except ValueError:
+            raise ApiError(f'{what} — числом')
+        if value <= 0:
+            raise ApiError(f'{what} — больше нуля')
+        return value
+
+    def run(db):
+        emp = _employee(db, employee_id)
+        if 'amount' in body:
+            emp.min_shift_pay = number(body.get('amount'), 'Минимум за смену', float)
+            hour = f'{emp.min_shift_pay / 24:.2f}'.replace('.', ',') if emp.min_shift_pay else ''
+            text = (f'минимум за смену {_money(emp.min_shift_pay)} (час — {hour} ₽)'
+                    if emp.min_shift_pay else 'минимума нет, только сделка')
+        else:
+            emp.min_shift_people = number(body.get('people'), 'Число человек', int)
+            text = (f'минимум, если на участке не больше {emp.min_shift_people} чел.'
+                    if emp.min_shift_people else 'минимум при любом числе людей')
+        db.commit()
+        _changed()
+        return {'ok': True, 'message': f'{emp.title}: {text}'}
+    return _run(run)
+
+
 def set_partners(employee_id, on):
     """Кто согласует работы с партнёрами: флаг и обмен."""
     def run(db):
@@ -547,14 +581,34 @@ def end_work(employee_id):
     return _run(run)
 
 
-def _salary_people(details):
-    """Начисления по людям с разбором по нарядам — как в окнах старого экрана."""
+def _minimum_text(row, now=False):
+    """«доплата до минимума 1 800 ₽: 10 ч × 208,33 ₽ = 2 083 ₽, сделка 283 ₽»."""
+    head = 'если закрыть сейчас — доплата до минимума' if now else 'доплата до минимума'
+    hours = f"{row['hours']:g}".replace('.', ',')
+    rate = f"{row['rate']:.2f}".replace('.', ',')
+    return (f"{head} {_signed(row['topup'])[1:]}: {hours} ч × {rate} ₽ = "
+            f"{_signed(row['guarantee'])[1:]}, сделка {_signed(row['deal'])[1:]}").replace(' ₽', '\u00a0₽')
+
+
+def _salary_people(details, preview=None):
+    """Начисления по людям с разбором по нарядам — как в окнах старого экрана.
+
+    preview — для открытой смены: доплата до минимума, если закрыть сейчас.
+    """
     rows = []
+    preview = preview or {}
+    for emp_id, row in preview.items():
+        if row['topup'] >= 0.01 and emp_id not in details:
+            details[emp_id] = {'employee': row['employee'], 'salary': 0.0, 'orders': []}
     for _emp_id, data in details.items():
         employee = data['employee']
         orders = data.get('orders') or []
+        fix = data.get('minimum')
+        ahead = preview.get(_emp_id)
         rows.append({'title': employee.title if employee else f'№{_emp_id}', 'count': len(orders),
                      'salary': _money(data['salary']),
+                     'minimum': (_minimum_text(fix) if fix else
+                                 _minimum_text(ahead, now=True) if ahead and ahead['topup'] >= 0.01 else ''),
                      'orders': [{'id': o['order_id'], 'plate': o['license_plate'] or '—', 'amount': _money(o['amount']),
                                  'skipped': ', '.join(o.get('skipped') or [])} for o in orders]})
     return rows
@@ -572,9 +626,12 @@ def shift_salary():
         details = service.get_shift_salary_details(shift.id)
         start = as_naive(shift.start_time)
         from services.settings_service import SettingsService
+        from services import shift_minimum
+        from utils import get_moscow_time
+        preview = shift_minimum.plan(db, shift, get_moscow_time()) if shift_minimum.enabled(db) else {}
         return {'sound': SettingsService(db).get('salary_sound', '1') != '0',
                 'info': f'Смена: {start:%d.%m.%Y %H:%M} · работает {_duration(start)}',
-                'people': _salary_people(details),
+                'people': _salary_people(details, preview),
                 'total': f'Всего начислено: {_money(sum(d["salary"] for d in details.values()))}'}
     return _run(build)
 
@@ -787,6 +844,15 @@ def salary(employee_id, date_from, date_to):
             key = (opened.get(shift_id) if shift_id is not None else None) \
                 or as_naive(getattr(order, 'paid_at', None) or trans.transaction_date).date()
             days[key] = days.get(key, 0) + trans.amount
+        # Доплаты до минимума — в день своей смены
+        from models import SalaryPayout, METHOD_MINIMUM
+        for fix in db.query(SalaryPayout).filter(SalaryPayout.employee_id == emp.id,
+                                                 SalaryPayout.method == METHOD_MINIMUM,
+                                                 SalaryPayout.cancelled_at.is_(None)).all():
+            shift = db.query(Shift).get(fix.shift_id) if fix.shift_id else None
+            key = as_naive(shift.start_time).date() if shift is not None and shift.start_time else as_naive(fix.paid_at).date()
+            if since.date() <= key <= until.date():
+                days[key] = days.get(key, 0) - fix.amount
         rows = [{'day': key.strftime('%d.%m.%Y'), 'amount': round(days[key], 2)} for key in sorted(days)]
         return {'title': emp.title, 'rows': rows, 'total': round(sum(days.values()), 2)}
     return _run(build)
@@ -801,7 +867,7 @@ def payout_list():
                 if r['employee'].is_active or abs(r['balance']) >= 0.01]
         if not rows:
             raise ApiError('Нет ни одного сотрудника')
-        return {'rows': [{'id': r['employee_id'], 'title': r['title'], 'accrued': _money(r['accrued']),
+        return {'rows': [{'id': r['employee_id'], 'title': r['title'], 'accrued': _money(r['accrued'] + r['minimum']),
                           'paid': _money(r['paid']), 'balance': _money(r['balance']),
                           'correction': _signed(r['correction']) if abs(r['correction']) >= 0.01 else '',
                           # Ровно остаток, с копейками: округление вверх выдавало
@@ -871,7 +937,7 @@ def pay(body):
 
 def payout_history():
     """Последние выдачи — чтобы найти и отменить ошибочную."""
-    from models import METHOD_TITLES, METHOD_CORRECTION
+    from models import METHOD_TITLES, NOT_PAID
     from services import PayoutService
 
     def build(db):
@@ -879,13 +945,14 @@ def payout_history():
         for row in PayoutService(db).history(limit=100):
             emp = db.query(Employee).filter(Employee.id == row.employee_id).first()
             who = emp.title if emp else f'№{row.employee_id}'
-            fix = row.method == METHOD_CORRECTION
+            fix = row.method in NOT_PAID
             rows.append({'id': row.id, 'when': as_naive(row.paid_at).strftime('%d.%m.%Y %H:%M'),
                          'who': who, 'amount': _signed(-row.amount) if fix else _money(row.amount),
                          'method': METHOD_TITLES.get(row.method, row.method),
                          'comment': row.comment or '',
                          'source': 'дашборд' if row.source == 'dashboard' else 'цех',
-                         'question': (f'Отменить корректировку {_signed(-row.amount)} ({who})? Остаток станет прежним.'
+                         'question': (f'Отменить «{METHOD_TITLES.get(row.method)}» {_signed(-row.amount)} ({who})? '
+                                      'Остаток станет прежним.'
                                       if fix else
                                       f'Отменить выдачу {row.amount:.0f} руб. ({who})? '
                                       'Запись будет удалена, остаток вернётся.')})
@@ -919,17 +986,17 @@ def statement(date_from, date_to):
         rows = PayoutService(db).statement(since, until.replace(hour=23, minute=59, second=59))
         if not rows:
             raise ApiError('За этот период ни начислений, ни выплат')
-        keys = ('accrued', 'correction', 'cash', 'card', 'paid', 'balance')
+        keys = ('accrued', 'minimum', 'correction', 'cash', 'card', 'paid', 'balance')
         table = [[r['title']] + [r[k] for k in keys] for r in rows]
         table.append(['ИТОГО'] + [sum(r[k] for r in rows) for k in keys])
         # Каждая корректировка отдельной строкой с причиной: за что добавили или удержали
         fixes = [[f"  корректировка {as_naive(c.paid_at):%d.%m.%Y}: {r['title']} — {c.comment or 'без причины'}",
-                  '', -c.amount, '', '', '', ''] for r in rows for c in r['corrections']]
+                  '', '', -c.amount, '', '', '', ''] for r in rows for c in r['corrections']]
         if fixes:
             table += [[]] + fixes
         title = f'Ведомость по зарплате с {since:%d.%m.%Y} по {until:%d.%m.%Y}'
         try:
-            path = export_rows('vedomost', ['Сотрудник', 'Начислено', 'Корректировка', 'Выдано наличными',
+            path = export_rows('vedomost', ['Сотрудник', 'Начислено', 'Доплата до минимума', 'Корректировка', 'Выдано наличными',
                                             'Выдано на карту', 'Выдано всего', 'Остаток к выдаче'],
                                table, title=title, db=db)
         except Exception as e:
@@ -1040,6 +1107,7 @@ ROUTES = [
     ('GET', ('api', 'people', '{id}', 'services'), _admin(lambda p, b, q: services_of(p[2]))),
     ('POST', ('api', 'people', '{id}', 'services'), _admin(lambda p, b, q: set_service(p[2], b.get('name'), b.get('paid')))),
     ('POST', ('api', 'people', '{id}', 'services', 'reset'), _admin(lambda p, b, q: reset_services(p[2]))),
+    ('POST', ('api', 'people', '{id}', 'minimum'), _admin(lambda p, b, q: set_minimum(p[2], b or {}))),
     ('POST', ('api', 'people', '{id}', 'rate'), _admin(lambda p, b, q: set_rate(
         p[2], b.get('direction'), b.get('percent')))),
     ('POST', ('api', 'people', '{id}', 'calendar'), _admin(lambda p, b, q: set_calendar(p[2], b.get('access')))),

@@ -63,6 +63,11 @@ class ShiftReportService:
         refunds = sum(float(o.refunded_amount or 0) for o in refunded_orders
                       if start <= as_naive(o.refunded_at) <= as_naive(end))
         consumables = sum(float(o.consumables_amount or 0) for o in orders)
+        # Доплаты до минимума за эту смену — тоже зарплата (владелец 25.12.2026)
+        from services import shift_minimum
+        minimum = shift_minimum.of_shift(self.db, shift.id)
+        for employee_id, amount in minimum.items():
+            by_master[employee_id] = round(by_master.get(employee_id, 0) + amount, 2)
         salary_total = round(sum(by_master.values()), 2)
 
         cash = sum(o.cash_part for o in orders)
@@ -130,6 +135,7 @@ class ShiftReportService:
             'consumables': round(consumables, 2),
             'salary_total': salary_total,
             'by_master': by_master,
+            'minimum': minimum,
             'margin': margin,
             'expenses': expenses,
             'income': income,
@@ -331,7 +337,8 @@ class ShiftReportService:
             for employee_id, amount in sorted(summary['by_master'].items(), key=lambda x: -x[1]):
                 person = people.get(employee_id)
                 who = person.title if person is not None else f"мастер №{employee_id}"
-                lines.append(f"     {who}: {rub(amount)}")
+                extra = summary.get('minimum', {}).get(employee_id)
+                lines.append(f"     {who}: {rub(amount)}" + (f" (в т.ч. доплата до минимума {rub(extra)})" if extra else ''))
         lines.append(f"  Партнёрам: {rub(summary['partners']) if summary.get('partners') else dash}")
         if summary.get('partner_unknown'):
             lines.append(f"     без цены партнёра: {summary['partner_unknown']} — впишите в «Покраске» или «Партнёрах»")

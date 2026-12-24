@@ -202,7 +202,8 @@ function salaryList(people, empty) {
     p.orders.map((o) => h('div', {class: 'st-earn-line'},
       h('span', {class: 'st-earn-no'}, `№${o.id}`), h('span', {class: 'st-earn-plate'}, o.plate),
       h('span', {class: 'st-earn-sum'}, o.amount),
-      o.skipped ? h('span', {class: 'st-earn-skip'}, `не начисляется: ${o.skipped}`) : null)))));
+      o.skipped ? h('span', {class: 'st-earn-skip'}, `не начисляется: ${o.skipped}`) : null)),
+    p.minimum ? h('div', {class: 'st-earn-min'}, p.minimum) : null)));
 }
 
 function closed(r) {

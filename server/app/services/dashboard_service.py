@@ -681,7 +681,7 @@ class DashboardService:
         прежний долг и переведёт второй раз.
         """
         # К выдаче — только закрытые смены (владелец 25.12.2026); открытая — отдельно
-        from app.services.salary_ready import CORRECTION, in_open_shift, ready
+        from app.services.salary_ready import CORRECTION, MINIMUM, NOT_PAID, in_open_shift, ready
 
         def by_person(condition):
             return dict(((shop_id, local_id), total) for shop_id, local_id, total
@@ -707,8 +707,9 @@ class DashboardService:
                         ).filter(condition), SalaryPayout).group_by(
                             SalaryPayout.shop_id,
                             SalaryPayout.employee_local_id).all())
-        paid = payouts(SalaryPayout.method != CORRECTION)
+        paid = payouts(SalaryPayout.method.notin_(NOT_PAID))
         fixes = payouts(SalaryPayout.method == CORRECTION)
+        extras = payouts(SalaryPayout.method == MINIMUM)
 
         waiting = dict(((shop_id, local_id), total) for shop_id, local_id, total
                        in self._only_mine(self.db.query(
@@ -734,6 +735,7 @@ class DashboardService:
             earned = round(float(accrued.get(key, 0) or 0), 2)
             given = round(float(paid.get(key, 0) or 0), 2)
             fixed = round(-float(fixes.get(key, 0) or 0), 2) + 0.0
+            extra = round(-float(extras.get(key, 0) or 0), 2) + 0.0
 
             rows.append({
                 'shop_id': person.shop_id,
@@ -743,7 +745,8 @@ class DashboardService:
                 'accrued': earned,
                 'paid': given,
                 'correction': fixed,
-                'balance': round(earned + fixed - given, 2),
+                'minimum': extra,
+                'balance': round(earned + fixed + extra - given, 2),
                 # Начислено в открытой смене: к выдаче после её закрытия
                 'shift': round(float(in_shift.get(key, 0) or 0), 2),
                 # Отмечено владельцем, но цех ещё не забрал

@@ -1470,9 +1470,10 @@ function loadEarn() {
     }).join('');
     $('ePayouts').innerHTML = data.payouts.length ? data.payouts.map(function (row) {
       var when = row.paid_at ? row.paid_at.slice(8, 10) + '.' + row.paid_at.slice(5, 7) : '';
-      var fix = row.method === 'correction';
+      var fix = row.method === 'correction' || row.method === 'minimum';
       return '<div class="money-row"><span>' + when + ' · '
-        + (fix ? 'корректировка' + (row.comment ? ': ' + escape(row.comment) : '')
+        + (row.method === 'minimum' ? 'доплата до минимума'
+           : fix ? 'корректировка' + (row.comment ? ': ' + escape(row.comment) : '')
            : row.method === 'card' ? 'на карту' : 'наличными')
         + '</span><b>' + (fix ? (row.amount < 0 ? '+' : '−') + money(Math.abs(row.amount)) : money(row.amount)) + '</b></div>';
     }).join('') : '<div class="note" style="margin:0">Выплат пока не было</div>';

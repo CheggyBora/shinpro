@@ -284,6 +284,7 @@ BLOCKS = [
     ('masters', 'sound', 'Звук «Зарплата!»', 'звук голос зарплата за смену аудио выключить', None),
     ('masters', 'salary', 'От чего считается зарплата',
      'выручка минус расходники администратор процент мастера мойщики', None),
+    ('masters', 'minimum', 'Минимум за смену', 'минимальная оплата труда почасовая часы доплата 5000 оклад гарантия', None),
     ('masters', 'roles', 'Категории сотрудников', 'категория не начислять услуги администратор один на смене', None),
     ('clients', 'groups', 'Группы клиентов', 'группа код как говорить допы', None),
     ('clients', 'discount', 'Скидка клиента', 'накопительная скидка автоскидка процент клиенту постоянный лояльность бонус сумма оплатил растёт', None),
@@ -754,6 +755,7 @@ def _masters(db):
     from services.settings_service import SettingsService as _S
     return {'tire_assign': directions.tire_assign(db), 'assign_locked': directions.wash_on(db),
             'salary_sound': _S(db).get('salary_sound', '1') != '0',
+            'shift_minimum': _S(db).get('shift_minimum', '0') == '1',
             'bases': [{'direction': d, 'title': t, 'value': directions.salary_base(db, d)}
                       for d, t in (('tire', 'Шиномонтаж'), ('wash', 'Мойка')) if d in on],
             'admin_base': directions.admin_salary_base(db),
@@ -1005,7 +1007,7 @@ def set_switch(key, name, value):
                'salary_base_wash': ('revenue', 'minus'), 'salary_base_admin': ('revenue', 'minus'),
                'shop_salary_base': ('sale', 'margin')}
     flags = {'wash_booking_enabled', 'task_digest_enabled', 'live_queue_auto_call', 'salary_sound', 'shift_ask_posts',
-             'shift_ask_wash_posts'}
+             'shift_ask_wash_posts', 'shift_minimum'}
     on = value is True or str(value).lower() in ('1', 'true')
 
     def work(db):

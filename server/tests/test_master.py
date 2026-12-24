@@ -435,9 +435,21 @@ with TestClient(app) as http:
           any(h['method'] == 'correction' and h['comment'] == 'выдали дважды' for h in history), str(history)[:300])
     earn = phone.get('/m/earnings').json()
     check('телефон: к выплате с корректировкой', earn['balance'] == 3000.5, str(earn['balance']))
+    print('\n=== Доплата до минимума из цеха ===')
+    http.post('/sync/push', headers=KEY, json={'payouts': [
+        {'local_id': 901, 'employee_local_id': 1, 'amount': -1800, 'method': 'minimum',
+         'paid_at': (now + timedelta(seconds=1)).isoformat(), 'comment': 'доплата до минимума, смена №9'}]})
+    db = SessionLocal()
+    rows = {r['employee_local_id']: r for r in DashboardService(db, shop_ids=[shop_id]).salary_balances()}
+    db.close()
+    check('дашборд: доплата отдельно, выдано и корректировка прежние, остаток вырос',
+          rows[1]['minimum'] == 1800 and rows[1]['paid'] == 1500 and rows[1]['correction'] == 300.5
+          and rows[1]['balance'] == 4800.5, str(rows[1]))
+    check('телефон: к выплате с доплатой', phone.get('/m/earnings').json()['balance'] == 4800.5)
+    earn = phone.get('/m/earnings').json()
     check('телефон: в выплатах корректировка с причиной',
-          earn['payouts'][0]['method'] == 'correction' and earn['payouts'][0]['comment'] == 'выдали дважды',
-          str(earn['payouts'][0]))
+          any(p['method'] == 'correction' and p['comment'] == 'выдали дважды' for p in earn['payouts'])
+          and any(p['method'] == 'minimum' for p in earn['payouts']), str(earn['payouts']))
 
     print('\n=== Уволили — телефон выходит сам ===')
     http.post('/sync/push', headers=KEY, json={

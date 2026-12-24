@@ -248,6 +248,21 @@ check('согласует с партнёрами', code == 200 and people()[1][
 code, res = admin('/salary-visible', {'on': True})
 check('заработок в телефоне включён', code == 200 and cards()['salary_visible'], str(res))
 
+print('\n=== Минимум за смену в карточке ===')
+check('выключатель снят — полей минимума нет', cards()['minimum_on'] is False)
+from services.settings_service import SettingsService as _Settings
+_Settings(db).set('shift_minimum', '1')
+check('включили — поля видны', cards()['minimum_on'] is True)
+code, res = admin('/1/minimum', {'amount': '5000'})
+check('минимум 5 000 — час 208,33', code == 200 and '5 000 ₽ (час — 208,33 ₽)' in res['message'] and people()[1]['min_pay'] == '5000', str(res))
+code, res = admin('/1/minimum', {'people': '2'})
+check('условие «не больше 2»', code == 200 and people()[1]['min_people'] == '2', str(res))
+code, res = admin('/1/minimum', {'amount': 'много'})
+check('не число — ошибка', code == 400 and 'числом' in res['error'], str(res))
+code, res = admin('/1/minimum', {'amount': ''})
+check('пусто — только сделка', code == 200 and people()[1]['min_pay'] == '' and 'только сделка' in res['message'], str(res))
+_Settings(db).set('shift_minimum', '0')
+
 print('\n=== Зарплата за период ===')
 today = _NOON.date().isoformat()
 code, r = call('GET', f'/api/people/1/salary?from={today}&to={today}')
@@ -329,7 +344,7 @@ check('в окне выдачи: колонка «Корректировка» +
 code, hist = call('GET', '/api/people/payouts')
 fix = hist['rows'][0]
 check('в истории: «Корректировка» со знаком и причиной', fix['method'] == 'Корректировка' and fix['amount'] == '+300,50 ₽'
-      and fix['comment'] == 'выдали дважды' and 'корректировку' in fix['question'], str(fix))
+      and fix['comment'] == 'выдали дважды' and '«Корректировка»' in fix['question'], str(fix))
 code, res = call('POST', '/api/people/statement', {'from': today, 'to': today})
 sheet = open(res['path'], encoding='utf-8-sig', errors='replace').read() if code == 200 else ''
 check('в ведомости колонка и строка с причиной', 'Корректировка' in sheet and 'выдали дважды' in sheet, sheet[:400])

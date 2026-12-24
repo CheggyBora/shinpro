@@ -218,6 +218,18 @@ class ShiftService:
         # Закрываем смену
         shift.end_time = get_moscow_time()
         shift.status = 'closed'
+
+        # Минимум за смену (владелец 25.12.2026): не добрал сделкой —
+        # доплата по часам. Одной записью с закрытием
+        from services import shift_minimum
+        minimum = shift_minimum.apply(self.db, shift, shift.end_time)
+        for employee_id, row in minimum.items():
+            if row['topup'] >= 0.01:
+                entry = employees_salary.setdefault(employee_id, {'employee': row['employee'], 'salary': 0.0,
+                                                                  'orders': []})
+                entry['minimum'] = row
+                entry['salary'] = round(entry['salary'] + row['topup'], 2)
+                total_salary += row['topup']
         shift.total_salary = round(total_salary, 2)
 
         # Вычисляем продолжительность смены

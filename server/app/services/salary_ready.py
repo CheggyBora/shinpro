@@ -12,6 +12,9 @@ from app.models import ShopShift, Visit
 
 # Корректировка остатка из цеха (models/salary_payout.py программы)
 CORRECTION = 'correction'
+# Доплата до минимума за смену (services/shift_minimum.py программы)
+MINIMUM = 'minimum'
+NOT_PAID = (CORRECTION, MINIMUM)
 
 
 def in_open_shift():

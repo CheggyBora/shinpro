@@ -1942,6 +1942,7 @@ function loadSalary() {
     if (data.totals && data.people.length) {
       html += '<div class="card"><h2>Итого</h2><div class="tiles">'
         + tile('Начислено', money(data.totals.accrued))
+        + (data.totals.minimum ? tile('Доплаты до минимума', money(data.totals.minimum)) : '')
         + (data.totals.correction
            ? tile('Корректировки', (data.totals.correction > 0 ? '+' : '') + money(data.totals.correction))
            : '')
@@ -1979,6 +1980,7 @@ function loadSalary() {
         + (!currentShop && person.shop_name
            ? escape(person.shop_name) + ' · ' : '')
         + 'начислено ' + money(person.accrued)
+        + (person.minimum ? ' · доплата до минимума ' + money(person.minimum) : '')
         + (person.correction ? ' · корректировка ' + (person.correction > 0 ? '+' : '') + money(person.correction) : '')
         + ' · выдано ' + money(person.paid)
         + (person.shift ? ' · за открытую смену ' + money(person.shift) + ', после закрытия' : '')
@@ -2002,12 +2004,13 @@ function loadSalary() {
             if (row.is_advance) marks += '<span class="tag warn">аванс</span>';
             if (row.waiting) marks += '<span class="tag warn">программа не на связи — учтёт сама</span>';
             // Корректировка: деньги не выдавали, знак — в пользу сотрудника
-            var fix = row.method === 'correction';
+            var fix = row.method === 'correction' || row.method === 'minimum';
 
             return '<div class="row"><div class="main"><b>'
               + escape(row.title) + marks + '</b><span>'
               + (row.paid_at ? timeText(row.paid_at) : '')
-              + ' · ' + (fix ? 'корректировка' + (row.comment ? ': ' + escape(row.comment) : '')
+              + ' · ' + (fix ? (row.method === 'minimum' ? 'доплата до минимума' : 'корректировка')
+                               + (row.comment && row.method === 'correction' ? ': ' + escape(row.comment) : '')
                          : row.method === 'card' ? 'на карту' : 'наличными')
               + (row.source === 'dashboard' ? ' · отметил владелец' : '')
               + '</span></div>'
@@ -2041,6 +2044,8 @@ function openPayout(person) {
     + money(person.accrued) + '</b></div>'
     + (person.shift ? '<div class="line"><span>За открытую смену (после закрытия)</span><b>'
       + money(person.shift) + '</b></div>' : '')
+    + (person.minimum ? '<div class="line"><span>Доплата до минимума</span><b>'
+      + money(person.minimum) + '</b></div>' : '')
     + (person.correction ? '<div class="line"><span>Корректировка</span><b>'
       + (person.correction > 0 ? '+' : '') + money(person.correction) + '</b></div>' : '')
     + '<div class="line"><span>Уже выдано</span><b>'

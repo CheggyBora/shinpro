@@ -23,6 +23,7 @@ TESTS = [
     ('Имена сотрудников и разбор начислений', 'test_employee_names.py'),
     ('Категории мастеров: кому с каких услуг', 'test_master_roles.py'),
     ('Выдача зарплаты и ведомость', 'test_payout.py'),
+    ('Минимум за смену: доплата по часам', 'test_shift_minimum.py'),
     ('Планирование времени и посты', 'test_planning.py'),
     ('Скидка на отдельную услугу', 'test_item_discount.py'),
     ('Накопительная скидка клиента', 'test_client_discount.py'),

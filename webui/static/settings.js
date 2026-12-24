@@ -702,6 +702,12 @@ function drawPerson() {
     seg(places.map((x) => [x.key, x.title]), p.place, (v) => savePerson(`${p.id}/role`, {role_id: p.role_id, place: v}), 'Где работает'));
   for (const r of p.rates) form.append(h('label', {}, p.rates.length > 1 ? `Ставка, % · ${r.title}` : 'Ставка, %'),
     live(`Ставка: ${r.title}`, r.value, 'rate', (v) => ({direction: r.key, percent: v}), {inputmode: 'decimal', maxlength: 6}));
+  if (d.minimum_on) form.append(
+    h('label', {}, 'Минимум за смену, ₽'), live('Минимум за смену', p.min_pay, 'minimum', (v) => ({amount: v}),
+      {inputmode: 'decimal', maxlength: 8, placeholder: 'нет'}),
+    h('label', {}, 'Если на участке не больше, чел.'), live('Если на участке не больше', p.min_people, 'minimum', (v) => ({people: v}),
+      {inputmode: 'numeric', maxlength: 2, placeholder: 'любое'}),
+    h('span'), hint('За 24 часа; час — 1/24 суммы. Не добрал сделкой — при закрытии смены доплата по часам. Пусто — только сделка.'));
   const phone = [h('div', {class: 'st-col-t st-gap'}, 'Телефон сотрудника')];
   if (d.phone_lock) phone.push(lockLine('Наряды и календарь с телефона', d.phone_lock));
   const pin = h('input', {class: 'field st-num', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', 'aria-label': 'ПИН для телефона', placeholder: '4 цифры'});
@@ -823,6 +829,11 @@ function pageMasters() {
     check('Администратору — его процент и с остальных работ у партнёров (сварка, заказ шин)', m.admin_partner, (v) => sw('admin_partner', v)),
     hint('Мастерам с покраски и с работ у партнёров не начисляется. Нужно кому-то заплатить с одной работы — «Зарплата с этой работы» в её карточке.'),
     hint(m.admin_hint)));
+  out.push(card('minimum', 'Минимум за смену',
+    check('Минимум за смену: не добрал сделкой — доплата по часам', m.shift_minimum, (v) => sw('shift_minimum', v)),
+    hint('Сумма минимума — за 24 часа, у каждого своя: «Настройки» → «Сотрудники». Час — 1/24 этой суммы: при 5 000 ₽ это 208,33 ₽. '
+      + 'При закрытии смены: отработанные часы × цена часа против сделки с нарядов. Сделка больше — платится сделка, меньше — доплата разницы. '
+      + 'Часы — по «Кто на смене» внутри смены. Можно поставить условие «если на участке не больше … человек». Выключено — только сделка.')));
   out.push(card('roles', 'Категории сотрудников',
     hint('Отмеченные услуги этой категории не начисляются. Их доля делится только между теми в наряде, кому начисляется: правку делал мастер — мастер и получает за неё полный процент. Категорию сотруднику ставят в «Настройки» → «Сотрудники».'),
     hint('Правки сохраняются сразу и действуют на следующие оплаты. Уже начисленное не пересчитывается.'),

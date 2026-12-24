@@ -10,11 +10,16 @@ METHOD_CARD = 'card'
 # лежит как −500, «удержать 500» — как +500. Так остаток везде (цех,
 # сервер, дашборд, телефон) считается одной суммой без новых таблиц
 METHOD_CORRECTION = 'correction'
+# Доплата до минимума за смену (services/shift_minimum.py) — тот же знак
+METHOD_MINIMUM = 'minimum'
+# Не выдача: денег из кассы нет, но в остаток входят
+NOT_PAID = (METHOD_CORRECTION, METHOD_MINIMUM)
 
 METHOD_TITLES = {
     METHOD_CASH: 'Наличные',
     METHOD_CARD: 'На карту',
     METHOD_CORRECTION: 'Корректировка',
+    METHOD_MINIMUM: 'Доплата до минимума',
 }
 
 
@@ -56,6 +61,9 @@ class SalaryPayout(Base):
     # SQLite отдавал его следующей выдаче, и отмена той находила ордер
     # прежней; а сервер про отмену не узнавал вовсе (ревью 26.10.2026)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
+
+    # За какую смену доплата до минимума (у выдач пусто)
+    shift_id = Column(Integer, nullable=True, index=True)
 
     def __repr__(self):
         return (f"<SalaryPayout #{self.id} сотрудник {self.employee_id} "

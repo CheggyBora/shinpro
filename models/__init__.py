@@ -9,7 +9,8 @@ from .work_order import WorkOrder
 from .work_order_item import WorkOrderItem
 from .salary_transaction import SalaryTransaction
 from .work_order import PAY_CASH, PAY_CARD, PAY_MIXED, PAY_DEPOSIT, payment_title
-from .salary_payout import SalaryPayout, METHOD_CASH, METHOD_CARD, METHOD_CORRECTION, METHOD_TITLES
+from .salary_payout import (SalaryPayout, METHOD_CASH, METHOD_CARD, METHOD_CORRECTION, METHOD_MINIMUM,
+                            NOT_PAID, METHOD_TITLES)
 from .settings import Settings
 from .tire_storage import TireStorage
 from .shift import Shift
@@ -42,6 +43,8 @@ __all__ = [
     'METHOD_CASH',
     'METHOD_CARD',
     'METHOD_CORRECTION',
+    'METHOD_MINIMUM',
+    'NOT_PAID',
     'METHOD_TITLES',
     'Settings',
     'TireStorage',

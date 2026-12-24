@@ -79,16 +79,22 @@ class PayoutService:
         """Сумма корректировок: плюс — в пользу сотрудника, минус — удержали."""
         return round(-self._payouts(employee_id, since, until, corrections=True), 2) + 0.0
 
+    def minimum(self, employee_id, since=None, until=None):
+        """Доплаты до минимума за смену — в пользу сотрудника."""
+        return round(-self._payouts(employee_id, since, until, corrections='minimum'), 2) + 0.0
+
     def _payouts(self, employee_id, since, until, corrections):
-        from models import SalaryPayout, METHOD_CORRECTION
+        from models import SalaryPayout, METHOD_CORRECTION, METHOD_MINIMUM, NOT_PAID
 
         query = self.db.query(func.sum(SalaryPayout.amount)).filter(
             SalaryPayout.employee_id == employee_id,
             SalaryPayout.cancelled_at.is_(None))
-        if corrections:
+        if corrections == 'minimum':
+            query = query.filter(SalaryPayout.method == METHOD_MINIMUM)
+        elif corrections:
             query = query.filter(SalaryPayout.method == METHOD_CORRECTION)
         else:
-            query = query.filter(SalaryPayout.method != METHOD_CORRECTION)
+            query = query.filter(SalaryPayout.method.notin_(NOT_PAID))
 
         if since is not None:
             query = query.filter(SalaryPayout.paid_at >= since)
@@ -105,18 +111,20 @@ class PayoutService:
         Отрицательный остаток — долг сотрудника: ему выдали вперёд.
         """
         return round(self.accrued(employee_id, closed_only=True) + self.correction(employee_id)
-                     - self.paid(employee_id), 2)
+                     + self.minimum(employee_id) - self.paid(employee_id), 2)
 
     def summary(self, employee_id):
         accrued = self.accrued(employee_id, closed_only=True)
         paid = self.paid(employee_id)
         correction = self.correction(employee_id)
+        minimum = self.minimum(employee_id)
         return {
             'employee_id': employee_id,
             'accrued': accrued,
             'paid': paid,
             'correction': correction,
-            'balance': round(accrued + correction - paid, 2),
+            'minimum': minimum,
+            'balance': round(accrued + correction + minimum - paid, 2),
             # Начислено в открытой смене: видно, но к выдаче ещё нет
             'shift': self.accrued(employee_id, open_only=True),
         }
@@ -295,13 +303,15 @@ class PayoutService:
         from models import METHOD_CASH, METHOD_CORRECTION
         from services.cash_service import CashService
         cash = CashService(self.db)
-        if payout.method == METHOD_CORRECTION:
+        from models import NOT_PAID
+        if payout.method in NOT_PAID:
             amount, employee_id = payout.amount, payout.employee_id
             payout.cancelled_at = get_moscow_time()
             self.db.commit()
             AuditService(self.db).log(
                 AuditService.SALARY_PAYOUT_CANCEL,
-                f"Отменена корректировка №{payout_id}: {-amount:+.2f} руб.",
+                f"Отменена {'корректировка' if payout.method == METHOD_CORRECTION else 'доплата до минимума'} "
+                f"№{payout_id}: {-amount:+.2f} руб.",
                 entity_type='salary_payout', entity_id=payout_id, employee_id=employee_id)
             return True
         # Отмена наличной выдачи возвращает деньги в кассу — в открытую смену
@@ -350,7 +360,7 @@ class PayoutService:
         """
         from datetime import timedelta
 
-        from models import Employee, METHOD_CASH, METHOD_CARD, METHOD_CORRECTION, WorkOrder
+        from models import Employee, METHOD_CASH, METHOD_CARD, METHOD_CORRECTION, METHOD_MINIMUM, NOT_PAID, WorkOrder
         from services import workday
 
         # Дни — это смены (решение владельца 27.10.2026): начислено — по
@@ -369,12 +379,14 @@ class PayoutService:
             found = [item for item in self.history(employee.id, since - timedelta(days=3),
                                                    until + timedelta(days=4))
                      if first <= workday.moment_day(self.db, item.paid_at, windows) <= last]
-            payouts = [item for item in found if item.method != METHOD_CORRECTION]
+            payouts = [item for item in found if item.method not in NOT_PAID]
             corrections = [item for item in found if item.method == METHOD_CORRECTION]
+            minimums = [item for item in found if item.method == METHOD_MINIMUM]
             paid = round(sum(item.amount for item in payouts), 2)
             correction = round(-sum(item.amount for item in corrections), 2) + 0.0
+            minimum = round(-sum(item.amount for item in minimums), 2) + 0.0
 
-            if not accrued and not paid and not corrections:
+            if not accrued and not paid and not corrections and not minimums:
                 continue
 
             rows.append({
@@ -384,6 +396,7 @@ class PayoutService:
                 'paid': paid,
                 'correction': correction,
                 'corrections': corrections,
+                'minimum': minimum,
                 'cash': round(sum(item.amount for item in payouts
                                   if item.method == METHOD_CASH), 2),
                 'card': round(sum(item.amount for item in payouts
