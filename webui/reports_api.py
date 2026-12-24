@@ -199,6 +199,10 @@ def _control_rows(report):
     for r in report['cash']:
         rows.append({'what': 'Недостача' if r['diff'] < 0 else 'Излишек', 'tone': 'late' if r['diff'] < 0 else 'wait',
                      'where': f"смена №{r['shift_id']}", 'amount': _money(r['diff']), 'detail': r['reason']})
+    for r in report.get('salary', []):
+        rows.append({'what': 'Корректировка зарплаты', 'tone': 'wait', 'where': r['employee'],
+                     'amount': _money(r['amount']), 'minus': r['amount'] < 0,
+                     'detail': f"{r['at']:%d.%m %H:%M} · {r['reason']}" if r['at'] else r['reason']})
     return rows
 
 

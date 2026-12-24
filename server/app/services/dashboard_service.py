@@ -680,24 +680,35 @@ class DashboardService:
         остаток уже входят — иначе владелец, отметив перевод, увидит
         прежний долг и переведёт второй раз.
         """
-        accrued = dict(((shop_id, local_id), total) for shop_id, local_id, total
-                       in self._only_mine(self.db.query(
-                           Visit.shop_id,
-                           SalaryAccrual.employee_local_id,
-                           func.sum(SalaryAccrual.amount),
-                       ).join(Visit, SalaryAccrual.visit_id == Visit.id).filter(
-                           Visit.is_deleted.is_(False),
-                       )).group_by(Visit.shop_id,
-                                   SalaryAccrual.employee_local_id).all())
+        # К выдаче — только закрытые смены (владелец 25.12.2026); открытая — отдельно
+        from app.services.salary_ready import CORRECTION, in_open_shift, ready
 
-        paid = dict(((shop_id, local_id), total) for shop_id, local_id, total
-                    in self._only_mine(self.db.query(
-                        SalaryPayout.shop_id,
-                        SalaryPayout.employee_local_id,
-                        func.sum(SalaryPayout.amount),
-                    ), SalaryPayout).group_by(
-                        SalaryPayout.shop_id,
-                        SalaryPayout.employee_local_id).all())
+        def by_person(condition):
+            return dict(((shop_id, local_id), total) for shop_id, local_id, total
+                        in self._only_mine(self.db.query(
+                            Visit.shop_id,
+                            SalaryAccrual.employee_local_id,
+                            func.sum(SalaryAccrual.amount),
+                        ).join(Visit, SalaryAccrual.visit_id == Visit.id).filter(
+                            Visit.is_deleted.is_(False), condition,
+                        )).group_by(Visit.shop_id,
+                                    SalaryAccrual.employee_local_id).all())
+        accrued = by_person(ready())
+        in_shift = by_person(in_open_shift())
+
+        # Корректировка из цеха лежит как выдача со знаком выдачи (+500
+        # сотруднику = −500): в остаток входит, в «выдано» — нет (25.12.2026)
+        def payouts(condition):
+            return dict(((shop_id, local_id), total) for shop_id, local_id, total
+                        in self._only_mine(self.db.query(
+                            SalaryPayout.shop_id,
+                            SalaryPayout.employee_local_id,
+                            func.sum(SalaryPayout.amount),
+                        ).filter(condition), SalaryPayout).group_by(
+                            SalaryPayout.shop_id,
+                            SalaryPayout.employee_local_id).all())
+        paid = payouts(SalaryPayout.method != CORRECTION)
+        fixes = payouts(SalaryPayout.method == CORRECTION)
 
         waiting = dict(((shop_id, local_id), total) for shop_id, local_id, total
                        in self._only_mine(self.db.query(
@@ -722,6 +733,7 @@ class DashboardService:
             key = (person.shop_id, person.local_id)
             earned = round(float(accrued.get(key, 0) or 0), 2)
             given = round(float(paid.get(key, 0) or 0), 2)
+            fixed = round(-float(fixes.get(key, 0) or 0), 2) + 0.0
 
             rows.append({
                 'shop_id': person.shop_id,
@@ -730,7 +742,10 @@ class DashboardService:
                 'title': person.title,
                 'accrued': earned,
                 'paid': given,
-                'balance': round(earned - given, 2),
+                'correction': fixed,
+                'balance': round(earned + fixed - given, 2),
+                # Начислено в открытой смене: к выдаче после её закрытия
+                'shift': round(float(in_shift.get(key, 0) or 0), 2),
                 # Отмечено владельцем, но цех ещё не забрал
                 'waiting': round(float(waiting.get(key, 0) or 0), 2),
             })

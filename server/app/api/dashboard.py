@@ -435,7 +435,9 @@ def salary(shop: Optional[str] = None,
         'totals': {
             'accrued': round(sum(row['accrued'] for row in people), 2),
             'paid': round(sum(row['paid'] for row in people), 2),
+            'correction': round(sum(row['correction'] for row in people), 2),
             'balance': round(sum(row['balance'] for row in people), 2),
+            'shift': round(sum(row['shift'] for row in people), 2),
             'waiting': round(sum(row['waiting'] for row in people), 2),
         },
     }

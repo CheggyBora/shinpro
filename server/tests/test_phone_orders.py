@@ -163,6 +163,22 @@ with TestClient(app) as http:
           and http.get('/sync/desk?wait=10&payouts=1&commands=0', headers=KEY).json() == {'commands': [], 'payouts': True})
     check('старая программа о ней не спрашивает', http.get('/sync/desk?wait=0', headers=KEY).json() == {'commands': []})
     pay = http.get('/sync/payouts', headers=KEY).json()[0]
+    # Корректировка ждёт только программу, которая их понимает (25.12.2026)
+    db = SessionLocal()
+    fix = SalaryPayout(shop_id=db.query(Shop).first().id, employee_local_id=pay['employee_local_id'], amount=-100, method='correction',
+                       comment='проверка', source='dashboard', sync_state=PENDING)
+    db.add(fix)
+    db.commit()
+    fix_id = fix.id
+    db.close()
+    old = [p['server_id'] for p in http.get('/sync/payouts', headers=KEY).json()]
+    new = [p['server_id'] for p in http.get('/sync/payouts?corrections=1', headers=KEY).json()]
+    check('старой программе корректировку не отдаём', fix_id not in old, str(old))
+    check('новой — отдаём', fix_id in new, str(new))
+    db = SessionLocal()
+    db.query(SalaryPayout).filter(SalaryPayout.id == fix_id).delete()
+    db.commit()
+    db.close()
     http.post('/sync/payouts/ack', headers=KEY, json={'payouts': [{'server_id': pay['server_id'], 'local_id': 1, 'accepted': True}]})
     check('забрали — больше не будит', http.get('/sync/desk?wait=0&payouts=1', headers=KEY).json() == {'commands': []})
     db.close()

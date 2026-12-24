@@ -396,6 +396,49 @@ with TestClient(app) as http:
           len(earn['week']) == 7 and earn['week'][-1]['amount'] == 1200)
     check('выплаты видны', earn['payouts'][0]['amount'] == 1500)
 
+    print('\n=== К выплате — только закрытые смены (25.12.2026) ===')
+    from app.models import ShopShift
+    from app.services.dashboard_service import DashboardService
+    db = SessionLocal()
+    db.add(ShopShift(local_id=9, shop_id=shop_id, started_at=now, status='open'))
+    in_shift = Visit(local_id=600, shop_id=shop_id, license_plate='В456ВВ77', visited_at=now,
+                     total_amount=2500, shift_local_id=9)
+    db.add(in_shift)
+    db.flush()
+    db.add(SalaryAccrual(visit_id=in_shift.id, employee_local_id=1, amount=1000, accrued_at=now))
+    db.commit()
+    earn = phone.get('/m/earnings').json()
+    check('открытая смена в «сегодня» видна', earn['today'] == 2200, str(earn['today']))
+    check('а к выплате её ещё нет', earn['balance'] == 1700, str(earn['balance']))
+    rows = {r['employee_local_id']: r for r in DashboardService(db, shop_ids=[shop_id]).salary_balances()}
+    check('дашборд: к выдаче без открытой смены', rows[1]['balance'] == 1700, str(rows[1]))
+    check('дашборд: открытая смена отдельно', rows[1]['shift'] == 1000, str(rows[1]))
+    db.query(ShopShift).filter(ShopShift.shop_id == shop_id, ShopShift.local_id == 9).update({'status': 'closed'})
+    db.commit()
+    rows = {r['employee_local_id']: r for r in DashboardService(db, shop_ids=[shop_id]).salary_balances()}
+    check('смену закрыли — в дашборде к выдаче', rows[1]['balance'] == 2700 and rows[1]['shift'] == 0, str(rows[1]))
+    db.close()
+    check('и на телефоне к выплате', phone.get('/m/earnings').json()['balance'] == 2700)
+
+    print('\n=== Корректировка из цеха (25.12.2026) ===')
+    pushed = http.post('/sync/push', headers=KEY, json={'payouts': [
+        {'local_id': 900, 'employee_local_id': 1, 'amount': -300.5, 'method': 'correction',
+         'paid_at': now.isoformat(), 'comment': 'выдали дважды'}]})
+    check('цех прислал корректировку', pushed.status_code == 200, pushed.text[:200])
+    db = SessionLocal()
+    rows = {r['employee_local_id']: r for r in DashboardService(db, shop_ids=[shop_id]).salary_balances()}
+    history = DashboardService(db, shop_ids=[shop_id]).payout_history()
+    db.close()
+    check('дашборд: корректировка отдельно, выдано прежнее, остаток вырос',
+          rows[1]['correction'] == 300.5 and rows[1]['paid'] == 1500 and rows[1]['balance'] == 3000.5, str(rows[1]))
+    check('дашборд: в выплатах с причиной',
+          any(h['method'] == 'correction' and h['comment'] == 'выдали дважды' for h in history), str(history)[:300])
+    earn = phone.get('/m/earnings').json()
+    check('телефон: к выплате с корректировкой', earn['balance'] == 3000.5, str(earn['balance']))
+    check('телефон: в выплатах корректировка с причиной',
+          earn['payouts'][0]['method'] == 'correction' and earn['payouts'][0]['comment'] == 'выдали дважды',
+          str(earn['payouts'][0]))
+
     print('\n=== Уволили — телефон выходит сам ===')
     http.post('/sync/push', headers=KEY, json={
         'employees': [{'local_id': 1, 'name': 'Сергей', 'is_active': False}]})

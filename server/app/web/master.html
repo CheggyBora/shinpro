@@ -522,7 +522,7 @@ input[type="tel"]:focus { outline: none; border-color: var(--brand); }
 <section id="screenEarn" hidden>
   <div class="tiles">
     <div class="card"><span>Сегодня</span><b id="eToday"></b><span id="eTodayN"></span></div>
-    <div class="card"><span>К выплате</span><b id="eBalance" class="ok"></b><span>всего</span></div>
+    <div class="card"><span>К выплате</span><b id="eBalance" class="ok"></b><span>за закрытые смены</span></div>
   </div>
   <h2 class="section">Сегодня по нарядам</h2>
   <div class="card" id="eOrders"></div>
@@ -1470,8 +1470,11 @@ function loadEarn() {
     }).join('');
     $('ePayouts').innerHTML = data.payouts.length ? data.payouts.map(function (row) {
       var when = row.paid_at ? row.paid_at.slice(8, 10) + '.' + row.paid_at.slice(5, 7) : '';
-      return '<div class="money-row"><span>' + when + ' · ' + (row.method === 'card' ? 'на карту' : 'наличными')
-        + '</span><b>' + money(row.amount) + '</b></div>';
+      var fix = row.method === 'correction';
+      return '<div class="money-row"><span>' + when + ' · '
+        + (fix ? 'корректировка' + (row.comment ? ': ' + escape(row.comment) : '')
+           : row.method === 'card' ? 'на карту' : 'наличными')
+        + '</span><b>' + (fix ? (row.amount < 0 ? '+' : '−') + money(Math.abs(row.amount)) : money(row.amount)) + '</b></div>';
     }).join('') : '<div class="note" style="margin:0">Выплат пока не было</div>';
     show('screenEarn');
   }).catch(function (e) {

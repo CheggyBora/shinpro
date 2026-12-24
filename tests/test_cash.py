@@ -104,17 +104,17 @@ except CashError:
 print()
 print('=== Выдача зарплаты ===')
 payouts = PayoutService(db)
-payout = payouts.pay(1, 400, 'cash', pin=PIN)
+payout = payouts.pay(1, 400, 'cash', pin=PIN, allow_advance=True)  # смена открыта — это аванс
 row = db.query(CashOrder).filter(CashOrder.payout_id == payout.id).first()
 check('наличными — расходный «Зарплата»', row is not None and row.kind == KIND_OUT
       and row.category == 'Зарплата' and cash.expected(shift) == 9600)
-card = payouts.pay(2, 400, 'card', pin=PIN)
+card = payouts.pay(2, 400, 'card', pin=PIN, allow_advance=True)
 row = db.query(CashOrder).filter(CashOrder.payout_id == card.id).first()
 check('на карту — ордер есть, касса та же', row.method == METHOD_NONCASH and cash.expected(shift) == 9600)
 payouts.cancel(payout.id, PIN)
 check('отменили выдачу — ордер отменён обратным', cash.expected(shift) == 10000)
 cash.set_categories(KIND_OUT, ['Вода', 'Прочее'])
-payouts.pay(1, 100, 'cash', pin=PIN)
+payouts.pay(1, 100, 'cash', pin=PIN, allow_advance=True)
 check('статью «Зарплата» убрали — выдача всё равно под ней',
       db.query(CashOrder).filter(CashOrder.category == 'Зарплата').count() == 4)
 

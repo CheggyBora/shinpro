@@ -1536,11 +1536,16 @@ class AckPayoutsIn(BaseModel):
 
 @router.get('/payouts', response_model=List[PayoutOut],
             summary='Выплаты, которые цех ещё не забрал')
-def pending_payouts(db: Session = Depends(get_db),
+def pending_payouts(corrections: int = 0, db: Session = Depends(get_db),
                     shop: Shop = Mine):
-    rows = db.query(SalaryPayout).filter(
+    query = db.query(SalaryPayout).filter(
         SalaryPayout.shop_id == shop.id,
-        SalaryPayout.sync_state == PENDING).order_by(SalaryPayout.id).all()
+        SalaryPayout.sync_state == PENDING)
+    # Корректировку старая программа приняла бы за выдачу с минусом и
+    # отклонила навсегда — отдаём только той, что их понимает (25.12.2026)
+    if not corrections:
+        query = query.filter(SalaryPayout.method != 'correction')
+    rows = query.order_by(SalaryPayout.id).all()
 
     return [PayoutOut(
         server_id=row.id,

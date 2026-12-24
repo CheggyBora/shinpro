@@ -6,6 +6,9 @@
 время работы, а не за месяц: иначе прошлый невыданный хвост потеряется
 при смене периода.
 
+К выдаче — только закрытые смены (владелец 25.12.2026): начисленное в
+открытой смене видно отдельно и выдаётся после закрытия.
+
 Выдать сверх остатка можно, но только осознанно: молча выданный аванс
 через месяц превращается в вопрос «почему у него минус».
 """
@@ -60,6 +63,22 @@ second = pay_order('В222ВВ77', '1')
 
 check('начислено 800', payouts.accrued(1) == 800.0, str(payouts.accrued(1)))
 check('выдано ноль', payouts.paid(1) == 0.0)
+
+print('\n=== Пока смена открыта, к выдаче ноль, начисленное видно отдельно ===')
+check('к выдаче 0 в открытой смене', payouts.balance(1) == 0.0, str(payouts.balance(1)))
+check('за открытую смену 800', payouts.summary(1)['shift'] == 800.0, str(payouts.summary(1)))
+try:
+    payouts.pay(1, 800, METHOD_CASH, pin=PIN)
+    check('выдать открытую смену без «да» нельзя', False)
+except PayoutError as e:
+    check('выдать открытую смену без «да» нельзя', 'аванс' in str(e), str(e))
+    check('в отказе сказано про открытую смену', 'открытую смену начислено 800' in str(e), str(e))
+
+shifts = ShiftService(db)
+shifts.close_shift(shifts.get_current_shift().id)
+shifts.open_shift()
+check('смену закрыли — 800 к выдаче', payouts.balance(1) == 800.0, str(payouts.balance(1)))
+check('в новой смене пока ничего', payouts.summary(1)['shift'] == 0.0, str(payouts.summary(1)))
 check('остаток 800', payouts.balance(1) == 800.0, str(payouts.balance(1)))
 
 print('\n=== Без верного PIN не выдаётся ===')
@@ -124,6 +143,7 @@ check('выдача помечена авансом', from_dashboard.is_advance 
 
 print('\n=== Удалённый наряд не приносит начислений ===')
 third = pay_order('С333СС77', '2')
+check('наряд в открытой смене не меняет остаток Петра', payouts.balance(2) == -300.0, str(payouts.balance(2)))
 before = payouts.accrued(2)
 third.is_deleted = True
 db.commit()
@@ -174,6 +194,65 @@ check('в строке лежат сами выдачи', len(statement[1]['payo
 
 old = payouts.statement(today - timedelta(days=30), today - timedelta(days=10))
 check('за прошлый период ведомость пустая', old == [], str(old))
+
+print('\n=== Корректировка: меняет остаток, касса не трогается ===')
+from models import CashOrder, METHOD_CORRECTION
+from services import control_service
+orders_before = db.query(CashOrder).count()
+for bad, why in ((('0', 'ошибка'), 'нулём'), (('100', '  '), 'причину'), (('сто', 'ошибка'), 'числом')):
+    try:
+        payouts.correct(1, bad[0], bad[1], pin=PIN)
+        check(f'корректировка «{bad[0]}» не принимается', False)
+    except PayoutError as e:
+        check(f'корректировка «{bad[0]}»/«{bad[1]}» — «{why}»', why in str(e), str(e))
+try:
+    payouts.correct(1, 100, 'ошибка', pin='9999')
+    check('без PIN корректировки нет', False)
+except PayoutError as e:
+    check('без PIN корректировки нет', 'PIN' in str(e), str(e))
+
+plus = payouts.correct(1, 250.5, 'двойной расчёт смены', pin=PIN)
+check('плюс 250,50 — остаток вырос', payouts.balance(1) == 550.5, str(payouts.balance(1)))
+check('выдано не изменилось', payouts.paid(1) == 500.0, str(payouts.paid(1)))
+check('в сводке видна корректировка +250,50', payouts.summary(1)['correction'] == 250.5, str(payouts.summary(1)))
+minus = payouts.correct(1, -50, 'штраф за опоздание', pin=PIN)
+check('минус 50 — удержали', payouts.balance(1) == 500.5 and payouts.summary(1)['correction'] == 200.5,
+      str(payouts.summary(1)))
+check('кассовых ордеров корректировка не создаёт', db.query(CashOrder).count() == orders_before)
+check('хранится как выдача со знаком выдачи', plus.method == METHOD_CORRECTION and plus.amount == -250.5
+      and plus.comment == 'двойной расчёт смены')
+check('в журнале действий', db.query(AuditLog).filter(AuditLog.action == 'salary.correction').count() == 2)
+
+statement = {row['employee_id']: row for row in payouts.statement(today - timedelta(days=1), today + timedelta(days=1))}
+check('в ведомости корректировка отдельно', statement[1]['correction'] == 200.5 and statement[1]['paid'] == 500.0
+      and len(statement[1]['corrections']) == 2, str(statement[1]))
+report = control_service.control(db, today - timedelta(days=1), today + timedelta(days=1))
+check('в «Контроле» обе корректировки с причиной',
+      [(r['amount'], r['reason']) for r in report['salary']] == [(250.5, 'двойной расчёт смены'), (-50.0, 'штраф за опоздание')],
+      str(report['salary']))
+text = '\n'.join(control_service.lines(report))
+check('и в сводке смены строкой', 'корректировка зарплаты: Игорь (№1) +250.50 ₽ — двойной расчёт смены' in text, text)
+
+payouts.cancel(minus.id, pin=PIN)
+check('отменили удержание — остаток прежний', payouts.balance(1) == 550.5, str(payouts.balance(1)))
+print('\n=== Корректировка от владельца с сервера ===')
+from services.sync_service import SyncService
+before = payouts.balance(1)
+item = {'server_id': 501, 'employee_local_id': 1, 'amount': before, 'method': 'correction',  # знак выдачи: убрать остаток 550,50
+        'comment': 'обнулить остаток'}
+acks = SyncService(db).apply_payouts([item])
+check('принята без PIN', acks['payouts'][0]['accepted'], str(acks))
+check('остаток обнулился', payouts.balance(1) == 0.0, str(payouts.balance(1)))
+again = SyncService(db).apply_payouts([item])
+check('пришла второй раз — не задвоилась', again['payouts'][0]['accepted'] and payouts.balance(1) == 0.0
+      and db.query(SalaryPayout).filter(SalaryPayout.server_id == 501).count() == 1, str(payouts.balance(1)))
+fix = db.query(SalaryPayout).filter(SalaryPayout.server_id == 501).first()
+check('помечена «из дашборда», с причиной', fix.source == 'dashboard' and fix.method == 'correction'
+      and fix.comment == 'обнулить остаток')
+payouts.cancel(fix.id, pin=PIN)
+
+check('отменённой в «Контроле» нет',
+      len(control_service.control(db, today - timedelta(days=1), today + timedelta(days=1))['salary']) == 1)
 
 db.close()
 finish()

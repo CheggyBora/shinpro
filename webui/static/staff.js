@@ -289,12 +289,14 @@ async function payout() {
     st.payoutPick = r.id;
     for (const tr of body.children) tr.setAttribute('aria-selected', String(Number(tr.dataset.id) === r.id));
     if (fill) amount.value = r.left;
-    hint.textContent = `${r.title}: к выдаче ${r.balance}`;
+    hint.textContent = `${r.title}: к выдаче ${r.balance}` + (r.shift ? ` · за открытую смену ${r.shift} — выдаётся после её закрытия` : '');
   };
   const body = h('tbody', {}, d.rows.map((r) => h('tr', {'data-id': r.id, 'aria-selected': String(r.id === st.payoutPick),
     onclick: () => { choose(r, true); amount.focus(); }},
-  h('td', {class: 'st-wrap'}, r.title), h('td', {class: 'num'}, r.accrued), h('td', {class: 'num'}, r.paid),
-  h('td', {class: 'num st-strong' + (r.negative ? ' tone-late' : '')}, r.balance))));
+  h('td', {class: 'st-wrap'}, r.title), h('td', {class: 'num'}, r.accrued), h('td', {class: 'num'}, r.correction || '—'),
+  h('td', {class: 'num'}, r.paid),
+  h('td', {class: 'num st-strong' + (r.negative ? ' tone-late' : '')}, r.balance),
+  h('td', {class: 'num muted'}, r.shift || '—'))));
   const give = h('button', {type: 'submit', class: 'btn accent lg'}, 'Выдать');
   const send = async (advance) => api('POST', '/api/people/payout', {employee_id: st.payoutPick, amount: amount.value, method,
     pin: admin.value, comment: comment.value, advance});
@@ -312,19 +314,53 @@ async function payout() {
     payout();
   })},
   h('div', {class: 'st-scroll st-pay-list'}, h('table', {class: 'table st-table'},
-    h('thead', {}, h('tr', {}, h('th', {}, 'Сотрудник'), h('th', {class: 'num'}, 'Начислено'), h('th', {class: 'num'}, 'Выдано'),
-      h('th', {class: 'num'}, 'К выдаче'))), body)),
+    h('thead', {}, h('tr', {}, h('th', {}, 'Сотрудник'), h('th', {class: 'num'}, 'Начислено'),
+      h('th', {class: 'num', title: 'Добавили сотруднику (+) или удержали (−) кнопкой «Корректировка»'}, 'Корректировка'),
+      h('th', {class: 'num'}, 'Выдано'),
+      h('th', {class: 'num'}, 'К выдаче'), h('th', {class: 'num', title: 'Начислено в смене, которая ещё не закрыта: выдаётся после закрытия'}, 'Открытая смена'))), body)),
+  h('p', {class: 'muted st-small'}, 'К выдаче — закрытые смены. Что начислено в открытой смене, выдаётся после её закрытия.'),
   hint,
   h('div', {class: 'st-pay-form'},
     h('label', {}, 'Сумма, ₽'), amount, h('label', {}, 'Чем'), way,
     h('label', {}, 'Админский PIN'), admin, h('label', {}, 'Комментарий'), comment),
   h('div', {class: 'st-pay-acts'}, give,
     h('button', {type: 'button', class: 'btn lg', onclick: () => history()}, 'История выплат'),
+    h('button', {type: 'button', class: 'btn lg', onclick: () => correction(d)}, 'Корректировка'),
     h('button', {type: 'button', class: 'btn lg st-push', onclick: closeModal}, 'Закрыть')));
   win('Выдача зарплаты', form, 'wide');
   const current = d.rows.find((r) => r.id === st.payoutPick);
   if (current) choose(current, true);
   if (document.activeElement) document.activeElement.blur();
+}
+
+// «Корректировка»: добавить сотруднику или удержать — без денег из кассы, с причиной, под ПИНом
+function correction(d) {
+  const row = d.rows.find((r) => r.id === st.payoutPick);
+  if (!row) { toast('Выберите сотрудника в списке', true); return; }
+  let sign = 'plus';
+  const way = h('div', {class: 'seg', role: 'group', 'aria-label': 'Что сделать'});
+  const drawWay = () => way.replaceChildren(...[['plus', 'Добавить'], ['minus', 'Удержать']].map(([k, t]) => h('button', {type: 'button',
+    'aria-pressed': String(k === sign), onclick: () => { sign = k; drawWay(); }}, t)));
+  drawWay();
+  const amount = h('input', {class: 'field st-amount', inputmode: 'decimal', 'aria-label': 'Сумма, ₽'});
+  const reason = h('input', {class: 'field', maxlength: 200, 'aria-label': 'Причина', placeholder: 'например: двойной расчёт смены 20.12'});
+  const admin = pinField();
+  const save = h('button', {type: 'submit', class: 'btn accent lg'}, 'Провести');
+  win('Корректировка зарплаты', h('form', {class: 'form', autocomplete: 'off', onsubmit: submitter(save, async () => {
+    const res = await act(() => api('POST', '/api/people/correction', {employee_id: row.id, sign, amount: amount.value,
+      reason: reason.value, pin: admin.value}));
+    if (!res) return;
+    toast(res.message);
+    payout();
+  })},
+  h('p', {class: 'full st-info'}, `${row.title}: к выдаче ${row.balance}. Деньги из кассы не выдаются — меняется только остаток. `
+    + 'Корректировка видна в истории выплат, ведомости, «Контроле» и сводке смены.'),
+  h('label', {}, 'Что сделать'), way,
+  h('label', {}, 'Сумма, ₽'), amount,
+  h('label', {}, 'Причина'), reason,
+  h('label', {}, 'Админский PIN'), admin,
+  h('div', {class: 'full'}, acts('Назад', save))), 'mid', payout);
+  amount.focus();
 }
 
 async function history() {
@@ -334,13 +370,14 @@ async function history() {
   const body = h('tbody', {}, d.rows.map((r) => h('tr', {'data-id': r.id, 'aria-selected': String(r.id === st.historyPick),
     onclick: () => { st.historyPick = r.id; for (const tr of body.children) tr.setAttribute('aria-selected', String(Number(tr.dataset.id) === r.id)); },
     ondblclick: () => { st.historyPick = r.id; cancelPayout(d); }},
-  h('td', {}, r.when), h('td', {class: 'st-wrap'}, r.who), h('td', {class: 'num'}, r.amount), h('td', {}, r.method), h('td', {}, r.source))));
+  h('td', {}, r.when), h('td', {class: 'st-wrap'}, r.who), h('td', {class: 'num'}, r.amount),
+  h('td', {class: 'st-wrap'}, r.method + (r.comment ? ` · ${r.comment}` : '')), h('td', {}, r.source))));
   win('История выплат', [
     h('div', {class: 'st-scroll st-pay-list'}, h('table', {class: 'table st-table'},
       h('thead', {}, h('tr', {}, h('th', {}, 'Когда'), h('th', {}, 'Кому'), h('th', {class: 'num'}, 'Сумма'), h('th', {}, 'Чем'), h('th', {}, 'Откуда'))),
       body), d.rows.length ? null : h('p', {class: 'st-none'}, 'Выплат ещё не было')),
     h('div', {class: 'st-pay-acts'},
-      h('button', {type: 'button', class: 'btn lg danger', onclick: () => cancelPayout(d)}, 'Отменить выплату'),
+      h('button', {type: 'button', class: 'btn lg danger', onclick: () => cancelPayout(d)}, 'Отменить запись'),
       h('button', {type: 'button', class: 'btn lg st-push', onclick: closeModal}, 'Назад'))], 'wide', payout);
   if (document.activeElement) document.activeElement.blur();
 }

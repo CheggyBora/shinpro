@@ -289,7 +289,7 @@ def answer(self, method, path, body=None, **k):
     asked.append(path)
     if path.startswith('/sync/desk'):
         return {'commands': [], 'payouts': not acked}
-    if path == '/sync/payouts':
+    if path.split('?')[0] == '/sync/payouts':
         return [] if acked else [PAY]
     if path == '/sync/deposits':
         return {}

@@ -93,8 +93,18 @@ def control(db, start, end):
             for s in db.query(Shift).filter(Shift.cash_diff.isnot(None)).all()
             if abs(float(s.cash_diff or 0)) >= 0.01 and _within(s.end_time or s.start_time, start, end)]
 
+    # Корректировки зарплаты (владелец 25.12.2026): обязательно в отчёте
+    from models import Employee, SalaryPayout, METHOD_CORRECTION
+    names = {e.id: e.title for e in db.query(Employee).all()}
+    salary = [{'employee': names.get(p.employee_id, f'№{p.employee_id}'), 'amount': round(-p.amount, 2),
+               'reason': p.comment or '', 'at': as_naive(p.paid_at)}
+              for p in db.query(SalaryPayout).filter(SalaryPayout.method == METHOD_CORRECTION,
+                                                     SalaryPayout.cancelled_at.is_(None))
+              .order_by(SalaryPayout.paid_at).all()
+              if _within(as_naive(p.paid_at), start, end)]
+
     return {'discounts': discounts, 'prices': prices, 'no_plate': no_plate, 'deleted': deleted, 'refunds': refunds, 'cash': cash,
-            'threshold': edge}
+            'salary': salary, 'threshold': edge}
 
 
 def lines(report):
@@ -116,5 +126,8 @@ def lines(report):
     for row in report['cash']:
         sign = 'излишек' if row['diff'] > 0 else 'недостача'
         out.append(f"  касса смены №{row['shift_id']}: {sign} {abs(row['diff']):.0f} ₽"
+                   + (f" — {row['reason']}" if row['reason'] else ''))
+    for row in report.get('salary', []):
+        out.append(f"  корректировка зарплаты: {row['employee']} {row['amount']:+.2f} ₽"
                    + (f" — {row['reason']}" if row['reason'] else ''))
     return out

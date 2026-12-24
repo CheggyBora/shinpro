@@ -188,7 +188,7 @@ check('отмену не отменяют', not info['reversible'] and 'её н�
 code, data = call('GET', '/api/cash')
 tiles = {t['title']: t['value'] for t in data['tiles']}
 check('деньги вернулись в кассу: 10 000', tiles['Должно быть в кассе'] == '10 000 ₽', str(tiles))
-payout = PayoutService(db).pay(1, 400, 'cash', pin='0000')
+payout = PayoutService(db).pay(1, 400, 'cash', pin='0000', allow_advance=True)  # смена открыта — аванс
 row = db.query(CashOrder).filter(CashOrder.payout_id == payout.id).first()
 code, info = call('GET', f'/api/cash/order/{row.id}')
 check('выдачу зарплаты — в «Сотрудниках»', not info['reversible'] and 'Сотрудниках' in info['message'], str(info))

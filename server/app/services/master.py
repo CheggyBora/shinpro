@@ -740,9 +740,11 @@ def earnings(db, device, shop):
 
     from sqlalchemy import func
 
+    # К выплате — только закрытые смены (владелец 25.12.2026)
+    from app.services.salary_ready import ready
     accrued = db.query(func.sum(SalaryAccrual.amount)).join(
         Visit, SalaryAccrual.visit_id == Visit.id).filter(
-        Visit.shop_id == shop.id, Visit.is_deleted.is_(False),
+        Visit.shop_id == shop.id, Visit.is_deleted.is_(False), ready(),
         SalaryAccrual.employee_local_id == person.local_id).scalar() or 0.0
     paid = db.query(func.sum(SalaryPayout.amount)).filter(
         SalaryPayout.shop_id == shop.id,
@@ -763,7 +765,8 @@ def earnings(db, device, shop):
         'balance': round(accrued - paid, 2),
         'payouts': [{'amount': round(row.amount or 0.0, 2),
                      'paid_at': row.paid_at.isoformat() if row.paid_at else None,
-                     'method': row.method} for row in payouts],
+                     'method': row.method, 'comment': row.comment if row.method == 'correction' else None}
+                    for row in payouts],
     }
 
 

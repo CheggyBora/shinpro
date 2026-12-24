@@ -261,6 +261,21 @@ check('«С» позже «По» — подсказка', code == 400 and 'по
 print('\n=== Выдача зарплаты ===')
 code, d = call('GET', '/api/people/payout')
 row = next(r for r in d['rows'] if r['id'] == 1)
+check('смена открыта — к выдаче 0, 1 200 в «Открытая смена»', row['balance'] == '0 ₽' and row['left'] == ''
+      and row['shift'] == '1 200 ₽', str(row))
+# Наряд с зарплатой — как будто из вчерашней, уже закрытой смены: её можно выдавать.
+# Касса смены его не касается (он без денег в ней), потом вернём наряд на место
+from models import WorkOrder, SalaryTransaction
+past = Shift(status='closed', start_time=_NOON - timedelta(days=1), end_time=_NOON - timedelta(hours=20))
+db.add(past)
+db.flush()
+paid_ids = [t.work_order_id for t in db.query(SalaryTransaction).filter(SalaryTransaction.employee_id == 1).all()]
+was = {o.id: o.shift_id for o in db.query(WorkOrder).filter(WorkOrder.id.in_(paid_ids)).all()}
+for order_id in was:
+    db.get(WorkOrder, order_id).shift_id = past.id
+db.commit()
+code, d = call('GET', '/api/people/payout')
+row = next(r for r in d['rows'] if r['id'] == 1)
 check('к выдаче Ивану 1 200, подставится 1200', row['balance'] == '1 200 ₽' and row['left'] == '1200', str(row))
 code, res = call('POST', '/api/people/payout', {'employee_id': 1, 'amount': '500', 'method': 'cash', 'pin': '1'})
 check('выдача с неверным PIN — нельзя', code == 400 and res['error'] == 'Неверный PIN-код', str(res))
@@ -298,6 +313,37 @@ code, res = call('POST', f'/api/people/payouts/{PAY}/cancel', {'pin': '0000'})
 check('второй раз — «не найдена»', code == 400 and 'не найдена' in res['error'], str(res))
 code, res = call('POST', '/api/people/payout', {'employee_id': 1, 'amount': '1000', 'method': 'card', 'pin': '0000'})
 check('на карту 1 000 — выдано', code == 200 and res['ok'], str(res))
+
+print('\n=== Корректировка ===')
+code, res = call('POST', '/api/people/correction', {'employee_id': 1, 'sign': 'plus', 'amount': '300', 'reason': '', 'pin': '0000'})
+check('без причины — «Напишите причину»', code == 400 and 'причину' in res['error'], str(res))
+code, res = call('POST', '/api/people/correction', {'employee_id': 1, 'sign': 'minus', 'amount': '300', 'reason': 'x', 'pin': '1'})
+check('неверный PIN — нельзя', code == 400 and res['error'] == 'Неверный PIN-код', str(res))
+code, res = call('POST', '/api/people/correction', {'employee_id': 1, 'sign': 'plus', 'amount': '300,50',
+                                                    'reason': 'выдали дважды', 'pin': '0000'})
+check('«Добавить 300,50» — проведено', code == 200 and res['ok'] and '+300,50 ₽' in res['message'], str(res))
+code, d = call('GET', '/api/people/payout')
+row = next(r for r in d['rows'] if r['id'] == 1)
+check('в окне выдачи: колонка «Корректировка» +300,50, к выдаче выросло', row['correction'] == '+300,50 ₽'
+      and row['left'] == '500.5', str(row))
+code, hist = call('GET', '/api/people/payouts')
+fix = hist['rows'][0]
+check('в истории: «Корректировка» со знаком и причиной', fix['method'] == 'Корректировка' and fix['amount'] == '+300,50 ₽'
+      and fix['comment'] == 'выдали дважды' and 'корректировку' in fix['question'], str(fix))
+code, res = call('POST', '/api/people/statement', {'from': today, 'to': today})
+sheet = open(res['path'], encoding='utf-8-sig', errors='replace').read() if code == 200 else ''
+check('в ведомости колонка и строка с причиной', 'Корректировка' in sheet and 'выдали дважды' in sheet, sheet[:400])
+code, rep = call('GET', f'/api/reports/control?from={today}&to={today}')
+check('в «Контроле» строка «Корректировка зарплаты»',
+      any(r['what'] == 'Корректировка зарплаты' and 'выдали дважды' in r['detail'] for r in rep.get('rows', [])), str(rep)[:300])
+code, res = call('POST', f"/api/people/payouts/{fix['id']}/cancel", {'pin': '0000'})
+code, d = call('GET', '/api/people/payout')
+row = next(r for r in d['rows'] if r['id'] == 1)
+check('отменили — корректировки нет', code == 200 and row['correction'] == '', str(row))
+for order_id, shift_id in was.items():
+    db.get(WorkOrder, order_id).shift_id = shift_id
+db.delete(past)
+db.commit()
 
 print('\n=== Ведомость ===')
 code, res = call('POST', '/api/people/statement', {'from': '2001-01-01', 'to': '2001-01-31'})

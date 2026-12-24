@@ -1206,7 +1206,8 @@ class SyncService:
         04.12.2026). Замок — чтобы вдвоём не записали одну выдачу дважды.
         """
         with PAYOUTS_LOCK:
-            payouts = self._call('GET', '/sync/payouts')
+            # corrections=1 — эта программа умеет принимать корректировки (25.12.2026)
+            payouts = self._call('GET', '/sync/payouts?corrections=1')
             acks = self.apply_payouts(payouts)
             if acks['payouts']:
                 self._call('POST', '/sync/payouts/ack', acks)
@@ -1283,7 +1284,13 @@ class SyncService:
                 already = self.db.query(SalaryPayout).filter(
                     SalaryPayout.server_id == server_id).first()
 
-                if already is None:
+                if already is None and item.get('method') == 'correction':
+                    # Корректировка от владельца: знак как у выдачи (−500 = +500 сотруднику)
+                    already = service.correct(
+                        item['employee_local_id'], -float(item['amount']),
+                        item.get('comment') or 'корректировка из дашборда',
+                        source='dashboard', server_id=server_id)
+                elif already is None:
                     already = service.pay(
                         item['employee_local_id'], item['amount'],
                         item.get('method', 'card'),

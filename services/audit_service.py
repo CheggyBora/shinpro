@@ -19,6 +19,7 @@ class AuditService:
     STORAGE_RELEASE = 'storage.release'
     SALARY_PAYOUT = 'salary.payout'
     SALARY_PAYOUT_CANCEL = 'salary.payout_cancel'
+    SALARY_CORRECTION = 'salary.correction'
     PIN_FAILED = 'auth.pin_failed'
     PIN_CHANGED = 'auth.pin_changed'
     CASH = 'cash.order'
@@ -34,6 +35,7 @@ class AuditService:
         STORAGE_RELEASE: 'Выдача шин',
         SALARY_PAYOUT: 'Выдача зарплаты',
         SALARY_PAYOUT_CANCEL: 'Отмена выдачи зарплаты',
+        SALARY_CORRECTION: 'Корректировка зарплаты',
         PIN_FAILED: 'Неверный PIN-код',
         PIN_CHANGED: 'Смена PIN-кода',
         CASH: 'Касса',

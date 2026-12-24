@@ -1942,8 +1942,14 @@ function loadSalary() {
     if (data.totals && data.people.length) {
       html += '<div class="card"><h2>Итого</h2><div class="tiles">'
         + tile('Начислено', money(data.totals.accrued))
+        + (data.totals.correction
+           ? tile('Корректировки', (data.totals.correction > 0 ? '+' : '') + money(data.totals.correction))
+           : '')
         + tile('Выдано', money(data.totals.paid))
         + tile('Осталось выдать', money(data.totals.balance), '', 'bad')
+        + (data.totals.shift
+           ? tile('За открытую смену', money(data.totals.shift), 'выдаётся после закрытия')
+           : '')
         + (data.totals.waiting
            ? tile('Программа ещё не забрала', money(data.totals.waiting))
            : '')
@@ -1973,7 +1979,10 @@ function loadSalary() {
         + (!currentShop && person.shop_name
            ? escape(person.shop_name) + ' · ' : '')
         + 'начислено ' + money(person.accrued)
-        + ' · выдано ' + money(person.paid) + '</span></div>'
+        + (person.correction ? ' · корректировка ' + (person.correction > 0 ? '+' : '') + money(person.correction) : '')
+        + ' · выдано ' + money(person.paid)
+        + (person.shift ? ' · за открытую смену ' + money(person.shift) + ', после закрытия' : '')
+        + '</span></div>'
         + '<div class="money' + (person.balance < 0 ? '' : '') + '">'
         + money(person.balance)
         + '<small>' + (person.balance < 0 ? 'переплата' : 'к выдаче')
@@ -1992,14 +2001,18 @@ function loadSalary() {
             var marks = '';
             if (row.is_advance) marks += '<span class="tag warn">аванс</span>';
             if (row.waiting) marks += '<span class="tag warn">программа не на связи — учтёт сама</span>';
+            // Корректировка: деньги не выдавали, знак — в пользу сотрудника
+            var fix = row.method === 'correction';
 
             return '<div class="row"><div class="main"><b>'
               + escape(row.title) + marks + '</b><span>'
               + (row.paid_at ? timeText(row.paid_at) : '')
-              + ' · ' + (row.method === 'card' ? 'на карту' : 'наличными')
+              + ' · ' + (fix ? 'корректировка' + (row.comment ? ': ' + escape(row.comment) : '')
+                         : row.method === 'card' ? 'на карту' : 'наличными')
               + (row.source === 'dashboard' ? ' · отметил владелец' : '')
               + '</span></div>'
-              + '<div class="money">' + money(row.amount) + '</div></div>';
+              + '<div class="money">' + (fix ? (row.amount < 0 ? '+' : '−') + money(Math.abs(row.amount))
+                                             : money(row.amount)) + '</div></div>';
           }).join('') + '</div>';
     }
 
@@ -2024,8 +2037,12 @@ function openPayout(person) {
   var html = '<h2>' + escape(person.title) + '</h2>'
     + '<div class="when">Перевод на карту'
     + (person.shop_name ? ' · ' + escape(person.shop_name) : '') + '</div>'
-    + '<div class="line"><span>Начислено за всё время</span><b>'
+    + '<div class="line"><span>Начислено в закрытых сменах</span><b>'
     + money(person.accrued) + '</b></div>'
+    + (person.shift ? '<div class="line"><span>За открытую смену (после закрытия)</span><b>'
+      + money(person.shift) + '</b></div>' : '')
+    + (person.correction ? '<div class="line"><span>Корректировка</span><b>'
+      + (person.correction > 0 ? '+' : '') + money(person.correction) + '</b></div>' : '')
     + '<div class="line"><span>Уже выдано</span><b>'
     + money(person.paid) + '</b></div>'
     + '<div class="line total"><span>К выдаче</span><b>'
@@ -2034,7 +2051,7 @@ function openPayout(person) {
   html += '<div class="form">'
     + '<label for="pAmount">Сумма перевода</label>'
     + '<input id="pAmount" type="number" inputmode="decimal" value="'
-    + (person.balance > 0 ? Math.round(person.balance) : '') + '">'
+    + (person.balance > 0 ? Math.round(person.balance * 100) / 100 : '') + '">'
     + '<label for="pComment">Комментарий</label>'
     + '<input id="pComment" type="text" placeholder="за сентябрь">'
     + '<p class="note">Деньги переводите сами, из своего банка. Здесь '

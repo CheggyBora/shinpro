@@ -803,9 +803,47 @@ def payout_list():
             raise ApiError('Нет ни одного сотрудника')
         return {'rows': [{'id': r['employee_id'], 'title': r['title'], 'accrued': _money(r['accrued']),
                           'paid': _money(r['paid']), 'balance': _money(r['balance']),
-                          'left': f'{r["balance"]:.0f}' if r['balance'] > 0 else '',
+                          'correction': _signed(r['correction']) if abs(r['correction']) >= 0.01 else '',
+                          # Ровно остаток, с копейками: округление вверх выдавало
+                          # лишние копейки авансом (25.12.2026)
+                          'left': f'{r["balance"]:.2f}'.rstrip('0').rstrip('.') if r['balance'] >= 0.01 else '',
+                          'shift': _money(r['shift']) if abs(r['shift']) >= 0.01 else '',
                           'negative': r['balance'] < 0} for r in rows]}
     return _run(build)
+
+
+def _signed(value):
+    """+1 200 ₽ / −300,50 ₽: у корректировки знак — главное, копейки не теряем."""
+    text = f'{abs(value):,.2f}'.replace(',', ' ').replace('.', ',').replace(',00', '')
+    return ('+' if value > 0 else '−') + text + ' ₽'
+
+
+def correct(body):
+    """«Корректировка»: добавить сотруднику или удержать, с причиной, под ПИНом."""
+    from services import PayoutService, PayoutError
+
+    def run(db):
+        _need_payouts(db)
+        if body.get('employee_id') in (None, ''):
+            raise ApiError('Выберите сотрудника')
+        emp = _employee(db, body.get('employee_id'))
+        raw = str(body.get('amount') if body.get('amount') is not None else '').replace(' ', '').replace(',', '.')
+        try:
+            amount = float(raw)
+        except ValueError:
+            raise ApiError('Сумма корректировки должна быть числом')
+        if body.get('sign') == 'minus':
+            amount = -abs(amount)
+        elif body.get('sign') == 'plus':
+            amount = abs(amount)
+        try:
+            PayoutService(db).correct(emp.id, amount, body.get('reason'), pin=str(body.get('pin') or ''))
+        except PayoutError as e:
+            db.rollback()
+            raise ApiError(str(e))
+        _changed()
+        return {'ok': True, 'message': f'Корректировка {_signed(amount)}: {emp.title}'}
+    return _run(run)
 
 
 def pay(body):
@@ -833,18 +871,23 @@ def pay(body):
 
 def payout_history():
     """Последние выдачи — чтобы найти и отменить ошибочную."""
-    from models import METHOD_TITLES
+    from models import METHOD_TITLES, METHOD_CORRECTION
     from services import PayoutService
 
     def build(db):
         rows = []
         for row in PayoutService(db).history(limit=100):
             emp = db.query(Employee).filter(Employee.id == row.employee_id).first()
+            who = emp.title if emp else f'№{row.employee_id}'
+            fix = row.method == METHOD_CORRECTION
             rows.append({'id': row.id, 'when': as_naive(row.paid_at).strftime('%d.%m.%Y %H:%M'),
-                         'who': emp.title if emp else f'№{row.employee_id}', 'amount': _money(row.amount),
+                         'who': who, 'amount': _signed(-row.amount) if fix else _money(row.amount),
                          'method': METHOD_TITLES.get(row.method, row.method),
+                         'comment': row.comment or '',
                          'source': 'дашборд' if row.source == 'dashboard' else 'цех',
-                         'question': (f'Отменить выдачу {row.amount:.0f} руб. ({emp.title if emp else row.employee_id})? '
+                         'question': (f'Отменить корректировку {_signed(-row.amount)} ({who})? Остаток станет прежним.'
+                                      if fix else
+                                      f'Отменить выдачу {row.amount:.0f} руб. ({who})? '
                                       'Запись будет удалена, остаток вернётся.')})
         return {'rows': rows}
     return _run(build)
@@ -876,12 +919,19 @@ def statement(date_from, date_to):
         rows = PayoutService(db).statement(since, until.replace(hour=23, minute=59, second=59))
         if not rows:
             raise ApiError('За этот период ни начислений, ни выплат')
-        table = [[r['title'], r['accrued'], r['cash'], r['card'], r['paid'], r['balance']] for r in rows]
-        table.append(['ИТОГО'] + [sum(r[k] for r in rows) for k in ('accrued', 'cash', 'card', 'paid', 'balance')])
+        keys = ('accrued', 'correction', 'cash', 'card', 'paid', 'balance')
+        table = [[r['title']] + [r[k] for k in keys] for r in rows]
+        table.append(['ИТОГО'] + [sum(r[k] for r in rows) for k in keys])
+        # Каждая корректировка отдельной строкой с причиной: за что добавили или удержали
+        fixes = [[f"  корректировка {as_naive(c.paid_at):%d.%m.%Y}: {r['title']} — {c.comment or 'без причины'}",
+                  '', -c.amount, '', '', '', ''] for r in rows for c in r['corrections']]
+        if fixes:
+            table += [[]] + fixes
         title = f'Ведомость по зарплате с {since:%d.%m.%Y} по {until:%d.%m.%Y}'
         try:
-            path = export_rows('vedomost', ['Сотрудник', 'Начислено', 'Выдано наличными', 'Выдано на карту',
-                                            'Выдано всего', 'Остаток к выдаче'], table, title=title, db=db)
+            path = export_rows('vedomost', ['Сотрудник', 'Начислено', 'Корректировка', 'Выдано наличными',
+                                            'Выдано на карту', 'Выдано всего', 'Остаток к выдаче'],
+                               table, title=title, db=db)
         except Exception as e:
             raise ApiError(f'Не удалось сохранить: {e}')
         with _exports_lock:
@@ -1006,6 +1056,7 @@ ROUTES = [
     ('GET', ('api', 'people', '{id}', 'salary'), lambda p, b, q: salary(p[2], q.get('from'), q.get('to'))),
     ('GET', ('api', 'people', 'payout'), lambda p, b, q: payout_list()),
     ('POST', ('api', 'people', 'payout'), lambda p, b, q: pay(b)),
+    ('POST', ('api', 'people', 'correction'), lambda p, b, q: correct(b)),
     ('GET', ('api', 'people', 'payouts'), lambda p, b, q: payout_history()),
     ('POST', ('api', 'people', 'payouts', '{id}', 'cancel'), lambda p, b, q: cancel_payout(p[3], b.get('pin'))),
     ('POST', ('api', 'people', 'statement'), lambda p, b, q: statement(b.get('from'), b.get('to'))),
